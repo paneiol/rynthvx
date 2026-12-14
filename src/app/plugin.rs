@@ -100,10 +100,12 @@ impl App {
                 ctx.request_repaint_after(std::time::Duration::from_millis(16));
             } else if self.host_was_playing {
                 self.editor.transport.sync_host(false, host_ticks);
-            } else if self.is_host_transport_linked()
-                && self.last_host_ticks != Some(host_ticks)
+            } else if self.last_host_ticks != Some(host_ticks)
                 && !self.editor.transport.playing
             {
+                // Follow the host playhead even while stopped (plain VST3
+                // hosts are not "linked" above, but their transport is
+                // still authoritative over the editor position).
                 self.editor.transport.position = host_ticks;
             }
             self.last_host_ticks = Some(host_ticks);
@@ -556,14 +558,18 @@ impl App {
     }
 
     pub(crate) fn plugin_requests_host_play_toggle(&self) -> bool {
-        if self.is_host_transport_linked() {
-            let playing = self
-                .host
-                .transport
-                .read()
-                .is_ok_and(|t| t.playing);
+        let host_playing = self
+            .host
+            .transport
+            .read()
+            .is_ok_and(|t| t.playing);
+        if self.is_host_transport_linked() || host_playing {
+            // While the host is playing, the editor transport is slaved to
+            // it: toggling locally would just be overridden next frame.
+            // Request a host toggle instead (a no-op in hosts without a
+            // transport-control API, e.g. plain VST3 in Cubase).
             self.host
-                .push_command(HostCommand::RequestHostPlayback(!playing));
+                .push_command(HostCommand::RequestHostPlayback(!host_playing));
             true
         } else {
             false
