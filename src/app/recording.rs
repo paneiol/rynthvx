@@ -108,6 +108,7 @@ impl App {
         if session.instance != self.editor.instance {
             self.synthesis.stop_midi_recording();
             self.recording.active = None;
+            self.auto_capture = false;
             return;
         }
         if !self.editor.transport.playing {
@@ -119,7 +120,47 @@ impl App {
         session.end = session.end.max(position);
     }
 
+    /// Start capturing host MIDI into the current track without arming
+    /// manual recording or moving the local transport. Used in VST3 mode
+    /// while the DAW is playing: notes written/played in the DAW land in
+    /// the selected voice/instrument track at their host positions and
+    /// render through the timeline mixer from the next pass/loop.
+    /// `start` is the host position in ticks; the session inserts silently
+    /// (no quantization dialog) with overwrite of the captured range.
+    pub fn start_auto_capture(&mut self, start: i64, loop_range: Option<(i64, i64)>) {
+        if self.recording.active()
+            || self.recording.has_dialog()
+            || self.editor.is_editing()
+            || self.editor.current_track().is_instrumental()
+        {
+            return;
+        }
+        if let Err(error) = self.synthesis.start_midi_recording() {
+            self.error = Some(error);
+            return;
+        }
+        self.recording.active = Some(Session {
+            instance: self.editor.instance,
+            track: self.editor.track,
+            reference: self.editor.group_at(start),
+            start,
+            end: start,
+            capture: Capture::new(
+                self.editor.project.time.clone(),
+                start,
+                loop_range,
+                Instant::now(),
+            ),
+            quantization: Quantization::None,
+            overwrite: true,
+        });
+        self.auto_capture = true;
+    }
+
     pub fn stop_midi_recording(&mut self, ask: bool) {
+        // Auto-capture sessions finish silently: never prompt mid-playback.
+        let ask = ask && !self.auto_capture;
+        self.auto_capture = false;
         self.synthesis.stop_midi_recording();
         if let Some(mut session) = self.recording.active.take() {
             for event in self.synthesis.take_midi_events() {

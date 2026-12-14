@@ -56,6 +56,9 @@ pub enum FileAction {
 }
 pub struct App {
     pub recording: Recording,
+    /// True while the active recording session was started automatically
+    /// from host playback (VST3 mode) rather than by the user arming record.
+    pub auto_capture: bool,
     pub editor: Editor,
     pub synthesis: synthesis::runtime::Runtime,
     pub view: ViewState,
@@ -260,6 +263,7 @@ impl App {
         }
         let mut app = Self {
             recording: Recording::default(),
+            auto_capture: false,
             editor: Editor::new(blank_project(preferences.default_instrument_track)),
             synthesis,
             view,

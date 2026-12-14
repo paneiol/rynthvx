@@ -4,7 +4,7 @@ use crate::{
     model::beats,
     plugin::{
         AraBridgeUiStatus, DEFAULT_PLUGIN_WINDOW_HEIGHT, DEFAULT_PLUGIN_WINDOW_WIDTH,
-        HostCommand, UiBridgeEvent, sync_time_axis_from_host,
+        HostCommand, HostMode, UiBridgeEvent, sync_time_axis_from_host,
     },
     storage, ui,
 };
@@ -14,6 +14,7 @@ impl App {
     pub fn tick_plugin_background(&mut self) {
         let ctx = self.context.clone();
         self.poll_plugin_host(&ctx);
+        self.poll_midi_recording();
         self.poll_open_dialog();
         self.synthesis.sync_mixer(&self.editor.project);
         if let Some(rev) = self.editor.sync_revision(
@@ -95,6 +96,30 @@ impl App {
                 .time
                 .position_at(snapshot.effective_seconds(&self.editor.project.time))
                 .max(0);
+            // Auto-capture DAW MIDI into the selected track while the host
+            // plays (VST3 instrument mode only; ARA has its own document).
+            let was_host_playing = self.host_was_playing;
+            if snapshot.playing && !was_host_playing {
+                if self.host.mode == HostMode::Vst3Instrument {
+                    let loop_range = match (
+                        snapshot.cycle_active,
+                        snapshot.cycle_start_music,
+                        snapshot.cycle_end_music,
+                    ) {
+                        (true, Some(start), Some(end)) if end > start => {
+                            Some((crate::model::ticks(start), crate::model::ticks(end)))
+                        }
+                        _ if self.editor.transport.looping => Some((
+                            self.editor.transport.loop_region.start(),
+                            self.editor.transport.loop_region.end(),
+                        )),
+                        _ => None,
+                    };
+                    self.start_auto_capture(host_ticks, loop_range);
+                }
+            } else if !snapshot.playing && was_host_playing && self.auto_capture {
+                self.stop_midi_recording(false);
+            }
             if snapshot.playing {
                 self.editor.transport.sync_host(true, host_ticks);
                 ctx.request_repaint_after(std::time::Duration::from_millis(16));
