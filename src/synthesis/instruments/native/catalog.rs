@@ -208,6 +208,15 @@ pub fn scan(settings: &InstrumentSettings, cancel: Arc<AtomicBool>) -> Result<Ca
             }
         }
     }
+    // The same instrument in several roots (managed-library copy plus an
+    // in-place source, ...) shows once: the first renderable copy in scan
+    // order wins, later copies are hidden. Different revisions are
+    // different editions and are all kept.
+    out.entries = dedup_entries(out.entries, |entry| settings.can_render(entry));
+    {
+        let mut seen = HashSet::new();
+        out.unavailable.retain(|failure| seen.insert(failure.selection.clone()));
+    }
     out.unavailable.retain(|failure| {
         !out.entries
             .iter()
@@ -260,6 +269,32 @@ fn finish_revision(
     Ok(())
 }
 
+/// Collapse copies of the same instrument (`database_id` + `revision`) to
+/// the first renderable copy in scan order, keeping scan order of winners.
+/// If no copy can render, the first copy is kept.
+fn dedup_entries(entries: Vec<Entry>, can_render: impl Fn(&Entry) -> bool) -> Vec<Entry> {
+    let renderable: Vec<bool> = entries.iter().map(|entry| can_render(entry)).collect();
+    let mut best: HashMap<InstrumentSelection, usize> = HashMap::new();
+    for (index, entry) in entries.iter().enumerate() {
+        match best.get(&entry.selection) {
+            None => {
+                best.insert(entry.selection.clone(), index);
+            }
+            Some(&current) if renderable[index] && !renderable[current] => {
+                best.insert(entry.selection.clone(), index);
+            }
+            Some(_) => {}
+        }
+    }
+    let winners: HashSet<usize> = best.into_values().collect();
+    entries
+        .into_iter()
+        .enumerate()
+        .filter(|(index, _)| winners.contains(index))
+        .map(|(_, entry)| entry)
+        .collect()
+}
+
 fn use_latest_artwork(catalog: &mut Catalog) {
     let mut latest = HashMap::new();
     let revisions = catalog
@@ -308,6 +343,49 @@ mod tests {
             identity: "main-identity".into(), room: None, artwork: None,
             explicit_vibrato: false, articulations: Default::default(),
         }
+    }
+
+    fn entry_named(identity: &str, revision: VoiceRevision) -> Entry {
+        let mut entry = entry();
+        entry.identity = identity.into();
+        entry.selection.revision = revision;
+        entry
+    }
+
+    #[test]
+    fn dedup_keeps_first_renderable_copy_and_each_revision() {
+        let renderable = |e: &Entry| e.identity == "good";
+        // First in scan order wins when both copies can render.
+        let deduped = dedup_entries(
+            vec![
+                entry_named("good", VoiceRevision::release(101)),
+                entry_named("also-good", VoiceRevision::release(101)),
+            ],
+            |e| e.identity.starts_with("good") || e.identity == "also-good",
+        );
+        assert_eq!(deduped.len(), 1);
+        assert_eq!(deduped[0].identity, "good");
+
+        // A later renderable copy beats an earlier unrenderable one.
+        let deduped = dedup_entries(
+            vec![
+                entry_named("bad", VoiceRevision::release(101)),
+                entry_named("good", VoiceRevision::release(101)),
+            ],
+            renderable,
+        );
+        assert_eq!(deduped.len(), 1);
+        assert_eq!(deduped[0].identity, "good");
+
+        // Different revisions are different editions: both are kept.
+        let deduped = dedup_entries(
+            vec![
+                entry_named("good", VoiceRevision::release(100)),
+                entry_named("good", VoiceRevision::release(101)),
+            ],
+            renderable,
+        );
+        assert_eq!(deduped.len(), 2);
     }
 
     #[test]

@@ -81,6 +81,41 @@ impl VoiceCatalog {
         Ok(catalog)
     }
 
+    /// Collapse copies of the same voicebank (`database_id` + `revision`)
+    /// found in several scan roots to a single entry, in scan order.
+    ///
+    /// The first loadable copy in scan order wins (scan roots are ordered:
+    /// managed library first, then user sources in the order added). A
+    /// broken copy never shadows a later loadable one; if every copy is
+    /// unsupported, the first is kept so the failure stays visible. Winners
+    /// keep their relative scan order. Different revisions are different
+    /// editions and are all kept.
+    pub fn dedup_entries(entries: Vec<VoiceCatalogEntry>) -> Vec<VoiceCatalogEntry> {
+        use std::collections::{HashMap, HashSet};
+        let mut best: HashMap<(String, VoiceRevision), usize> = HashMap::new();
+        for (index, entry) in entries.iter().enumerate() {
+            let key = (entry.database_id.clone(), entry.revision);
+            match best.get(&key) {
+                None => {
+                    best.insert(key, index);
+                }
+                Some(&current) if entry.availability.is_loadable()
+                    && !entries[current].availability.is_loadable() =>
+                {
+                    best.insert(key, index);
+                }
+                Some(_) => {}
+            }
+        }
+        let winners: HashSet<usize> = best.into_values().collect();
+        entries
+            .into_iter()
+            .enumerate()
+            .filter(|(index, _)| winners.contains(index))
+            .map(|(_, entry)| entry)
+            .collect()
+    }
+
     fn scan_raw(root: &Path) -> Result<Self> {
         let selected = root.canonicalize()?;
         let root = selected.as_path();
@@ -281,6 +316,75 @@ fn bank_entry(path:&Path,catalog:&mut VoiceCatalog)->Result<()> {
 mod tests {
     use super::*;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn dedup_entry(id: &str, revision: &str, directory: &str, loadable: bool) -> VoiceCatalogEntry {
+        VoiceCatalogEntry {
+            configuration: None,
+            database_id: id.to_owned(),
+            revision: revision.parse().unwrap(),
+            model_version: None,
+            family: None,
+            directory: PathBuf::from(directory),
+            display_name: id.to_owned(),
+            vendor: String::new(),
+            localized_names: Default::default(),
+            localized_vendors: Default::default(),
+            genres: Vec::new(),
+            gender: None,
+            pitch_range: None,
+            languages: Vec::new(),
+            icon: None,
+            portrait: None,
+            availability: if loadable {
+                VoiceAvailability::Loadable
+            } else {
+                VoiceAvailability::Unsupported("broken".into())
+            },
+        }
+    }
+
+    #[test]
+    fn dedup_keeps_first_loadable_copy_and_each_revision() {
+        let entries = VoiceCatalog::dedup_entries(vec![
+            dedup_entry("bank-a", "205", "first-source/bank-a/205", true),
+            dedup_entry("bank-a", "205", "second-source/bank-a/205", true),
+            dedup_entry("bank-a", "201", "first-source/bank-a/201", true),
+            dedup_entry("bank-b", "205", "first-source/bank-b/205", true),
+        ]);
+        // Vec order is scan order (caller's root order): the first copy wins,
+        // the other revision and the other bank are kept as separate entries.
+        let kept: Vec<_> = entries
+            .iter()
+            .map(|e| (e.database_id.clone(), e.revision.to_string(), e.directory.to_string_lossy().into_owned()))
+            .collect();
+        assert_eq!(
+            kept,
+            [
+                ("bank-a".to_owned(), "205".to_owned(), "first-source/bank-a/205".to_owned()),
+                ("bank-a".to_owned(), "201".to_owned(), "first-source/bank-a/201".to_owned()),
+                ("bank-b".to_owned(), "205".to_owned(), "first-source/bank-b/205".to_owned()),
+            ]
+        );
+    }
+
+    #[test]
+    fn dedup_skips_broken_copy_when_a_loadable_one_exists() {
+        let entries = VoiceCatalog::dedup_entries(vec![
+            dedup_entry("bank-a", "205", "broken/bank-a/205", false),
+            dedup_entry("bank-a", "205", "working/bank-a/205", true),
+        ]);
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].directory, PathBuf::from("working/bank-a/205"));
+        assert!(entries[0].availability.is_loadable());
+
+        // Every copy broken: keep the first so the failure stays visible.
+        let entries = VoiceCatalog::dedup_entries(vec![
+            dedup_entry("bank-a", "205", "broken-1/bank-a/205", false),
+            dedup_entry("bank-a", "205", "broken-2/bank-a/205", false),
+        ]);
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].directory, PathBuf::from("broken-1/bank-a/205"));
+    }
 
     #[test]
     fn scans_nested_flat_banks_inside_single_parent_folder_and_skips_models() {

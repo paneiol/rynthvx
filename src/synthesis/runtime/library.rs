@@ -2,7 +2,7 @@ use super::{Runtime, events::WakeOnExit};
 use crate::synthesis::{
     advanced_dictionary::{self, ResourceModel, registry as dictionaries},
     settings::{SynthesisSettings, VoiceSelection},
-    voice::{VoiceAvailability, VoiceCatalog, VoiceCatalogEntry},
+    voice::{VoiceCatalog, VoiceCatalogEntry},
 };
 use std::{
     path::{Path, PathBuf},
@@ -53,32 +53,11 @@ fn scan_roots(settings: &SynthesisSettings) -> LibraryScan {
             )),
         }
     }
-    catalog.entries.sort_by(|left, right| {
-        left.database_id
-            .cmp(&right.database_id)
-            .then_with(|| left.revision.cmp(&right.revision))
-            .then_with(|| left.directory.cmp(&right.directory))
-    });
-    catalog.entries.dedup_by(|left, right| {
-        left.database_id == right.database_id
-            && left.revision == right.revision
-            && left.directory == right.directory
-    });
-    for duplicates in catalog.entries.chunk_by_mut(|left, right| {
-        left.database_id == right.database_id && left.revision == right.revision
-    }) {
-        if duplicates.len() > 1 {
-            let message = format!(
-                "Voicebank {}/{} matches multiple files; check the voicebank folder configuration.\n{}",
-                duplicates[0].database_id, duplicates[0].revision,
-                duplicates.iter().map(|e|e.directory.display().to_string()).collect::<Vec<_>>().join("\n")
-            );
-            errors.push(message.clone());
-            for entry in duplicates {
-                entry.availability = VoiceAvailability::Unsupported(message.clone());
-            }
-        }
-    }
+    // The same bank in several roots (managed-library copy plus an
+    // in-place source, overlapping Dreamtonics folders, ...) shows once:
+    // the first loadable copy in scan order wins, later copies are hidden
+    // rather than marking every copy unsupported.
+    catalog.entries = VoiceCatalog::dedup_entries(catalog.entries);
     catalog.entries.sort_by(|left, right| {
         left.display_name
             .cmp(&right.display_name)

@@ -162,25 +162,26 @@ impl SynthesisSettings {
             .selected_voice
             .as_ref()
             .ok_or_else(|| "No voice selected.".to_owned())?;
-        let mut directories = Vec::new();
+        let mut matches = Vec::new();
         let mut errors = Vec::new();
         for (label, root) in self.scan_roots() {
             match VoiceCatalog::scan(&root) {
                 Ok(catalog) => {
-                    directories.extend(catalog.entries.into_iter().filter_map(|entry| {
-                        (entry.database_id == selected.database_id
-                            && entry.revision == selected.revision)
-                            .then_some(entry.directory)
+                    matches.extend(catalog.entries.into_iter().filter(|entry| {
+                        entry.database_id == selected.database_id
+                            && entry.revision == selected.revision
                     }))
                 }
                 Err(error) => errors.push(format!("{label} {}：{error}", root.display())),
             }
         }
-        directories.sort();
-        directories.dedup();
-        match directories.len() {
-            1 => Ok(directories.pop().expect("one selected directory")),
-            0 => {
+        // Same winner rule as the library scan: first loadable copy in scan
+        // order, so a bank present in several roots resolves instead of
+        // failing with a multiple-files error.
+        let mut entries = VoiceCatalog::dedup_entries(matches);
+        match entries.len() {
+            1 => Ok(entries.pop().expect("one selected entry").directory),
+            _ => {
                 let mut message = format!(
                     "Voice {}/{} is not in the configured voice directories.",
                     selected.database_id, selected.revision
@@ -191,10 +192,6 @@ impl SynthesisSettings {
                 }
                 Err(message)
             }
-            _ => Err(format!(
-                "Voice {}/{} matches multiple files; check the voice directory configuration.",
-                selected.database_id, selected.revision
-            )),
         }
     }
 }
