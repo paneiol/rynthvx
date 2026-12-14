@@ -40,7 +40,9 @@ impl GraphicsBackend {
         match self {
             Self::DirectX12 if cfg!(windows) => wgpu::Backends::DX12,
             Self::Vulkan if cfg!(any(windows, target_os = "linux")) => wgpu::Backends::VULKAN,
-            _ if cfg!(windows) => wgpu::Backends::DX12 | wgpu::Backends::VULKAN,
+            // Auto on Windows is DX12 only: enumerating Vulkan as well can
+            // select an Intel Vulkan adapter that faults on device creation.
+            _ if cfg!(windows) => wgpu::Backends::DX12,
             _ if cfg!(target_os = "linux") => wgpu::Backends::VULKAN | wgpu::Backends::GL,
             _ => wgpu::Backends::METAL,
         }
@@ -90,5 +92,19 @@ pub(super) fn show(app: &mut crate::app::App, ui: &mut eframe::egui::Ui) {
         ui.label(crate::i18n::t(
             "Restart RynthVX to apply the graphics backend change.",
         ));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::GraphicsBackend;
+
+    #[test]
+    fn auto_on_windows_uses_dx12_only() {
+        if cfg!(windows) {
+            let backends = GraphicsBackend::Auto.backends();
+            assert!(backends.contains(wgpu::Backends::DX12));
+            assert!(!backends.contains(wgpu::Backends::VULKAN));
+        }
     }
 }
