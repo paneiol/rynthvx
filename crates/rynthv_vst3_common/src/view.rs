@@ -201,6 +201,10 @@ struct ViewRuntimeState {
     tracking_mouse_leave: bool,
     scheduled_repaint_ms: Option<u64>,
     is_painting: bool,
+    paint_scheduled: bool,
+    last_paint: Instant,
+    pending_resize: Option<(u32, u32)>,
+    pending_scale: Option<f32>,
     gpu: Option<GpuSurfaceState>,
 }
 
@@ -220,7 +224,13 @@ impl ViewRuntimeState {
         self.pending_events.push(event);
     }
 
-    fn request_paint(&self) {
+    fn request_paint(&mut self) {
+        // Coalesce: a paint is already pending in the queue, so another
+        // invalidate would only add a redundant WM_PAINT cycle.
+        if self.paint_scheduled {
+            return;
+        }
+        self.paint_scheduled = true;
         let _ = unsafe { InvalidateRect(Some(self.hwnd), None, false) };
     }
 
@@ -262,6 +272,8 @@ impl ViewRuntimeState {
             return;
         }
         self.is_painting = true;
+        self.paint_scheduled = false;
+        self.last_paint = Instant::now();
 
         let mut app_guard = match self.session.shared_app.try_lock() {
             Ok(guard) => guard,
@@ -459,10 +471,19 @@ impl ViewRuntimeState {
             }
         }
 
-        if repaint_delay.is_zero() {
-            let _ = unsafe { PostMessageW(Some(self.hwnd), WM_APP_REPAINT, WPARAM(0), LPARAM(0)) };
-        } else if repaint_delay < Duration::from_secs(60) {
-            let ms = repaint_delay.as_millis().clamp(10, 60_000) as u32;
+        // Apply resizes/scales deferred from re-entrant window messages
+        // (e.g. WM_SIZE delivered synchronously by the resizeView call
+        // above) only now that this frame no longer uses the old geometry.
+        if let Some((w, h)) = self.pending_resize.take() {
+            self.handle_resize(w, h);
+        }
+        if let Some(factor) = self.pending_scale.take() {
+            self.handle_scale_change(factor);
+        }
+        // Cap continuous repainting at ~30 fps: immediate repaints with a
+        // software adapter saturate the host UI thread and starve the DAW.
+        if repaint_delay < Duration::from_secs(60) {
+            let ms = repaint_delay.as_millis().clamp(33, 60_000) as u32;
             self.scheduled_repaint_ms = Some(u64::from(ms));
             unsafe {
                 SetTimer(Some(self.hwnd), REPAINT_TIMER_ID, ms, None);
@@ -470,6 +491,9 @@ impl ViewRuntimeState {
         } else {
             self.scheduled_repaint_ms = None;
             let _ = unsafe { KillTimer(Some(self.hwnd), REPAINT_TIMER_ID) };
+        }
+        if self.paint_scheduled {
+            let _ = unsafe { InvalidateRect(Some(self.hwnd), None, false) };
         }
         self.is_painting = false;
     }
@@ -629,10 +653,15 @@ unsafe extern "system" fn plugin_wnd_proc(
             } else if wparam.0 == POLL_TIMER_ID {
                 state.session.dispatch_host_commands();
                 let has_pending_ui_events = state.session.host.has_pending_ui_events();
-                if has_pending_ui_events
+                // Poll at 16 ms but paint at most every ~33 ms: with a
+                // software adapter a full repaint can take longer than the
+                // poll interval, and repainting back-to-back starves the
+                // host UI thread. Pending events simply wait one poll.
+                if (has_pending_ui_events
                     || state.session.host.take_transport_dirty()
                     || state.session.host.is_host_playing()
-                    || state.session.host.take_window_resize().is_some()
+                    || state.session.host.take_window_resize().is_some())
+                    && state.last_paint.elapsed() >= Duration::from_millis(33)
                 {
                     state.request_paint();
                 }
@@ -643,14 +672,24 @@ unsafe extern "system" fn plugin_wnd_proc(
             let w = (lparam.0 as u32) & 0xffff;
             let h = ((lparam.0 as u32) >> 16) & 0xffff;
             if w > 0 && h > 0 {
-                state.handle_resize(w, h);
+                if state.is_painting {
+                    // Re-entrant resize (e.g. from resizeView): defer until
+                    // the in-progress frame stops using the old geometry.
+                    state.pending_resize = Some((w, h));
+                } else {
+                    state.handle_resize(w, h);
+                }
             }
             LRESULT(0)
         }
         WM_DPICHANGED => {
             let dpi = (wparam.0 as u32) & 0xffff;
             if dpi > 0 {
-                state.handle_scale_change(dpi as f32 / 96.0);
+                if state.is_painting {
+                    state.pending_scale = Some(dpi as f32 / 96.0);
+                } else {
+                    state.handle_scale_change(dpi as f32 / 96.0);
+                }
             }
             LRESULT(0)
         }
@@ -983,6 +1022,10 @@ impl PluginPlugView {
             tracking_mouse_leave: false,
             scheduled_repaint_ms: None,
             is_painting: false,
+            paint_scheduled: false,
+            last_paint: Instant::now(),
+            pending_resize: None,
+            pending_scale: None,
             gpu,
         });
 
