@@ -491,6 +491,17 @@ fn init_gpu_for_hwnd(
     setup_new.instance_descriptor.backend_options.dx12.shader_compiler =
         wgpu::Dx12Compiler::Fxc;
     setup_new.display_handle = Some(Box::new(target));
+    // Creating a GPU device from inside a host plugin process faults or
+    // hangs some Intel DX12/Vulkan drivers (standalone is unaffected).
+    // Prefer the software adapter: slower, but it cannot take down the DAW.
+    setup_new.native_adapter_selector = Some(Arc::new(|adapters, _surface| {
+        adapters
+            .iter()
+            .find(|adapter| adapter.get_info().device_type == wgpu::DeviceType::Cpu)
+            .or_else(|| adapters.first())
+            .cloned()
+            .ok_or_else(|| "no wgpu adapter available".to_owned())
+    }));
 
     let wgpu_config = WgpuConfiguration {
         wgpu_setup: WgpuSetup::CreateNew(setup_new),
