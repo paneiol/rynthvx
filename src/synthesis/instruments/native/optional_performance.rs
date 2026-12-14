@@ -63,6 +63,69 @@ struct Response {
     controls: Vec<Controls>,
 }
 
+/// Legacy (protocol v1) controller request, sent only as a fallback when the
+/// installed controller rejects the v2 request above. Older bundles ship a
+/// v1 `instrument_controller.wasm`; its response `Controls` shape is identical
+/// to v2, only the request (version, fields, phrase-local clocks) differs.
+#[derive(Serialize)]
+struct LegacyControllerNote<'a> {
+    start: usize,
+    length: usize,
+    pitch: f64,
+    direction: &'a str,
+    articulation_seed: u32,
+    dynamics_seed: u32,
+}
+
+#[derive(Serialize)]
+struct LegacyRequest<'a> {
+    version: u32,
+    notes: Vec<LegacyControllerNote<'a>>,
+    supported_articulations: &'a HashSet<String>,
+}
+
+fn unsupported_protocol(error: &str) -> bool {
+    error.contains("Unsupported instrument controller protocol")
+}
+
+/// Evaluate all notes with a protocol-v1 controller in a single request,
+/// mirroring the pre-v2 request shape exactly (raw note starts, no phrase
+/// splitting, supported set only when some note wants automatic articulations).
+fn legacy_controls(
+    entry: &Entry,
+    notes: &[Note],
+    cancel: &Arc<AtomicBool>,
+) -> Result<Vec<Controls>> {
+    let supported: HashSet<String> = if notes.iter().any(|note| note.automatic_articulations) {
+        entry.articulations.supported().into_iter().collect()
+    } else {
+        HashSet::new()
+    };
+    let request = LegacyRequest {
+        version: 1,
+        notes: notes
+            .iter()
+            .map(|note| LegacyControllerNote {
+                start: note.start,
+                length: note.length,
+                pitch: note.pitch,
+                direction: &note.direction,
+                articulation_seed: note.articulation_seed,
+                dynamics_seed: note.dynamics_seed,
+            })
+            .collect(),
+        supported_articulations: &supported,
+    };
+    let encoded = serde_json::to_vec(&request).map_err(|error| error.to_string())?;
+    let output = super::super::controller::evaluate(&encoded, cancel)?;
+    let response: Response = serde_json::from_slice(&output)
+        .map_err(|error| format!("Invalid instrument controller response: {error}"))?;
+    if response.version != 1 || response.controls.len() != notes.len() {
+        return Err("Instrument controller response version or note count mismatch".into());
+    }
+    Ok(response.controls)
+}
+
 #[derive(Default)]
 struct PhraseCache {
     order: VecDeque<u128>,
@@ -202,6 +265,7 @@ pub(super) fn prepare(
         }
     }
 
+    let mut legacy: Option<Vec<Controls>> = None;
     if !missing.is_empty() {
         let computed = super::compute::map(&missing, Arc::clone(cancel), |(key, expected_len, encoded)| {
             let output = super::super::controller::evaluate(encoded, cancel)?;
@@ -214,27 +278,49 @@ pub(super) fn prepare(
                 );
             }
             Ok((*key, Arc::new(response.controls)))
-        })?;
-        let mut freshly_computed = HashMap::with_capacity(computed.len());
-        if let Ok(mut guard) = phrase_cache().lock() {
-            for (key, value) in &computed {
-                guard.insert(*key, Arc::clone(value));
+        });
+        match computed {
+            Ok(computed) => {
+                let mut freshly_computed = HashMap::with_capacity(computed.len());
+                if let Ok(mut guard) = phrase_cache().lock() {
+                    for (key, value) in &computed {
+                        guard.insert(*key, Arc::clone(value));
+                    }
+                }
+                for (key, value) in computed {
+                    freshly_computed.insert(key, value);
+                }
+                for (idx, slot) in cached_phrases.iter_mut().enumerate() {
+                    if slot.is_none() {
+                        *slot = freshly_computed.get(&phrase_keys[idx]).cloned();
+                    }
+                }
             }
-        }
-        for (key, value) in computed {
-            freshly_computed.insert(key, value);
-        }
-        for (idx, slot) in cached_phrases.iter_mut().enumerate() {
-            if slot.is_none() {
-                *slot = freshly_computed.get(&phrase_keys[idx]).cloned();
+            Err(error) if unsupported_protocol(&error) => {
+                // Older controller bundles only speak protocol v1: evaluate
+                // every note with the legacy request instead, and remember
+                // the per-phrase results under their v2 cache keys so repeat
+                // phrases do not probe the unsupported protocol again.
+                let controls = legacy_controls(entry, notes, cancel)?;
+                if let Ok(mut guard) = phrase_cache().lock() {
+                    for (range, key) in ranges.iter().zip(&phrase_keys) {
+                        guard.insert(*key, Arc::new(controls[range.clone()].to_vec()));
+                    }
+                }
+                legacy = Some(controls);
             }
+            Err(error) => return Err(error),
         }
     }
 
     let mut controls = Vec::with_capacity(notes.len());
-    for phrase in cached_phrases {
-        let phrase = phrase.ok_or("Missing instrument performance controls")?;
-        controls.extend(phrase.iter().cloned());
+    if let Some(legacy) = legacy {
+        controls = legacy;
+    } else {
+        for phrase in cached_phrases {
+            let phrase = phrase.ok_or("Missing instrument performance controls")?;
+            controls.extend(phrase.iter().cloned());
+        }
     }
     for (note, control) in notes.iter().zip(&controls) {
         if !control.dynamic.is_finite()
@@ -304,6 +390,47 @@ mod tests {
             test_note(579, 40),
         ];
         assert_eq!(phrase_ranges(&notes), vec![0..2, 2..3]);
+    }
+
+    #[test]
+    fn unsupported_protocol_matches_v1_controller_error() {
+        assert!(unsupported_protocol(
+            "Optional module C:\\controller.wasm: Unsupported instrument controller protocol"
+        ));
+        assert!(!unsupported_protocol("Instrument synthesis cancelled"));
+        assert!(!unsupported_protocol(
+            "Instrument controller needs updating: performance protocol or note count mismatch"
+        ));
+    }
+
+    #[test]
+    fn legacy_request_keeps_v1_wire_shape() {
+        let supported: HashSet<String> = ["legato".to_owned()].into_iter().collect();
+        let request = LegacyRequest {
+            version: 1,
+            notes: vec![LegacyControllerNote {
+                start: 0,
+                length: 200,
+                pitch: 69.0,
+                direction: "",
+                articulation_seed: 0,
+                dynamics_seed: 0,
+            }],
+            supported_articulations: &supported,
+        };
+        let value = serde_json::to_value(&request).unwrap();
+        let object = value.as_object().unwrap();
+        let mut keys: Vec<_> = object.keys().collect();
+        keys.sort();
+        assert_eq!(keys, ["notes", "supported_articulations", "version"]);
+        assert_eq!(value["version"], 1);
+        let note = &value["notes"][0];
+        let mut note_keys: Vec<_> = note.as_object().unwrap().keys().collect();
+        note_keys.sort();
+        assert_eq!(
+            note_keys,
+            ["articulation_seed", "direction", "dynamics_seed", "length", "pitch", "start"]
+        );
     }
 
     #[test]
