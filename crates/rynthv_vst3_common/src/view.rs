@@ -511,21 +511,15 @@ fn init_gpu_for_hwnd(
         hinstance,
     };
     let mut setup_new = WgpuSetupCreateNew::without_display_handle();
-    setup_new.instance_descriptor.backends = backend.backends();
-    setup_new.instance_descriptor.backend_options.dx12.shader_compiler =
-        wgpu::Dx12Compiler::Fxc;
+    // DX12 only unless Vulkan was explicitly selected: Auto enumerates
+    // Vulkan too, and Intel Vulkan device creation faults in-process.
+    setup_new.instance_descriptor.backends =
+        if backend == ui::settings::GraphicsBackend::Vulkan {
+            wgpu::Backends::VULKAN
+        } else {
+            wgpu::Backends::DX12
+        };
     setup_new.display_handle = Some(Box::new(target));
-    // Creating a GPU device from inside a host plugin process faults or
-    // hangs some Intel DX12/Vulkan drivers (standalone is unaffected).
-    // Prefer the software adapter: slower, but it cannot take down the DAW.
-    setup_new.native_adapter_selector = Some(Arc::new(|adapters, _surface| {
-        adapters
-            .iter()
-            .find(|adapter| adapter.get_info().device_type == wgpu::DeviceType::Cpu)
-            .or_else(|| adapters.first())
-            .cloned()
-            .ok_or_else(|| "no wgpu adapter available".to_owned())
-    }));
 
     let wgpu_config = WgpuConfiguration {
         wgpu_setup: WgpuSetup::CreateNew(setup_new),
@@ -548,7 +542,13 @@ fn init_gpu_for_hwnd(
     .ok()?;
 
     let caps = surface.get_capabilities(&render_state.adapter);
-    let present_mode = if caps.present_modes.contains(&wgpu::PresentMode::Fifo) {
+    // Prefer Immediate: Fifo with frame latency 1 can block acquiring the
+    // next texture for hundreds of ms inside the host window hierarchy.
+    let present_mode = if caps.present_modes.contains(&wgpu::PresentMode::Immediate) {
+        wgpu::PresentMode::Immediate
+    } else if caps.present_modes.contains(&wgpu::PresentMode::Mailbox) {
+        wgpu::PresentMode::Mailbox
+    } else if caps.present_modes.contains(&wgpu::PresentMode::Fifo) {
         wgpu::PresentMode::Fifo
     } else {
         caps.present_modes
