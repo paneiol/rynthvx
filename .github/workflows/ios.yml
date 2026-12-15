@@ -168,7 +168,17 @@ jobs:
 
       - name: Install XcodeGen for the native app shell
         run: |
-          brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+          # Homebrew has no Intel bottle for XcodeGen, so `brew install`
+          # compiles it from source (~17 min). The GitHub release zip is a
+          # universal (x86_64+arm64) binary; install that instead.
+          XCODEGEN_VERSION=2.49.1
+          mkdir -p "$RUNNER_TEMP/xcodegen"
+          curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" \
+            "https://github.com/yonaskolb/XcodeGen/releases/download/${XCODEGEN_VERSION}/xcodegen.zip"
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/xcodegen"
+          bash "$RUNNER_TEMP/xcodegen/xcodegen/install.sh" "$HOME/.local"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/xcodegen" --version
 
       - name: Build unsigned iOS Simulator app shell
         run: |
