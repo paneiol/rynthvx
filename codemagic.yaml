@@ -7,9 +7,9 @@
 workflows:
   ios-compile-check:
     name: iOS compile check (Phase 0)
+    instance_type: mac_mini_m2
     environment:
-      macos:
-        xcode: "27.0"
+      xcode: "27.0"
     scripts:
       - name: Show toolchain versions
         script: |
@@ -50,6 +50,5 @@ workflows:
           CC="$HOME/cc-ios-device" cargo check -p rynthvx --lib --target aarch64-apple-ios -j 2 2>&1 | tee ios-device-check.log
           cp ios-device-check.log build-artifacts/
 
-    publishing:
-      artifacts:
-        - build-artifacts/*.log
+    artifacts:
+      - build-artifacts/*.log
