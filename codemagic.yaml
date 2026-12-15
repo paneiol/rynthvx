@@ -1,0 +1,55 @@
+# Codemagic (free tier: 500 Mac mini M2 build-minutes/month) alternative
+# to GitHub Actions for the iOS Phase 0 compile spike.
+# Connect this repo at codemagic.io and select the
+# "ios-compile-check" workflow on branch feat/ios-ci-spike.
+# See docs/IOS_PORT_PLAN.md.
+
+workflows:
+  ios-compile-check:
+    name: iOS compile check (Phase 0)
+    environment:
+      macos:
+        xcode: "27.0"
+    scripts:
+      - name: Show toolchain versions
+        script: |
+          xcodebuild -version || true
+          clang --version | head -1
+          ls /Applications | grep -i xcode || true
+
+      - name: Install Rust iOS targets
+        script: |
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain none
+            export PATH="$HOME/.cargo/bin:$PATH"
+          fi
+          rustup target add aarch64-apple-ios-sim aarch64-apple-ios
+          rustc --version
+          cargo --version
+
+      - name: Check iOS simulator target
+        script: |
+          cat > "$HOME/cc-ios-sim" <<'EOF'
+          #!/bin/sh
+          SDK=$(xcrun --sdk iphonesimulator --show-sdk-path)
+          exec clang -arch arm64 -isysroot "$SDK" -mios-simulator-version-min=15.0 "$@"
+          EOF
+          chmod +x "$HOME/cc-ios-sim"
+          mkdir -p build-artifacts
+          CC="$HOME/cc-ios-sim" cargo check -p rynthvx --lib --tests --bin rynthvx --target aarch64-apple-ios-sim -j 2 2>&1 | tee ios-sim-check.log
+          cp ios-sim-check.log build-artifacts/
+
+      - name: Check iOS device target
+        script: |
+          cat > "$HOME/cc-ios-device" <<'EOF'
+          #!/bin/sh
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          exec clang -arch arm64 -isysroot "$SDK" -miphoneos-version-min=15.0 "$@"
+          EOF
+          chmod +x "$HOME/cc-ios-device"
+          CC="$HOME/cc-ios-device" cargo check -p rynthvx --lib --target aarch64-apple-ios -j 2 2>&1 | tee ios-device-check.log
+          cp ios-device-check.log build-artifacts/
+
+    publishing:
+      artifacts:
+        - build-artifacts/*.log

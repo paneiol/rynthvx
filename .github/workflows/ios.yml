@@ -25,7 +25,11 @@ concurrency:
 
 jobs:
   ios-check:
-    runs-on: xcode-27
+    # Intel pool (14 GB) has far better capacity than the new xcode-27
+    # arm64 pool; cargo check cross-compiles for aarch64-apple-ios from
+    # an Intel host fine. The step below still selects Xcode 27 if the
+    # image provides it.
+    runs-on: macos-26-intel
     timeout-minutes: 60
     steps:
       - name: Select Xcode 27 if available (else newest installed)
