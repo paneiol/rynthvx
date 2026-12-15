@@ -102,9 +102,9 @@ Blockers / work items, in risk order:
 | 0. CI compile spike | `cargo check` for `aarch64-apple-ios-sim` and `aarch64-apple-ios` green on a GitHub macOS runner (Xcode 27 where available); stub/gate unsupported desktop deps | **Done** (run 49565434792) |
 | 1. Identity spike | Headless simulator smoke: context identity storage selftest + render a test voicebank under context-file/manual identity | **Done** (run 49595312535) |
 | 2. Bootable shell | Window + egui UI on simulator/device via winit/UIKit glue | UI navigable |
-| 3. Audio | CPAL output, AVAudioSession glue, project playback + WAV export | A project makes sound |
+| 3. Audio | CPAL output, AVAudioSession glue, project playback + WAV export; CoreMIDI input (USB-C / BLE-MIDI keyboards, hot-plug) | A project makes sound; a plugged-in keyboard plays/records |
 | 4. Data/import UX | Documents/Voicebanks + Documents/Instruments layout, document-picker import, bundled phoneme/support resources | A real voicebank loads (subject to Phase 1) |
-| 5. Parity & polish | Touch piano-roll ergonomics, ARM performance/thermals, background audio | Usable sideload build |
+| 5. Parity & polish | Touch piano-roll ergonomics, ARM performance/thermals, background audio; Apple Pencil double-tap (Pencil 2+) and squeeze (Pencil Pro) gestures via `UIPencilInteraction`, assignable to user-chosen shortcuts in settings (native shim forwards events into the Rust app) | Usable sideload build on iPad |
 | 6. Distribution | Unsigned/sideloadable artifacts from CI; GitHub Releases | Others can install |
 
 ## CI notes
