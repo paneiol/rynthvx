@@ -14,8 +14,8 @@ These are subjective engineering estimates, not measured numbers:
 
 | Outcome | Odds | Main reason |
 |---|---|---|
-| Phase 0 `cargo check` green for both iOS targets | **~85%** | Every failure so far is mechanical: desktop-only crates (`rfd`, `trash`, `arboard`, `midir`) and SDK-unavailable C calls (Lua `system()`). No architectural dead end hit yet. |
-| Bootable native shell (egui UI interactive in simulator + device) | **~60–70%** | eframe 0.36 has no turnkey iOS runner. winit's UIKit backend + egui-winit + wgpu/Metal is the fallback, but wiring touch, lifecycle, and safe areas is real work. |
+| Phase 0 `cargo check` green for both iOS targets | **~90%** | Simulator check (lib, tests, main binary) is already green; device check pending. Every failure so far was mechanical: desktop-only crates (`rfd`, `trash`, `arboard`, `midir`), Lua `system()`, and iOS cfg assumptions. |
+| Bootable native shell (egui UI interactive in simulator + device) | **~65–75%** | eframe 0.36 has explicit iOS cfg/runner paths and compiles clean for iOS targets, but getting a real app bundle running with touch, lifecycle, and safe areas is still unproven. Fallback is the egui-winit + wgpu/Metal runner. |
 | Audio playback + WAV export on device | **~55–65%** | `cpal` 0.18 has an iOS CoreAudio backend; `AVAudioSession` category/interruption/background-audio glue and real-device testing are still needed. |
 | Real voicebanks render (with context-file / manual identity import) | **~70–80%** | The cross-platform path already exists: `import_context_file` / `save_manual_identity` and the DUR key override are platform-independent. Rendering is pure Rust + portable C + wasmi. |
 | Automatic SynthV *session* import on iOS | **~35–50%** | Automatic session decode is Windows‑x64-only (SMBIOS + Blowfish). On iOS this likely stays "import a `context.json` or enter the identity/key" unless a separate identity strategy is built. Not required to render voicebanks. |
@@ -34,44 +34,38 @@ investing in polish.
   (14 GB Intel pool; Xcode 27 is not installed there, it selects newest,
   currently 26.6). `xcode-27` arm64 pool was left queued unassigned by GitHub.
 - Free alternative: `codemagic.yaml` (500 Mac mini M2 min/month, Xcode 27.0).
-- Latest run (**49559774077**, `2298b46`) failed in step 7 as expected; device
-  step skipped:
-  1. `trash` 5.4.0 has no iOS platform module (`platform::PlatformTrashContext`
-     unresolved).
-  2. Vendored Lua (`native/scripts/lua/loslib.c`) fails because iOS marks
-     `system()` unavailable; reached via `native/scripts/build.rs`.
-- Already fixed: `rfd` is target-gated off iOS and all dialog call sites go
-  through `src/dialogs.rs` (cancelled-result stubs on iOS).
+- Run **49565434792** (`972cdb6`): simulator check for `--lib --tests --bin
+  rynthvx` **passed**; the `aarch64-apple-ios` device library check is the
+  remaining step.
+- Fixed in this round:
+  1. `rfd` target-gated off iOS; dialog call sites routed through
+     `src/dialogs.rs` (cancelled-result stubs on iOS).
+  2. `trash` shim (`src/trash.rs`: confirmed product removal deletes directly
+     on iOS) and crate gated off iOS.
+  3. `arboard` shim (`src/os_clipboard.rs`, used by script clipboard actions)
+     and crate gated off iOS. Note: eframe → egui-winit still pulls `arboard`
+     on iOS for its `clipboard` feature, but it compiles.
+  4. MIDI input gated off iOS (`ports()` returns empty, `connect()` errors);
+     `midir` dependency gated off iOS.
+  5. Vendored Lua compiled with `LUA_USE_IOS` (already supported by the
+     vendored `luaconf.h`/`loslib.c`, stubs `system()`).
+  6. R1 renderer built as static `libr1_llsm2.a` and linked on iOS;
+     `renderer.rs` calls `r1_llsm2_*` symbols directly instead of `dlopen`.
+     R1 STD resource resolution on iOS skips the dylib probe and uses the app
+     executable as the renderer identity.
+  7. `platform.rs`: iOS `config_root` under container
+     `Library/Application Support`; `open_in_file_manager` returns unsupported.
+  8. `wgpu` metal feature enabled for the iOS target.
 
-### Phase 0 fix queue (in order)
+### Phase 0 remaining
 
-1. **`trash`** — only one call site (`src/ui/product_removal.rs:144`:
-   `trash::delete_all`). Add a small shim like `dialogs.rs`; on iOS remove
-   directly or return "not supported". Gate the crate dependency off iOS.
-2. **Lua on iOS** — patch the vendored Lua config/source used by
-   `native/scripts/build.rs` for iOS: `os.execute` must not call `system()`;
-   check `popen`/`dlopen`/`setenv` paths too (define an iOS branch instead of
-   `LUA_USE_MACOSX` or stub `l_system`).
-3. **`arboard`** — only two call sites (`src/ui/scripts/actions.rs:57–58` in
-   `clipboard.get` / `clipboard.set`). Route through a clipboard shim stub on
-   iOS; implement `UIPasteboard` later.
-4. **`midir`** — only three references (`src/synthesis/runtime/playback/midi.rs`).
-   Gate MIDI input off iOS for v1 (add CoreMIDI later if needed).
-5. **R1 renderer static linking** — `native/build.rs` currently emits a
-   `.dylib` and `src/synthesis/r1_std/pipeline/renderer.rs` `dlopen`s it. On iOS
-   build a static `.a`, link it with `cargo:rustc-link-lib=static=...`, and call
-   the `extern "C"` symbols directly (no `dlopen`).
-6. **Platform paths** — `src/platform.rs`: add `target_os = "ios"` branches.
-   Use app-sandbox paths (`HOME/Documents` for shared voicebank/instrument
-   folders, `HOME/Library/Application Support` for config) and stub
-   `open_in_file_manager` (or open via UIKit later).
-7. **Crate feature/target checks** — verify `eframe`/`winit`/`wgpu`/`cpal`
-   compile for `aarch64-apple-ios`: wgpu needs the `metal` feature on iOS (the
-   `macos` cfg block doesn't apply to iOS), and `accesskit`/winit desktop
-   assumptions may need gating. Build scripts must keep host-vs-target logic
-   straight.
-8. **Device target** — run the `aarch64-apple-ios` library check (skipped while
-   simulator fails).
+1. Confirm the device-target library check passes (currently running / re-check
+   logs for run **49565434792**).
+2. Update PLAN.md status and close Phase 0.
+3. Start Phase 1: get a real synthesis run executing on an Apple target
+   (arm64 simulator or device; Intel GitHub runners cannot execute
+   `aarch64-apple-ios-sim` binaries, so this likely uses Codemagic M2 or a
+   sideloaded device build).
 
 ## Phases
 
