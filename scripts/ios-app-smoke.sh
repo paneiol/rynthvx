@@ -104,11 +104,18 @@ echo "Launched PID: $PID"
 
 sleep "$STARTUP_WAIT"
 echo "==> Checking process $PID after ${STARTUP_WAIT}s"
-if ! xcrun simctl spawn "$SIM_UDID" launchctl procinfo "$PID" >"$OUT_DIR/procinfo.log" 2>&1; then
-  cat "$OUT_DIR/procinfo.log"
-  fail "app exited or crashed during startup"
+# `launchctl procinfo` exits 0 even for a dead PID and prints the failure
+# to its output, so check the output text, not just the exit status.
+xcrun simctl spawn "$SIM_UDID" launchctl procinfo "$PID" >"$OUT_DIR/procinfo.log" 2>&1 || true
+cat "$OUT_DIR/procinfo.log"
+if grep -q "No such process" "$OUT_DIR/procinfo.log" \
+  || grep -q "not managed by launchd" "$OUT_DIR/procinfo.log" \
+  || grep -q "could not resolve path" "$OUT_DIR/procinfo.log"; then
+  fail "app exited or crashed during startup (PID $PID is gone)"
 fi
-head -40 "$OUT_DIR/procinfo.log"
+if ! grep -Eq "pid = $PID|pid => $PID" "$OUT_DIR/procinfo.log" && ! grep -q "$PID" "$OUT_DIR/procinfo.log"; then
+  fail "procinfo output does not show launched PID $PID"
+fi
 
 echo "==> Capturing screenshot"
 xcrun simctl io "$SIM_UDID" screenshot "$OUT_DIR/app.png"

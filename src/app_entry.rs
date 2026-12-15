@@ -47,16 +47,24 @@ pub fn run() -> eframe::Result {
     {
         gpu.instance_descriptor.backend_options.dx12.shader_compiler = wgpu::Dx12Compiler::Fxc;
     }
-    let options = eframe::NativeOptions {
-        viewport: eframe::egui::ViewportBuilder::default()
-            .with_icon(
-                eframe::icon_data::from_png_bytes(include_bytes!(
-                    "../assets/branding/app-icon.png"
-                ))
-                .expect("embedded app icon must be a valid PNG"),
-            )
+    let mut viewport = eframe::egui::ViewportBuilder::default().with_icon(
+        eframe::icon_data::from_png_bytes(include_bytes!(
+            "../assets/branding/app-icon.png"
+        ))
+        .expect("embedded app icon must be a valid PNG"),
+    );
+    // Desktop window geometry does not transfer to iOS: a 1360x860 window
+    // with an 820x560 minimum cannot be created on a phone-sized screen,
+    // and eframe exits the event loop when window/surface creation fails
+    // during the first frame. Let iOS size the window to the screen.
+    #[cfg(not(target_os = "ios"))]
+    {
+        viewport = viewport
             .with_inner_size([1360.0, 860.0])
-            .with_min_inner_size([820.0, 560.0]),
+            .with_min_inner_size([820.0, 560.0]);
+    }
+    let options = eframe::NativeOptions {
+        viewport,
         renderer: eframe::Renderer::Wgpu,
         wgpu_options: eframe::egui_wgpu::WgpuConfiguration {
             wgpu_setup: eframe::egui_wgpu::WgpuSetup::CreateNew(gpu),
