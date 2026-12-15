@@ -141,7 +141,7 @@ pub fn dialog(app: &mut App, ctx: &Context) {
                     let (sender, receiver) = mpsc::sync_channel(1);
                     let repaint = ctx.clone();
                     match std::thread::Builder::new().name("delete-product".into()).spawn(move || {
-                        let _ = sender.send(trash::delete_all(paths).map_err(|error| error.to_string()));
+                        let _ = sender.send(crate::trash::delete_all(paths).map_err(|error| error.to_string()));
                         repaint.request_repaint();
                     }) {
                         Ok(_) => state.result = Some(Arc::new(Mutex::new(receiver))),

@@ -18,15 +18,24 @@ unsafe extern "system" {
  fn GetProcAddress(handle:*mut c_void,name:*const u8)->*mut c_void;
  fn FreeLibrary(handle:*mut c_void)->i32;
 }
-#[cfg(not(windows))]
+#[cfg(all(not(windows),not(target_os="ios")))]
 unsafe extern "C" {
  fn dlopen(path:*const std::ffi::c_char,flags:i32)->*mut c_void;
  fn dlsym(handle:*mut c_void,name:*const std::ffi::c_char)->*mut c_void;
  fn dlclose(handle:*mut c_void)->i32;
  fn dlerror()->*const std::ffi::c_char;
 }
-#[cfg(not(windows))]
+#[cfg(all(not(windows),not(target_os="ios")))]
 const RTLD_NOW_LOCAL:i32=if cfg!(target_os="macos"){2|4}else{2};
+// On iOS the R1 renderer is linked statically (libr1_llsm2.a) and its
+// exported symbols are resolved at link time instead of through dlopen.
+#[cfg(target_os="ios")]
+unsafe extern "C" {
+ fn r1_llsm2_samples(config:*const NativeConfig)->i32;
+ fn r1_llsm2_render_stream(config:*const NativeConfig,payload:*const f32,payload_len:i32,output:*mut f32,output_len:i32,callback:Callback,user:*mut c_void)->i32;
+ fn r1_llsm2_noise_axis(count:i32,nyquist:f32,warp:f32,out:*mut f32)->i32;
+ fn r1_llsm2_source_phases(rd:f32,original:f32,target:f32,count:i32,out:*mut f32)->i32;
+}
 impl Native {
  #[cfg(windows)]
  pub fn load(path:&Path)->Result<Self>{use std::os::windows::ffi::OsStrExt;
@@ -40,7 +49,11 @@ impl Native {
    phases:unsafe{std::mem::transmute::<*mut c_void,Phases>(symbol(b"r1_llsm2_source_phases\0")?)}}))();
   if result.is_err(){unsafe{FreeLibrary(handle);}}result
  }
- #[cfg(not(windows))]
+ #[cfg(target_os="ios")]
+ pub fn load(_path:&Path)->Result<Self>{
+  Ok(Self{handle:std::ptr::null_mut(),samples:r1_llsm2_samples,render:r1_llsm2_render_stream,axis:r1_llsm2_noise_axis,phases:r1_llsm2_source_phases})
+ }
+ #[cfg(all(not(windows),not(target_os="ios")))]
  pub fn load(path:&Path)->Result<Self>{use std::{ffi::{CStr,CString},os::unix::ffi::OsStrExt};
   let full=CString::new(path.canonicalize()?.as_os_str().as_bytes()).expect("canonical paths contain no NUL");
   let handle=unsafe{dlopen(full.as_ptr(),RTLD_NOW_LOCAL)};
@@ -81,7 +94,7 @@ impl Native {
   ensure(output.iter().all(|v|v.is_finite()),"R1 renderer returned nonfinite PCM")?;Ok(output)
  }
 }
-impl Drop for Native {fn drop(&mut self){#[cfg(windows)]unsafe{FreeLibrary(self.handle);}#[cfg(not(windows))]unsafe{dlclose(self.handle);}}}
+impl Drop for Native {fn drop(&mut self){#[cfg(windows)]unsafe{FreeLibrary(self.handle);}#[cfg(all(not(windows),not(target_os="ios")))]unsafe{dlclose(self.handle);}}}
 
 #[derive(Clone,Copy)]
 pub(super) struct SourcePhases(Phases);

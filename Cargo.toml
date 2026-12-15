@@ -19,7 +19,6 @@ path = "src/synthesis_cli.rs"
 whatlang = "=0.18.0"
 wasmi = { version = "=2.0.4", default-features = false, features = ["std", "validate", "stable", "portable-dispatch"] }
 librnni = { git = "https://github.com/aosumi-rena/librnni", rev = "50718ece39052f69d3fef268751ce5b41b2c8aaa" }
-arboard = {version="=3.6.1",default-features=false}
 blake3 = {version="=1.8.7", features=["pure"]}
 rustfft = "=6.4.1"
 matrixmultiply = "=0.3.11"
@@ -40,23 +39,30 @@ flate2 = "=1.1.10"
 num-bigint = "=0.5.1"
 xxhash-rust = { version = "=0.8.19", features = ["xxh3", "xxh32"] }
 cpal = "=0.18.2"
-midir = "=0.11.2"
 symphonia = { version = "=0.6.1", default-features = false, features = ["pcm", "wav", "mp3", "flac", "ogg", "vorbis", "aiff"] }
 rayon = "=1.12.0"
 blowfish = { version = "=0.10.0", features = ["zeroize"] }
 zeroize = { version = "=1.9.1", features = ["alloc"] }
 midly = { version = "=0.5.3", default-features = false, features = ["std", "strict"] }
-trash = "=5.4.0"
 
-# rfd has no iOS backend (its build script panics there); iOS uses the
-# stub dialogs in src/dialogs.rs instead.
+# Several desktop-only crates have no iOS backend: rfd's build script panics
+# on aarch64-ios, trash has no iOS platform module, arboard has no iOS
+# backend, and midir does not target iOS. iOS uses the shims in
+# src/dialogs.rs, src/trash.rs and src/os_clipboard.rs, and disables MIDI
+# input in src/synthesis/runtime/playback/midi.rs.
 [target.'cfg(not(target_os = "ios"))'.dependencies]
 rfd = { version = "=0.17.2", default-features = false }
+arboard = { version = "=3.6.1", default-features = false }
+midir = "=0.11.2"
+trash = "=5.4.0"
 
 [target.'cfg(windows)'.dependencies]
 wgpu = { version = "=30.0.1", default-features = false, features = ["dx12", "vulkan"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+wgpu = { version = "=30.0.1", default-features = false, features = ["metal"] }
+
+[target.'cfg(target_os = "ios")'.dependencies]
 wgpu = { version = "=30.0.1", default-features = false, features = ["metal"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]

@@ -31,18 +31,26 @@ pub fn documents_directory() -> Option<PathBuf> {
 }
 
 pub fn open_in_file_manager(path: &Path) -> Result<(), String> {
-    let command = if cfg!(windows) {
-        "explorer.exe"
-    } else if cfg!(target_os = "macos") {
-        "open"
-    } else {
-        "xdg-open"
-    };
-    std::process::Command::new(command)
-        .arg(path)
-        .spawn()
-        .map(|_| ())
-        .map_err(|error| error.to_string())
+    #[cfg(target_os = "ios")]
+    {
+        let _ = path;
+        return Err("Opening folders in a file manager is not supported on iOS.".into());
+    }
+    #[cfg(not(target_os = "ios"))]
+    {
+        let command = if cfg!(windows) {
+            "explorer.exe"
+        } else if cfg!(target_os = "macos") {
+            "open"
+        } else {
+            "xdg-open"
+        };
+        std::process::Command::new(command)
+            .arg(path)
+            .spawn()
+            .map(|_| ())
+            .map_err(|error| error.to_string())
+    }
 }
 
 pub fn config_directory() -> Result<PathBuf, String> {
@@ -88,7 +96,18 @@ fn config_root() -> Result<PathBuf, String> {
         .ok_or_else(|| "HOME is not an absolute path; cannot locate the user configuration directory.".into())
 }
 
-#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+#[cfg(target_os = "ios")]
+fn config_root() -> Result<PathBuf, String> {
+    // Inside the iOS app sandbox $HOME is the app container; Application
+    // Support is the conventional hidden configuration location there.
+    std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .map(|home| home.join("Library").join("Application Support"))
+        .ok_or_else(|| "HOME is not an absolute path; cannot locate the application container.".into())
+}
+
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos", target_os = "ios")))]
 fn config_root() -> Result<PathBuf, String> {
     Err("User configuration directories are unsupported on this platform.".into())
 }

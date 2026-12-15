@@ -3,11 +3,11 @@ pub fn build() {
     let root=PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap());
     let source=root.join("native/r1");
     let output=PathBuf::from(env::var_os("OUT_DIR").unwrap());
-    let target=env::var("TARGET").unwrap();let windows=target.contains("msvc");
+    let target=env::var("TARGET").unwrap();let windows=target.contains("msvc");let ios=target.contains("ios");
     let compiler=||find_msvc_tools::find(&target,"cl.exe").expect("R1 native renderer requires MSVC");
     let cc=|| {
         let mut command=Command::new(env::var_os("CC").unwrap_or_else(||"cc".into()));
-        if target.contains("apple") {
+        if target.contains("apple") && !ios {
             command.env("MACOSX_DEPLOYMENT_TARGET",
                 env::var_os("MACOSX_DEPLOYMENT_TARGET").unwrap_or_else(||"11.0".into()));
         }
@@ -40,8 +40,19 @@ pub fn build() {
         assert!(command.arg(file).status().expect("compile R1 renderer").success(),"R1 native source compilation failed: {name}");
         objects.push(object);
     }
-    let name=if windows{"r1_llsm2.dll"}else if target.contains("apple"){"libr1_llsm2.dylib"}else{"libr1_llsm2.so"};
+    let name=if windows{"r1_llsm2.dll"}else if ios{"libr1_llsm2.a"}else if target.contains("apple"){"libr1_llsm2.dylib"}else{"libr1_llsm2.so"};
     let library=output.join(name);
+    if ios {
+        // iOS cannot load a dlopened dylib from the app sandbox; link the
+        // renderer statically and call its exported symbols directly (see
+        // src/synthesis/r1_std/pipeline/renderer.rs).
+        let status=Command::new(env::var_os("AR").unwrap_or_else(||"ar".into()))
+            .arg("crs").arg(&library).args(&objects).status().expect("archive R1 renderer");
+        assert!(status.success(),"R1 native archive failed");
+        println!("cargo::rustc-link-search=native={}",output.display());
+        println!("cargo::rustc-link-lib=static=r1_llsm2");
+        return;
+    }
     let status=if windows {
         compiler().args(["/nologo","/LD","/MT"]).args(objects)
             .arg(format!("/Fe:{}",library.display())).args(["/link","/INCREMENTAL:NO","/OPT:REF","/OPT:ICF"]).status()

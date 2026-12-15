@@ -1,4 +1,5 @@
 //! MIDI keyboard input: incoming notes play the piano audition voice.
+#![cfg_attr(target_os = "ios", allow(dead_code, unused_imports))]
 
 use super::{Command, Snapshot};
 use crate::midi::recording::{Event, Message};
@@ -17,6 +18,7 @@ const NO_NOTE: u8 = u8::MAX;
 const CLIENT: &str = "RynthV";
 
 /// Names of the MIDI input ports currently connected.
+#[cfg(not(target_os = "ios"))]
 pub fn ports() -> Result<Vec<String>, String> {
     let input = midir::MidiInput::new(CLIENT).map_err(|error| error.to_string())?;
     Ok(input
@@ -26,10 +28,17 @@ pub fn ports() -> Result<Vec<String>, String> {
         .collect())
 }
 
+/// iOS has no `midir` backend; hardware MIDI input is disabled for now.
+#[cfg(target_os = "ios")]
+pub fn ports() -> Result<Vec<String>, String> {
+    Ok(Vec::new())
+}
+
 pub(super) struct Connection {
     pub name: String,
     held: Arc<AtomicU8>,
     notes: Arc<[AtomicU64; 2]>,
+    #[cfg(not(target_os = "ios"))]
     _connection: midir::MidiInputConnection<()>,
 }
 
@@ -46,6 +55,7 @@ impl Connection {
     }
 }
 
+#[cfg(not(target_os = "ios"))]
 pub(super) fn connect(
     name: &str,
     piano: PianoControl,
@@ -150,4 +160,18 @@ pub(super) fn connect(
         notes: shown_notes,
         _connection: connection,
     })
+}
+
+/// iOS has no `midir` backend; hardware MIDI input is disabled for now.
+#[cfg(target_os = "ios")]
+pub(super) fn connect(
+    _name: &str,
+    _piano: PianoControl,
+    _tx: Sender<Command>,
+    _state: Arc<Mutex<Snapshot>>,
+    _recording: Arc<Mutex<bool>>,
+    _events: Sender<Event>,
+    _repaint: eframe::egui::Context,
+) -> Result<Connection, String> {
+    Err("MIDI input is not available on iOS yet".into())
 }

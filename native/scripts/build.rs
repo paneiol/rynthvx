@@ -3,7 +3,7 @@ pub fn build() {
     println!("cargo::rerun-if-changed=native/scripts");
     let root=PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap()).join("native/scripts");
     let output=PathBuf::from(env::var_os("OUT_DIR").unwrap());
-    let target=env::var("TARGET").unwrap();let windows=target.contains("msvc");
+    let target=env::var("TARGET").unwrap();let windows=target.contains("msvc");let ios=target.contains("ios");
     let mut objects=Vec::new();
     let mut sources=vec!["host.c".to_owned(),"lua_bridge.c".into(),"quickjs/dtoa.c".into(),"quickjs/libregexp.c".into(),"quickjs/libunicode.c".into(),"quickjs/quickjs.c".into()];
     let mut lua=std::fs::read_dir(root.join("lua")).expect("Lua source directory").map(|entry|entry.unwrap().path())
@@ -17,7 +17,7 @@ pub fn build() {
                 .arg(format!("/Fo{}",object.display()));command
         }else{
             let mut command=Command::new(env::var_os("CC").unwrap_or_else(||"cc".into()));
-            if target.contains("apple") {
+            if target.contains("apple") && !ios {
                 command.env("MACOSX_DEPLOYMENT_TARGET",
                     env::var_os("MACOSX_DEPLOYMENT_TARGET").unwrap_or_else(||"11.0".into()));
             }
@@ -25,6 +25,7 @@ pub fn build() {
         };
         if name.starts_with("lua/"){
             if windows{compiler.arg("/DLUA_USE_WINDOWS");}
+            else if ios{compiler.arg("-DLUA_USE_IOS");}
             else if target.contains("apple"){compiler.arg("-DLUA_USE_MACOSX");}
             else if target.contains("linux"){compiler.arg("-DLUA_USE_LINUX");}
         }
