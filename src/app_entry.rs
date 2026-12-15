@@ -47,6 +47,27 @@ pub fn run() -> eframe::Result {
     {
         gpu.instance_descriptor.backend_options.dx12.shader_compiler = wgpu::Dx12Compiler::Fxc;
     }
+    #[cfg(target_os = "ios")]
+    {
+        // The iOS Simulator's Metal adapter caps some limits below wgpu's
+        // defaults (e.g. max_inter_stage_shader_variables 15 < 16), and
+        // device creation fails validation outright when a requested limit
+        // exceeds the adapter's. Clamp every requested limit to what the
+        // adapter actually supports.
+        gpu.device_descriptor = std::sync::Arc::new(|adapter: &wgpu::Adapter| {
+            let adapter_limits = adapter.limits();
+            let required = wgpu::Limits {
+                max_texture_dimension_2d: 8192,
+                ..wgpu::Limits::default()
+            }
+            .or_worse_values_from(&adapter_limits);
+            wgpu::DeviceDescriptor {
+                label: Some("egui wgpu device"),
+                required_limits: required,
+                ..Default::default()
+            }
+        });
+    }
     let mut viewport = eframe::egui::ViewportBuilder::default().with_icon(
         eframe::icon_data::from_png_bytes(include_bytes!(
             "../assets/branding/app-icon.png"
