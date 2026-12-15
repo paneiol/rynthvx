@@ -36,10 +36,13 @@ workflows:
 
       - name: Install Rust iOS targets
         script: |
+          export PATH="$HOME/.cargo/bin:$PATH"
           if ! command -v rustup >/dev/null 2>&1; then
             curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain none
-            export PATH="$HOME/.cargo/bin:$PATH"
           fi
+          # Each Codemagic script runs in a fresh shell; persist the cargo
+          # PATH for later steps via the CM_ENV file.
+          echo "PATH=$HOME/.cargo/bin:$PATH" >> "$CM_ENV"
           rustup target add aarch64-apple-ios-sim aarch64-apple-ios
           rustc --version
           cargo --version
@@ -62,24 +65,28 @@ workflows:
 
       - name: Check arm64 simulator target (lib, tests, main binary)
         script: |
+          export PATH="$HOME/.cargo/bin:$PATH"
           set -o pipefail
           CC="$HOME/cc-ios-sim-arm64" cargo check -p rynthvx --lib --tests --bin rynthvx --target aarch64-apple-ios-sim -j 4 2>&1 | tee ios-sim-check.log
           cp ios-sim-check.log build-artifacts/
 
       - name: Check device target (lib only)
         script: |
+          export PATH="$HOME/.cargo/bin:$PATH"
           set -o pipefail
           CC="$HOME/cc-ios-device" cargo check -p rynthvx --lib --target aarch64-apple-ios -j 4 2>&1 | tee ios-device-check.log
           cp ios-device-check.log build-artifacts/
 
       - name: Build rynthvx-synth for arm64 iOS Simulator
         script: |
+          export PATH="$HOME/.cargo/bin:$PATH"
           set -o pipefail
           CC="$HOME/cc-ios-sim-arm64" CARGO_TARGET_AARCH64_APPLE_IOS_SIM_LINKER="$HOME/cc-ios-sim-arm64" cargo build -p rynthvx --bin rynthvx-synth --target aarch64-apple-ios-sim -j 4 2>&1 | tee ios-sim-build.log
           cp ios-sim-build.log build-artifacts/
 
       - name: Build identity selftest for arm64 iOS Simulator
         script: |
+          export PATH="$HOME/.cargo/bin:$PATH"
           set -eo pipefail
           CC="$HOME/cc-ios-sim-arm64" CARGO_TARGET_AARCH64_APPLE_IOS_SIM_LINKER="$HOME/cc-ios-sim-arm64" cargo test -p rynthvx --lib --no-run --target aarch64-apple-ios-sim -j 4 --message-format=json 2> >(tee ios-sim-test-build.log >&2) | tee ios-sim-test-build.jsonl >/dev/null
           cp ios-sim-test-build.log build-artifacts/
@@ -132,6 +139,7 @@ workflows:
 
       - name: Build unsigned arm64 iOS Simulator app shell
         script: |
+          export PATH="$HOME/.cargo/bin:$PATH"
           set -o pipefail
           RYNTHVX_IOS_TARGET=aarch64-apple-ios-sim RYNTHVX_IOS_ARCH=arm64 RYNTHVX_IOS_CC="$HOME/cc-ios-sim-arm64" CARGO_JOBS=4 bash scripts/build-ios-app.sh 2>&1 | tee ios-app-build.log
           cp ios-app-build.log build-artifacts/
