@@ -1,15 +1,26 @@
-# Codemagic (free tier: 500 Mac mini M2 build-minutes/month) alternative
-# to GitHub Actions for the iOS Phase 0 compile spike.
-# Connect this repo at codemagic.io and select the
-# "ios-compile-check" workflow on branch feat/ios-ci-spike.
-# See docs/IOS_PORT_PLAN.md.
+# Codemagic (free tier: 500 Mac mini M2 build-minutes/month) in parallel with
+# GitHub Actions. The M2 runner builds natively for aarch64-apple-ios-sim and
+# can execute arm64 simulator binaries, so app-shell iterations are much
+# faster than on the Intel GitHub runner.
+#
+# Setup (one time, in the Codemagic UI):
+#   1. Connect this repo and select the "ios-app-smoke" workflow.
+#   2. Add environment variable RYNTHVX_FIXTURE_KEY (secret) with the same
+#      passphrase as the GitHub repo secret, so the real-voicebank render
+#      step runs. Without it the step is skipped with a notice.
+#   RYNTHVX_FIXTURE_URL defaults to the encrypted fixture release asset.
+#
+# See docs/IOS_PORT_PLAN.md and .github/workflows/ios.yml.
 
 workflows:
-  ios-compile-check:
-    name: iOS compile check (Phase 0)
+  ios-app-smoke:
+    name: iOS checks, simulator smoke and app shell (arm64)
     instance_type: mac_mini_m2
+    max_build_duration: 60
     environment:
       xcode: "27.0"
+      vars:
+        RYNTHVX_FIXTURE_URL: "https://github.com/paneiol/rynthvx/releases/download/ios-smoke-fixture-v1/sv2-fixture.tar.gz.enc"
     scripts:
       - name: Show toolchain versions
         script: |
@@ -27,28 +38,110 @@ workflows:
           rustc --version
           cargo --version
 
-      - name: Check iOS simulator target
+      - name: Create iOS clang wrappers for native C builds
         script: |
-          cat > "$HOME/cc-ios-sim" <<'EOF'
+          cat > "$HOME/cc-ios-sim-arm64" <<'EOF'
           #!/bin/sh
           SDK=$(xcrun --sdk iphonesimulator --show-sdk-path)
           exec clang -arch arm64 -isysroot "$SDK" -mios-simulator-version-min=15.0 "$@"
           EOF
-          chmod +x "$HOME/cc-ios-sim"
-          mkdir -p build-artifacts
-          CC="$HOME/cc-ios-sim" cargo check -p rynthvx --lib --tests --bin rynthvx --target aarch64-apple-ios-sim -j 2 2>&1 | tee ios-sim-check.log
-          cp ios-sim-check.log build-artifacts/
-
-      - name: Check iOS device target
-        script: |
+          chmod +x "$HOME/cc-ios-sim-arm64"
           cat > "$HOME/cc-ios-device" <<'EOF'
           #!/bin/sh
           SDK=$(xcrun --sdk iphoneos --show-sdk-path)
           exec clang -arch arm64 -isysroot "$SDK" -miphoneos-version-min=15.0 "$@"
           EOF
           chmod +x "$HOME/cc-ios-device"
-          CC="$HOME/cc-ios-device" cargo check -p rynthvx --lib --target aarch64-apple-ios -j 2 2>&1 | tee ios-device-check.log
+          mkdir -p build-artifacts
+
+      - name: Check arm64 simulator target (lib, tests, main binary)
+        script: |
+          set -o pipefail
+          CC="$HOME/cc-ios-sim-arm64" cargo check -p rynthvx --lib --tests --bin rynthvx --target aarch64-apple-ios-sim -j 4 2>&1 | tee ios-sim-check.log
+          cp ios-sim-check.log build-artifacts/
+
+      - name: Check device target (lib only)
+        script: |
+          set -o pipefail
+          CC="$HOME/cc-ios-device" cargo check -p rynthvx --lib --target aarch64-apple-ios -j 4 2>&1 | tee ios-device-check.log
           cp ios-device-check.log build-artifacts/
+
+      - name: Build rynthvx-synth for arm64 iOS Simulator
+        script: |
+          set -o pipefail
+          CC="$HOME/cc-ios-sim-arm64" CARGO_TARGET_AARCH64_APPLE_IOS_SIM_LINKER="$HOME/cc-ios-sim-arm64" cargo build -p rynthvx --bin rynthvx-synth --target aarch64-apple-ios-sim -j 4 2>&1 | tee ios-sim-build.log
+          cp ios-sim-build.log build-artifacts/
+
+      - name: Build identity selftest for arm64 iOS Simulator
+        script: |
+          set -eo pipefail
+          CC="$HOME/cc-ios-sim-arm64" CARGO_TARGET_AARCH64_APPLE_IOS_SIM_LINKER="$HOME/cc-ios-sim-arm64" cargo test -p rynthvx --lib --no-run --target aarch64-apple-ios-sim -j 4 --message-format=json 2> >(tee ios-sim-test-build.log >&2) | tee ios-sim-test-build.jsonl >/dev/null
+          cp ios-sim-test-build.log build-artifacts/
+
+      - name: Stage optional encrypted voicebank fixture
+        script: |
+          mkdir -p build-fixtures
+          if [ -z "${RYNTHVX_FIXTURE_KEY:-}" ]; then
+            echo "::notice::RYNTHVX_FIXTURE_KEY is not set in Codemagic environment variables; the simulator identity selftest still runs, the real-voicebank render is SKIPPED."
+            exit 0
+          fi
+          echo "Downloading encrypted voicebank fixture"
+          curl -fsSL --retry 3 --retry-delay 2 -o build-fixtures/voicebank-fixture.tar.gz.enc "$RYNTHVX_FIXTURE_URL"
+          ls -lh build-fixtures/
+
+      - name: Run iOS Simulator smoke test (arm64)
+        script: |
+          set -euo pipefail
+          TEST_BIN="$(python3 - <<'PY'
+          import json
+
+          executable = None
+          with open("ios-sim-test-build.jsonl", encoding="utf-8") as handle:
+              for line in handle:
+                  line = line.strip()
+                  if not line.startswith("{"):
+                      continue
+                  message = json.loads(line)
+                  if (
+                      message.get("reason") == "compiler-artifact"
+                      and (message.get("target") or {}).get("name") == "rynthvx"
+                      and (message.get("profile") or {}).get("test")
+                      and message.get("executable")
+                  ):
+                      executable = message["executable"]
+          if not executable:
+              raise SystemExit("could not locate aarch64-apple-ios-sim lib test executable")
+          print(executable)
+          PY
+          )"
+          test -x "$TEST_BIN"
+          if [ -f build-fixtures/voicebank-fixture.tar.gz.enc ]; then
+            export RYNTHVX_FIXTURE_ARCHIVE="$PWD/build-fixtures/voicebank-fixture.tar.gz.enc"
+          fi
+          SYNTH_BIN="$PWD/target/aarch64-apple-ios-sim/debug/rynthvx-synth" IDENTITY_TEST_BIN="$TEST_BIN" RYNTHVX_SMOKE_OUT="$PWD/target/ios-smoke-out" bash scripts/ios-smoke.sh
+
+      - name: Install XcodeGen for the native app shell
+        script: |
+          brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+
+      - name: Build unsigned arm64 iOS Simulator app shell
+        script: |
+          set -o pipefail
+          RYNTHVX_IOS_TARGET=aarch64-apple-ios-sim RYNTHVX_IOS_ARCH=arm64 RYNTHVX_IOS_CC="$HOME/cc-ios-sim-arm64" CARGO_JOBS=4 bash scripts/build-ios-app.sh 2>&1 | tee ios-app-build.log
+          cp ios-app-build.log build-artifacts/
+
+      - name: Install and launch iOS app shell in Simulator
+        script: |
+          set -o pipefail
+          bash scripts/ios-app-smoke.sh 2>&1 | tee ios-app-smoke.log
+          cp ios-app-smoke.log build-artifacts/
 
     artifacts:
       - build-artifacts/*.log
+      - target/ios-smoke-out/*.log
+      - target/ios-smoke-out/*.json
+      - target/ios-smoke-out/*.wav
+      - target/ios-app-smoke/*.log
+      - target/ios-app-smoke/*.json
+      - target/ios-app-smoke/*.png
+      - target/ios-app/Debug-iphonesimulator/RynthVX.app/**/*
