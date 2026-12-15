@@ -21,6 +21,12 @@ workflows:
       xcode: "27.0"
       vars:
         RYNTHVX_FIXTURE_URL: "https://github.com/paneiol/rynthvx/releases/download/ios-smoke-fixture-v1/sv2-fixture.tar.gz.enc"
+      # UI variables are only visible to the build when their group is
+      # imported here. Create group "rynthvx_fixture" in the Codemagic UI
+      # (app settings > Environment variables) holding the secret
+      # RYNTHVX_FIXTURE_KEY.
+      groups:
+        - rynthvx_fixture
     scripts:
       - name: Show toolchain versions
         script: |
