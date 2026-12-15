@@ -102,7 +102,7 @@ fn artwork(ui: &mut Ui, label: &str, path: &mut Option<PathBuf>) {
     ui.label(t(label));
     ui.horizontal(|ui| {
         if ui.button(t("VOICE_LAB_CHOOSE")).clicked()
-            && let Some(file) = rfd::FileDialog::new().add_filter("PNG images", &["png"]).pick_file() { *path = Some(file); }
+            && let Some(file) = crate::dialogs::FileDialog::new().add_filter("PNG images", &["png"]).pick_file() { *path = Some(file); }
         if let Some(file) = path {
             match VoiceArtwork::from_file(file.clone()) {
                 Ok(picture) => {

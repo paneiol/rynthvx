@@ -71,7 +71,7 @@ pub(super) fn audio_converter(app: &mut App, ui: &mut Ui) {
                 app.synthesis.set_audio_converter(None);
             }
             if ui.button(choose).clicked()
-                && let Some(path) = rfd::FileDialog::new().set_title("FFmpeg").pick_file()
+                && let Some(path) = crate::dialogs::FileDialog::new().set_title("FFmpeg").pick_file()
             {
                 app.synthesis.set_audio_converter(Some(path));
             }

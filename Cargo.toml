@@ -35,7 +35,6 @@ unicode-segmentation = "=1.13.3"
 unicode-normalization = "=0.1.26"
 unicode-script = "=0.5.9"
 smallvec = "=1.16.2"
-rfd = { version = "=0.17.2", default-features = false }
 sha2 = "=0.11.0"
 flate2 = "=1.1.10"
 num-bigint = "=0.5.1"
@@ -48,6 +47,11 @@ blowfish = { version = "=0.10.0", features = ["zeroize"] }
 zeroize = { version = "=1.9.1", features = ["alloc"] }
 midly = { version = "=0.5.3", default-features = false, features = ["std", "strict"] }
 trash = "=5.4.0"
+
+# rfd has no iOS backend (its build script panics there); iOS uses the
+# stub dialogs in src/dialogs.rs instead.
+[target.'cfg(not(target_os = "ios"))'.dependencies]
+rfd = { version = "=0.17.2", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
 wgpu = { version = "=30.0.1", default-features = false, features = ["dx12", "vulkan"] }

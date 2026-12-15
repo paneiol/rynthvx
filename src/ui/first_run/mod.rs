@@ -58,24 +58,24 @@ pub fn show(app: &mut App, ctx: &Context) {
         Action::Skip => app.enter_setup_step(Step::Start),
         Action::Finish(file) => app.finish_first_run(file, ctx),
         Action::AddAppFolder => {
-            if let Some(folder) = rfd::FileDialog::new().pick_folder()
+            if let Some(folder) = crate::dialogs::FileDialog::new().pick_folder()
                 && let Some(setup) = app.first_run.as_mut()
             {
                 setup.add_folder(folder);
             }
         }
         Action::AddPhonemeFolder => {
-            if let Some(folder) = rfd::FileDialog::new().pick_folder() {
+            if let Some(folder) = crate::dialogs::FileDialog::new().pick_folder() {
                 app.add_phoneme_folder(folder);
             }
         }
         Action::AddDurationModels => {
-            if let Some(files) = rfd::FileDialog::new().add_filter(t("Duration models"), &["dnni"]).pick_files() {
+            if let Some(files) = crate::dialogs::FileDialog::new().add_filter(t("Duration models"), &["dnni"]).pick_files() {
                 app.add_duration_models(files);
             }
         }
         Action::AddRoomPack => {
-            if let Some(file) = rfd::FileDialog::new().add_filter(t("Room models"), &["drirpack"]).pick_file() {
+            if let Some(file) = crate::dialogs::FileDialog::new().add_filter(t("Room models"), &["drirpack"]).pick_file() {
                 app.add_room_pack(&file);
             }
         }

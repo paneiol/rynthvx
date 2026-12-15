@@ -7,6 +7,7 @@ pub mod audio_analysis;
 pub use eframe;
 pub mod clipboard;
 pub mod crash_log;
+pub mod dialogs;
 pub mod editor;
 pub mod i18n;
 pub mod midi;

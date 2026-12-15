@@ -54,7 +54,7 @@ pub(super) fn show(app:&mut App,ui:&mut Ui) {
                     ui,
                     crate::i18n::t("GAME Executable (Optional)"),
                     &mut config.game_executable,
-                    rfd::FileDialog::pick_file,
+                    crate::dialogs::FileDialog::pick_file,
                 );
                 transcription_tool(ui, &mut config.game, config.game_executable.as_os_str().is_empty());
             });
@@ -70,10 +70,10 @@ pub(super) fn show(app:&mut App,ui:&mut Ui) {
 fn transcription_tool(ui: &mut Ui, tool: &mut crate::audio_analysis::alignment::Tool, python: bool) {
     use super::override_controls::path_field;
     if python {
-        path_field(ui, crate::i18n::t("Repository Folder"), &mut tool.repository, rfd::FileDialog::pick_folder);
+        path_field(ui, crate::i18n::t("Repository Folder"), &mut tool.repository, crate::dialogs::FileDialog::pick_folder);
     }
-    path_field(ui, crate::i18n::t("Model File"), &mut tool.model, rfd::FileDialog::pick_file);
+    path_field(ui, crate::i18n::t("Model File"), &mut tool.model, crate::dialogs::FileDialog::pick_file);
     if python {
-        path_field(ui, crate::i18n::t("Python Interpreter"), &mut tool.python, rfd::FileDialog::pick_file);
+        path_field(ui, crate::i18n::t("Python Interpreter"), &mut tool.python, crate::dialogs::FileDialog::pick_file);
     }
 }

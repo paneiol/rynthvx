@@ -32,8 +32,8 @@ pub fn choose_phoneme_data(app: &mut App,version:crate::synthesis::settings::Pho
     }
 }
 
-fn folder_dialog(path: Option<&Path>) -> rfd::FileDialog {
-    let dialog = rfd::FileDialog::new();
+fn folder_dialog(path: Option<&Path>) -> crate::dialogs::FileDialog {
+    let dialog = crate::dialogs::FileDialog::new();
     match path {
         Some(path) => dialog.set_directory(path),
         None => dialog,

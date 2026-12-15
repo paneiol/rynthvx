@@ -49,7 +49,7 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
             );
             if folder_button(ui).clicked() {
                 let mut picker =
-                    rfd::FileDialog::new().set_title(crate::i18n::t("Select Export Folder"));
+                    crate::dialogs::FileDialog::new().set_title(crate::i18n::t("Select Export Folder"));
                 if let Ok(path) = export_directory(&directory, app.path.as_deref()) {
                     picker = picker.set_directory(path);
                 }
@@ -215,15 +215,15 @@ fn start_export(app: &mut App) {
         .map(|path| path.display().to_string())
         .collect();
     if !existing.is_empty()
-        && rfd::MessageDialog::new()
+        && crate::dialogs::MessageDialog::new()
             .set_title(crate::i18n::t("Overwrite Export Files"))
             .set_description(crate::lformat!(
                 "These files already exist. Overwrite them?\n{}",
                 existing.join("\n")
             ))
-            .set_buttons(rfd::MessageButtons::YesNo)
+            .set_buttons(crate::dialogs::MessageButtons::YesNo)
             .show()
-            != rfd::MessageDialogResult::Yes
+            != crate::dialogs::MessageDialogResult::Yes
     {
         return;
     }

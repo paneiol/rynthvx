@@ -466,7 +466,7 @@ impl App {
                     if std::thread::Builder::new()
                         .name("rynthv-open-dialog".into())
                         .spawn(move || {
-                            let picked = rfd::FileDialog::new()
+                            let picked = crate::dialogs::FileDialog::new()
                                 .add_filter(&label, &extensions)
                                 .pick_file();
                             let _ = tx.send(picked);

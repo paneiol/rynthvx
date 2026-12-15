@@ -29,7 +29,7 @@ fn conversion(app: &mut App, ui: &mut Ui) {
     let current = app.synthesis.library.settings.phone_conversion.clone();
     row(ui, t("Conversion BIN"), |ui| match override_control(ui, current.as_deref()) {
         Some(OverrideAction::Pick) => {
-            let mut dialog = rfd::FileDialog::new().add_filter("BIN", &["bin"]);
+            let mut dialog = crate::dialogs::FileDialog::new().add_filter("BIN", &["bin"]);
             if let Some(parent) = current.as_deref().and_then(std::path::Path::parent) {
                 dialog = dialog.set_directory(parent);
             }

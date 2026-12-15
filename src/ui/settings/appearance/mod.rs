@@ -207,7 +207,7 @@ fn unique_name(appearance: &Appearance, name: &str) -> String {
 }
 
 fn import(app: &mut App) {
-    let Some(source) = rfd::FileDialog::new()
+    let Some(source) = crate::dialogs::FileDialog::new()
         .set_title(crate::i18n::t("Import Theme"))
         .add_filter("RynthVX Theme", &[library::EXTENSION])
         .pick_file()
@@ -231,7 +231,7 @@ fn import(app: &mut App) {
 }
 
 fn export_theme(app: &mut App, path: &std::path::Path) {
-    let Some(target) = rfd::FileDialog::new()
+    let Some(target) = crate::dialogs::FileDialog::new()
         .set_title(crate::i18n::t("Export Theme"))
         .add_filter("RynthVX Theme", &[library::EXTENSION])
         .set_file_name(path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default())

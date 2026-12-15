@@ -94,7 +94,7 @@ impl Integration {
 }
 
 pub fn choose_executable(app: &mut App, ctx: &Context) {
-    let mut dialog = rfd::FileDialog::new();
+    let mut dialog = crate::dialogs::FileDialog::new();
     #[cfg(windows)]
     { dialog = dialog.add_filter("EXE", &["exe"]); }
     if let Some(parent) = app.preferences.rocoflex.executable.as_deref().and_then(std::path::Path::parent) {

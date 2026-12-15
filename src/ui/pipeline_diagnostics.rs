@@ -88,7 +88,7 @@ pub(crate) fn show(app: &mut App, ui: &mut Ui) {
         if ui
             .button(crate::i18n::t("Save Pipeline Snapshot..."))
             .clicked()
-            && let Some(path) = rfd::FileDialog::new()
+            && let Some(path) = crate::dialogs::FileDialog::new()
                 .set_file_name("synthesis-pipeline.json")
                 .add_filter("JSON", &["json"])
                 .save_file()

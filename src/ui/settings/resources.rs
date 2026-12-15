@@ -49,7 +49,7 @@ fn reveal(app: &mut App, path: &Path) {
 }
 
 fn pick_folder(start: Option<&Path>) -> Option<PathBuf> {
-    let dialog = rfd::FileDialog::new();
+    let dialog = crate::dialogs::FileDialog::new();
     match start {
         Some(path) => dialog.set_directory(path),
         None => dialog,

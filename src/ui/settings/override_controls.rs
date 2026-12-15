@@ -25,7 +25,7 @@ pub(super) fn file_field(ui: &mut Ui, path: &mut Option<PathBuf>) -> bool {
     let mut picked = false;
     row(ui, "DNNI", |ui| {
         if ui.button(t("ROCOFLEX_BROWSE")).clicked() {
-            let mut dialog = rfd::FileDialog::new().add_filter("DNNI", &["dnni"]);
+            let mut dialog = crate::dialogs::FileDialog::new().add_filter("DNNI", &["dnni"]);
             if let Some(parent) = path.as_deref().and_then(Path::parent) {
                 dialog = dialog.set_directory(parent);
             }
@@ -59,12 +59,12 @@ pub(super) fn path_field(
     ui: &mut Ui,
     label: &str,
     path: &mut PathBuf,
-    pick: impl FnOnce(rfd::FileDialog) -> Option<PathBuf>,
+    pick: impl FnOnce(crate::dialogs::FileDialog) -> Option<PathBuf>,
 ) -> bool {
     let mut changed = false;
     row(ui, label, |ui| {
         if ui.button(t("ROCOFLEX_BROWSE")).clicked() {
-            let mut dialog = rfd::FileDialog::new();
+            let mut dialog = crate::dialogs::FileDialog::new();
             if let Some(parent) = path.parent() {
                 dialog = dialog.set_directory(parent);
             }

@@ -76,7 +76,7 @@ fn choose(folder: bool, current: Option<&Path>) -> Option<PathBuf> {
     if folder {
         return super::pick_folder(current);
     }
-    let mut dialog = rfd::FileDialog::new().add_filter("RNNI", &["rnni"]);
+    let mut dialog = crate::dialogs::FileDialog::new().add_filter("RNNI", &["rnni"]);
     if let Some(parent) = current.and_then(Path::parent) {
         dialog = dialog.set_directory(parent);
     }

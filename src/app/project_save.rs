@@ -65,7 +65,7 @@ impl App {
     fn pick_project_save_path(&self, formats: &[ProjectFormat]) -> Option<PathBuf> {
         let name = self.path.as_deref().and_then(Path::file_stem).and_then(|name| name.to_str())
             .unwrap_or(t("untitled"));
-        let mut dialog = rfd::FileDialog::new().set_title(t("Save Project"));
+        let mut dialog = crate::dialogs::FileDialog::new().set_title(t("Save Project"));
         for format in formats {
             dialog = dialog.add_filter(format.label(), &[format.extension()]);
         }

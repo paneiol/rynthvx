@@ -133,7 +133,7 @@ pub fn show(app: &mut App, ctx: &Context) {
                 ModifyDialog::Ornament { model, attack, release } => {
                     title(ui, crate::i18n::t("Ornament Selected Notes"));
                     if ui.button(crate::i18n::t("Select Model...")).clicked()
-                        && let Some(path) = rfd::FileDialog::new().add_filter("DNNI", &["dnni"]).pick_file() {
+                        && let Some(path) = crate::dialogs::FileDialog::new().add_filter("DNNI", &["dnni"]).pick_file() {
                         *model = Some(path);
                     }
                     if let Some(path) = model { ui.label(path.display().to_string()); }

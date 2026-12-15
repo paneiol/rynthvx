@@ -46,7 +46,7 @@ impl App {
         ui::tempo_input::finish(self);
         self.commit_lyric();
         self.editor.finish();
-        let Some(path) = rfd::FileDialog::new()
+        let Some(path) = crate::dialogs::FileDialog::new()
             .set_title(crate::i18n::t("Import Project"))
             .add_filter(
                 crate::i18n::t("Vocal Project"),

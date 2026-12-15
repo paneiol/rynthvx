@@ -72,7 +72,7 @@ fn folders(app: &mut App, ui: &mut Ui, settings: &mut InstrumentSettings) {
 fn options(app: &mut App, ui: &mut Ui, settings: &mut InstrumentSettings) {
     row(ui, t("Room Pack"), |ui| {
         if ui.button(t("Browse…")).clicked()
-            && let Some(path) = rfd::FileDialog::new()
+            && let Some(path) = crate::dialogs::FileDialog::new()
                 .add_filter("Instrument X rooms", &["drirpack"])
                 .pick_file()
         {

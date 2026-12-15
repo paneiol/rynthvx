@@ -203,7 +203,7 @@ impl App {
             .and_then(|p| p.parent())
             .map(std::path::Path::to_path_buf);
         let title = crate::i18n::t("Save to External File");
-        let mut dialog = rfd::FileDialog::new()
+        let mut dialog = crate::dialogs::FileDialog::new()
             .set_title(title)
             .add_filter("RynthVX Project (*.rvp)", &["rvp"])
             .set_file_name(&initial_name);
@@ -345,7 +345,7 @@ impl App {
                     self.host.push_command(HostCommand::MarkStateDirty);
                 }
                 Some(true) => {
-                    if let Some(picked) = rfd::FileDialog::new()
+                    if let Some(picked) = crate::dialogs::FileDialog::new()
                         .set_title(crate::i18n::t("Relocate Project File"))
                         .add_filter("RynthVX Project (*.rvp)", &["rvp"])
                         .pick_file()

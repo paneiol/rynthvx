@@ -170,7 +170,7 @@ impl App {
             return;
         }
         if !converted.assets.is_empty() {
-            let Some(destination) = rfd::FileDialog::new()
+            let Some(destination) = crate::dialogs::FileDialog::new()
                 .set_title(crate::i18n::t("Select Folder for Imported Project and Audio"))
                 .pick_folder()
             else {

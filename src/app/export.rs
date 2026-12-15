@@ -12,7 +12,7 @@ impl App {
         self.commit_lyric();
         self.editor.finish();
         let default_name = self.default_export_stem();
-        let Some(path) = rfd::FileDialog::new()
+        let Some(path) = crate::dialogs::FileDialog::new()
             .set_title(crate::i18n::t("Export as Midi..."))
             .set_file_name(format!("{default_name}.mid"))
             .add_filter("MIDI (*.mid)", &["mid", "midi"])
@@ -56,7 +56,7 @@ impl App {
                     .into_owned()
             })
             .unwrap_or_else(|| self.default_export_stem());
-        let Some(path) = rfd::FileDialog::new()
+        let Some(path) = crate::dialogs::FileDialog::new()
             .set_title(crate::i18n::t("Export current group as UST..."))
             .set_file_name(format!("{default_name}.ust"))
             .add_filter("UTAU Sequence Text (*.ust)", &["ust"])
@@ -94,7 +94,7 @@ impl App {
     pub fn export_vocals(&mut self, label: &str, format: &'static str, extension: &str) {
         self.commit_lyric();
         self.editor.finish();
-        let Some(path) = rfd::FileDialog::new()
+        let Some(path) = crate::dialogs::FileDialog::new()
             .set_title(crate::i18n::t("Export Vocals"))
             .set_file_name(format!("{}.{}", self.default_export_stem(), extension))
             .add_filter(label, &[extension])

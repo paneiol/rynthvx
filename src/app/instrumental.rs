@@ -31,7 +31,7 @@ pub struct TempoDetection {
 
 impl App {
     pub fn import_audio(&mut self, target: Option<EntityId>, ctx: &Context) {
-        let Some(path) = rfd::FileDialog::new()
+        let Some(path) = crate::dialogs::FileDialog::new()
             .set_title(crate::i18n::t("Import Instrumental"))
             .add_filter(crate::i18n::t("Audio File"), EXTENSIONS)
             .pick_file()

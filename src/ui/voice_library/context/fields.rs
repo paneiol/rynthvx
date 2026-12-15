@@ -24,7 +24,7 @@ fn session_file(ui: &mut Ui, dialog: &mut ContextImportDialog) -> bool {
     }
     let mut changed = false;
     if ui.button(crate::i18n::t("Load session...")).clicked() {
-        let mut picker = rfd::FileDialog::new().set_title(crate::i18n::t("Load session"));
+        let mut picker = crate::dialogs::FileDialog::new().set_title(crate::i18n::t("Load session"));
         if let Some(parent) = dialog.session_path.as_ref().and_then(|path| path.parent()) {
             picker = picker.set_directory(parent);
         }
@@ -53,7 +53,7 @@ fn file(ui: &mut Ui, dialog: &mut ContextImportDialog) -> bool {
     if !ui.button(crate::i18n::t("Select Context File...")).clicked() {
         return false;
     }
-    let mut picker = rfd::FileDialog::new()
+    let mut picker = crate::dialogs::FileDialog::new()
         .set_title(crate::i18n::t("Select Model Context File"))
         .add_filter(crate::i18n::t("Model Context JSON"), &["json"]);
     if let Some(parent) = dialog.file_path.as_ref().and_then(|path| path.parent()) {
