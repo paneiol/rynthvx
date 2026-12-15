@@ -32,6 +32,17 @@ impl VoiceAvailability {
     pub fn is_loadable(&self) -> bool {
         matches!(self, Self::Loadable | Self::IndependentTiming)
     }
+
+    /// Preference between copies of the same product revision: a
+    /// self-contained bank beats one that needs shared timing models,
+    /// which beats a broken copy.
+    pub fn preference(&self) -> u8 {
+        match self {
+            Self::Loadable => 2,
+            Self::IndependentTiming => 1,
+            Self::Unsupported(_) => 0,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Serialize)]

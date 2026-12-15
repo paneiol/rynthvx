@@ -25,9 +25,11 @@ CARGO_JOBS="${CARGO_JOBS:-2}"
 command -v xcodegen >/dev/null 2>&1 || { echo "error: xcodegen is required (brew install xcodegen)" >&2; exit 1; }
 command -v xcodebuild >/dev/null 2>&1 || { echo "error: xcodebuild is required" >&2; exit 1; }
 
+# macOS ships bash 3.2, where expanding an empty array under `set -u` is an
+# error, so the profile flag stays a plain string.
 case "$CONFIGURATION" in
-  Debug) PROFILE_DIR=debug; CARGO_PROFILE_ARGS=() ;;
-  Release) PROFILE_DIR=release; CARGO_PROFILE_ARGS=(--release) ;;
+  Debug) PROFILE_DIR=debug; RELEASE_FLAG="" ;;
+  Release) PROFILE_DIR=release; RELEASE_FLAG="--release" ;;
   *) echo "error: configuration must be Debug or Release" >&2; exit 1 ;;
 esac
 
@@ -58,7 +60,8 @@ export "CARGO_TARGET_${TRIPLE_ENV}_LINKER=$IOS_CC"
 echo "==> Building Rust staticlib for $TARGET ($CONFIGURATION)"
 (
   cd "$ROOT"
-  cargo build -p rynthvx-ios-shell --target "$TARGET" -j "$CARGO_JOBS" "${CARGO_PROFILE_ARGS[@]}"
+  # shellcheck disable=SC2086 # RELEASE_FLAG is empty or a single flag
+  cargo build -p rynthvx-ios-shell --target "$TARGET" -j "$CARGO_JOBS" $RELEASE_FLAG
 )
 LIB_DIR="$ROOT/target/$TARGET/$PROFILE_DIR"
 STATICLIB="$LIB_DIR/librynthvx_ios.a"

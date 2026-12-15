@@ -209,7 +209,7 @@ fn representatives<'a>(catalog: Option<&'a VoiceCatalog>, selected: Option<&Voic
             selected.is_some_and(|s| {
                 s.database_id == entry.database_id && s.revision == entry.revision
             }),
-            entry.availability.is_loadable(),
+            entry.availability.preference(),
             entry.revision,
         )
     };

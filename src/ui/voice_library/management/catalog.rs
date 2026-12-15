@@ -23,7 +23,7 @@ pub(super) fn entries(app: &App, state: &State) -> Vec<VoiceCatalogEntry> {
             (
                 state.versions.get(&entry.product_key()) == Some(&entry.selection()),
                 app.voice_selection().as_ref() == Some(&selection(entry)),
-                entry.availability.is_loadable(),
+                entry.availability.preference(),
                 entry.revision,
             )
         };
