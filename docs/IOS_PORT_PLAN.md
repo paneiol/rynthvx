@@ -96,9 +96,13 @@ Blockers / work items, in risk order:
 
 ## CI notes
 
-- Runner: `macos-latest` on GitHub-hosted runners; workflow selects
-  `Xcode_27*.app` if present, otherwise the newest installed Xcode,
-  and logs `xcodebuild -version`.
+- Runner: `macos-26-intel` on GitHub-hosted runners (14 GB Intel pool;
+  the `xcode-27` arm64 pool left jobs queued unassigned). The workflow
+  selects `Xcode_27*.app` if present, otherwise the newest installed
+  Xcode (currently 26.6 on the Intel image), and logs
+  `xcodebuild -version`. A free-tier Codemagic config (`codemagic.yaml`,
+  Xcode 27.0) is the fallback. Current fix queue and odds are tracked in
+  the root [`PLAN.md`](../PLAN.md).
 - A clang wrapper (`-arch arm64 -isysroot <sdk> -mios-*-version-min`)
   is exported as `CC` so the hand-rolled C builds in `native/` target
   iOS instead of macOS.
