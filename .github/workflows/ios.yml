@@ -1,0 +1,98 @@
+name: iOS compile spike
+
+# Phase 0 feasibility: prove the library + binaries type-check for iOS
+# simulator/device targets on a GitHub macOS runner. No signing, no
+# publication - artifacts are logs only. See docs/IOS_PORT_PLAN.md.
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feat/ios-ci-spike
+    paths:
+      - ".github/workflows/ios.yml"
+      - "docs/IOS_PORT_PLAN.md"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "src/**"
+      - "crates/**"
+      - "native/**"
+      - "build.rs"
+
+jobs:
+  ios-check:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - name: Select Xcode 27 if available (else newest installed)
+        run: |
+          ls /Applications | grep -i xcode || true
+          XCODE_APP=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | sort -V | tail -1)
+          if [ -z "$XCODE_APP" ]; then
+            XCODE_APP=$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -1)
+          fi
+          echo "Selecting $XCODE_APP"
+          sudo xcode-select -s "$XCODE_APP/Contents/Developer"
+          xcodebuild -version
+          clang --version | head -1
+
+      - uses: actions/checkout@v4
+
+      - name: Ensure Rust and iOS targets
+        run: |
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain none
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          fi
+          rustup target add aarch64-apple-ios-sim aarch64-apple-ios
+          rustc --version
+          cargo --version
+
+      - name: Cache Cargo registry and target
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-ios-check-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-ios-check-
+
+      - name: Create an iOS simulator clang wrapper for native C builds
+        run: |
+          cat > "$HOME/cc-ios-sim" <<'EOF'
+          #!/bin/sh
+          SDK=$(xcrun --sdk iphonesimulator --show-sdk-path)
+          exec clang -arch arm64 -isysroot "$SDK" -mios-simulator-version-min=15.0 "$@"
+          EOF
+          chmod +x "$HOME/cc-ios-sim"
+          cat > "$HOME/cc-ios-device" <<'EOF'
+          #!/bin/sh
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          exec clang -arch arm64 -isysroot "$SDK" -miphoneos-version-min=15.0 "$@"
+          EOF
+          chmod +x "$HOME/cc-ios-device"
+          echo "CC=$HOME/cc-ios-sim" >> "$GITHUB_ENV"
+
+      - name: Check simulator target (lib, tests, main binary)
+        run: |
+          set -o pipefail
+          cargo check -p rynthvx --lib --tests --bin rynthvx \
+            --target aarch64-apple-ios-sim -j 2 2>&1 | tee ios-sim-check.log
+
+      - name: Check device target (lib only)
+        run: |
+          set -o pipefail
+          CC="$HOME/cc-ios-device" cargo check -p rynthvx --lib \
+            --target aarch64-apple-ios -j 2 2>&1 | tee ios-device-check.log
+
+      - name: Upload check logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-check-logs
+          path: |
+            ios-sim-check.log
+            ios-device-check.log
+          if-no-files-found: warn
