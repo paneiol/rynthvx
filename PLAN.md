@@ -17,7 +17,7 @@ These are subjective engineering estimates, not measured numbers:
 | Phase 0 `cargo check` green for both iOS targets | **done** | Run **49565434792** passed: simulator check (`--lib --tests --bin rynthvx`, `aarch64-apple-ios-sim`) and device check (`--lib`, `aarch64-apple-ios`). Every failure so far was mechanical: desktop-only crates (`rfd`, `trash`, `arboard`, `midir`), Lua `system()`, and iOS cfg assumptions. |
 | Bootable native shell (egui UI interactive in simulator + device) | **~65-75%** | eframe 0.36 has explicit iOS cfg/runner paths and compiles clean for iOS targets, but getting a real app bundle running with touch, lifecycle, and safe areas is still unproven. Fallback is the egui-winit + wgpu/Metal runner. |
 | Audio playback + WAV export on device | **~55-65%** | `cpal` 0.18 has an iOS CoreAudio backend; `AVAudioSession` category/interruption/background-audio glue and real-device testing are still needed. |
-| Real voicebanks render (with context-file / manual identity import) | **~75-85%** | The cross-platform path already renders SV2 banks non-silently in the local Windows CLI; identity context storage now has an iOS path fix + round-trip test, and the simulator smoke builds/runs on CI. Still unproven on an Apple target until the Phase 1 CI run finishes (and the optional voicebank render needs an encrypted fixture). |
+| Real voicebanks render (with context-file / manual identity import) | **simulator gate done** | Run **49595312535** passed on an x86_64 iOS Simulator: context-file/manual identity imports persisted, and a real SV2-compatible Kasane Teto bank rendered a non-silent 1.5 s WAV with explicit duration identity. Physical-device audio/performance remains for later phases. |
 | Automatic SynthV *session* import on iOS | **~35–50%** | Automatic session decode is Windows‑x64-only (SMBIOS + Blowfish). On iOS this likely stays "import a `context.json` or enter the identity/key" unless a separate identity strategy is built. Not required to render voicebanks. |
 | Usable, sideloadable app you'd actually use (touch UX, import, ARM perf) | **~35–50%** | Touch piano-roll ergonomics, document picker, ARM/memory/thermal tuning, and the long tail of desktop assumptions. |
 
@@ -57,7 +57,7 @@ investing in polish.
      `Library/Application Support`; `open_in_file_manager` returns unsupported.
   8. `wgpu` metal feature enabled for the iOS target.
 
-### Phase 1 in progress
+### Phase 1 complete (simulator gate)
 
 1. **Identity context on Apple targets:** `session_identity/imported/location.rs`
    now builds its `O_NOFOLLOW` flag (`0x100`) and `F_GETPATH` verification
@@ -81,27 +81,41 @@ investing in polish.
    `$HOME/Library/Application Support/RynthV/context.json`, renders a
    1-note `ah l ow` phrase with `--duration-identity 0x1122334455667788`, and
    asserts the WAV is non-silent.
-4. `.github/workflows/ios.yml` now builds `rynthvx-synth` and the lib test
-   binary for `x86_64-apple-ios`, boots a simulator, and runs the smoke
-   script. First run of this extended workflow is pending.
-5. **Fixture decision needed:** raw Dreamtonics voicebanks cannot be
-   committed. The workflow reads repo variable `RYNTHVX_FIXTURE_URL` (URL to
-   an encrypted archive) and secret `RYNTHVX_FIXTURE_KEY` (passphrase);
-   without them it runs the identity selftest and skips the voicebank
-   render with a notice. Archive format: openssl AES-256-CBC, PBKDF2
-   200000 iterations, decrypting to a `.tar.gz` containing one SV2 bank
-   revision dir with a `.dnni`. Packaging/upload steps are in
-   [`docs/IOS_PORT_PLAN.md`](docs/IOS_PORT_PLAN.md).
+4. `.github/workflows/ios.yml` builds `rynthvx-synth` and the lib test binary
+   for `x86_64-apple-ios`, boots a simulator, and runs the smoke script. Run
+   **49582980435** passed the CLI/selftest (render skipped because the fixture
+   was not configured when that job started). After configuring the fixture,
+   run **49595312535** passed the complete gate:
+   - selftest: passed;
+   - context-file identity `0x1122334455667788`: imported and verified in
+     `$HOME/Library/Application Support/RynthV/context.json`;
+   - manual identity `0x0f1e2d3c4b5a6978`: imported and verified;
+   - `Kasane Teto` SV2-compatible (model version 1) render with explicit
+     `0x1122334455667788`: 48 kHz mono, 72,000 frames / 1.5 s, RMS 0.274678,
+     peak 4.172861, 288,058-byte WAV, SHA-256
+     `e6182b5a4a4e262053c71f6a792fb8f298d61f40d4f37d8abf8101709b376fc7`.
+   The debug x86_64 simulator render took ~173 s; this is not a device
+   performance benchmark.
+5. **Fixture configured:** raw Dreamtonics voicebanks are not committed. The
+   repo variable `RYNTHVX_FIXTURE_URL` points to encrypted release asset
+   `sv2-fixture.tar.gz.enc` on tag `ios-smoke-fixture-v1`; secret
+   `RYNTHVX_FIXTURE_KEY` holds the passphrase. The archive is openssl
+   AES-256-CBC/PBKDF2 (200000 iterations) and contains one SV2-compatible
+   bank revision dir. Packaging steps are in
+   [`docs/IOS_PORT_PLAN.md`](docs/IOS_PORT_PLAN.md). Without these settings
+   the workflow still runs the selftest and reports render as skipped.
 
 ### Next steps
 
-1. Watch the Phase 1 workflow run; fix x86_64-apple-ios build/link or
-   simulator runtime issues if any.
-2. Decide how to supply the encrypted voicebank fixture (user upload vs.
-   assistant packaging one from the local bank with a generated passphrase),
-   then run the full render gate.
-3. Update PLAN/docs with Phase 1 results and start Phase 2 (Xcode project,
-   staticlib shell, iOS fonts/physical_cores/safe areas).
+1. **Phase 2:** create the staticlib + minimal Xcode app shell and boot it in
+   the simulator. eframe 0.36.2's wgpu runner works through
+   `winit::EventLoop::run_app`; winit itself calls `UIApplicationMain`, so a
+   tiny Objective-C `main.m` can call an exported Rust entry point without a
+   custom UIKit event loop.
+2. Address first-boot platform gaps (font fallback, no desktop file
+   association, safe areas) and add simulator install/launch evidence to CI.
+3. Phase 3: CoreAudio playback + AVAudioSession glue; Phase 4: sandbox data
+   layout and document import.
 
 ## Phases
 

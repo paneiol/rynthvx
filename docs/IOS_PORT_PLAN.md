@@ -1,10 +1,10 @@
 # Native iOS port — plan & feasibility
 
 Status: **Phase 0 complete** (run 49565434792: simulator check for lib/tests/
-main binary and device library check both green). **Phase 1** (identity storage
-fix + simulator smoke script/workflow) is implemented and awaiting its first CI
-run; the real-voicebank render step additionally needs an encrypted fixture
-configured (see "Phase 1 simulator smoke" below).
+main binary and device library check both green). **Phase 1 simulator gate
+complete** (run 49595312535): identity storage selftest, context-file/manual
+identity imports and a real non-silent voicebank render all passed inside an
+x86_64 iOS Simulator. Next: Phase 2 bootable staticlib/Xcode app shell.
 Distribution model: **unpublished, GitHub-only**. No Apple signing,
 no App Store/TestFlight. Builds are produced by GitHub Actions macOS
 runners and distributed as artifacts/GitHub Release assets; on a real
@@ -100,7 +100,7 @@ Blockers / work items, in risk order:
 | Phase | Goal | Gate |
 |---|---|---|
 | 0. CI compile spike | `cargo check` for `aarch64-apple-ios-sim` and `aarch64-apple-ios` green on a GitHub macOS runner (Xcode 27 where available); stub/gate unsupported desktop deps | **Done** (run 49565434792) |
-| 1. Identity spike | Headless simulator smoke: context identity storage selftest + render a test voicebank under context-file/manual identity | **Go/no-go**; implemented, awaiting CI run + fixture |
+| 1. Identity spike | Headless simulator smoke: context identity storage selftest + render a test voicebank under context-file/manual identity | **Done** (run 49595312535) |
 | 2. Bootable shell | Window + egui UI on simulator/device via winit/UIKit glue | UI navigable |
 | 3. Audio | CPAL output, AVAudioSession glue, project playback + WAV export | A project makes sound |
 | 4. Data/import UX | Documents/Voicebanks + Documents/Instruments layout, document-picker import, bundled phoneme/support resources | A real voicebank loads (subject to Phase 1) |
@@ -130,7 +130,16 @@ Blockers / work items, in risk order:
 ## Phase 1 simulator smoke
 
 `scripts/ios-smoke.sh` runs inside an x86_64 iOS Simulator booted with
-`xcrun simctl` on the Intel GitHub runner:
+`xcrun simctl` on the Intel GitHub runner. **Verified result:** run
+**49595312535** passed all steps: selftest; context-file identity
+`0x1122334455667788`; manual identity `0x0f1e2d3c4b5a6978`; restore; and a
+`Kasane Teto` SV2-compatible render producing 48 kHz mono, 72,000 frames /
+1.5 s, RMS 0.274678, peak 4.172861, 288,058-byte WAV with SHA-256
+`e6182b5a4a4e262053c71f6a792fb8f298d61f40d4f37d8abf8101709b376fc7`.
+The earlier run 49582980435 passed the selftest but skipped the render
+because the fixture was configured only after that job had started.
+
+The smoke steps are:
 
 1. `rynthvx-synth --help` (process starts and prints usage).
 2. The lib test binary runs
