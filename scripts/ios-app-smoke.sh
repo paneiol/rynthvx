@@ -73,14 +73,37 @@ PY
 fi
 [ -n "$SIM_UDID" ] || fail "could not select a simulator"
 
+CONSOLE_JOB=""
 collect_logs() {
   if [ -n "${SIM_UDID:-}" ]; then
     xcrun simctl spawn "$SIM_UDID" log show --last 10m --style compact \
       --predicate 'process CONTAINS "RynthVX" OR eventMessage CONTAINS "RynthVX"' \
       >"$OUT_DIR/app-unified.log" 2>&1 || true
+    # Preserve any panic crash log from the app container.
+    local container=""
+    container="$(xcrun simctl get_app_container "$SIM_UDID" "${BUNDLE_ID:-}" data 2>/dev/null || true)"
+    if [ -n "$container" ]; then
+      local candidate=""
+      for candidate in \
+        "$container/Library/Application Support/RynthV/crash.log" \
+        "$container/Library/Application Support/RynthVX/crash.log"; do
+        if [ -f "$candidate" ]; then
+          cp "$candidate" "$OUT_DIR/crash.log" || true
+          break
+        fi
+      done
+    fi
   fi
 }
-trap collect_logs EXIT
+cleanup() {
+  if [ -n "$CONSOLE_JOB" ]; then
+    kill "$CONSOLE_JOB" 2>/dev/null || true
+    wait "$CONSOLE_JOB" 2>/dev/null || true
+    CONSOLE_JOB=""
+  fi
+  collect_logs
+}
+trap cleanup EXIT
 
 echo "Using iOS Simulator: $SIM_UDID"
 xcrun simctl boot "$SIM_UDID" >/dev/null 2>&1 || true
@@ -91,15 +114,26 @@ BUNDLE_ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP_PATH/I
 echo "==> Installing $APP_PATH ($BUNDLE_ID)"
 xcrun simctl install "$SIM_UDID" "$APP_PATH" | tee "$OUT_DIR/install.log"
 
-echo "==> Launching $BUNDLE_ID"
-set +e
-LAUNCH_OUTPUT="$(xcrun simctl launch "$SIM_UDID" "$BUNDLE_ID" 2>&1)"
-LAUNCH_STATUS=$?
-set -e
-printf '%s\n' "$LAUNCH_OUTPUT" | tee "$OUT_DIR/launch.log"
-[ "$LAUNCH_STATUS" -eq 0 ] || fail "simctl launch failed"
-PID="$(printf '%s\n' "$LAUNCH_OUTPUT" | sed -nE 's/^.*: ([0-9]+)[[:space:]]*$/\1/p' | tail -1)"
-[ -n "$PID" ] || fail "could not parse launched PID"
+echo "==> Launching $BUNDLE_ID (console captured to console.log)"
+# --console streams the app's stdout/stderr (where our logger writes) for
+# the lifetime of the process; run it in the background and parse the PID
+# from its first line as it appears.
+xcrun simctl launch --console "$SIM_UDID" "$BUNDLE_ID" >"$OUT_DIR/console.log" 2>&1 &
+CONSOLE_JOB=$!
+PID=""
+for _ in $(seq 1 30); do
+  if [ -s "$OUT_DIR/console.log" ]; then
+    PID="$(sed -nE 's/^.*: ([0-9]+)[[:space:]]*$/\1/p' "$OUT_DIR/console.log" | head -1)"
+    [ -n "$PID" ] && break
+  fi
+  kill -0 "$CONSOLE_JOB" 2>/dev/null || break
+  sleep 0.5
+done
+printf '%s\n' "pid=$PID" | tee "$OUT_DIR/launch.log"
+if [ -z "$PID" ]; then
+  cat "$OUT_DIR/console.log" || true
+  fail "could not parse launched PID from simctl console output"
+fi
 echo "Launched PID: $PID"
 
 sleep "$STARTUP_WAIT"

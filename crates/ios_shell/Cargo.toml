@@ -11,3 +11,4 @@ crate-type = ["staticlib"]
 
 [dependencies]
 rynthvx = { path = "../.." }
+log = "=0.4.34"
