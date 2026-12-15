@@ -27,6 +27,13 @@ workflows:
       # RYNTHVX_FIXTURE_KEY.
       groups:
         - rynthvx_fixture
+    # Reuse the cargo registry and build outputs between runs; without this
+    # every Codemagic build recompiles the workspace from scratch.
+    caching:
+      cache_paths:
+        - $HOME/.cargo/registry
+        - $HOME/.cargo/git
+        - $CM_BUILD_DIR/target
     scripts:
       - name: Show toolchain versions
         script: |
