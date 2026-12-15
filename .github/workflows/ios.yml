@@ -25,7 +25,7 @@ concurrency:
 
 jobs:
   ios-check:
-    runs-on: macos-15
+    runs-on: xcode-27
     timeout-minutes: 60
     steps:
       - name: Select Xcode 27 if available (else newest installed)
