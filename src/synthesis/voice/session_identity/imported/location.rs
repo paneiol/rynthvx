@@ -24,18 +24,18 @@ pub(super) fn create_temporary(path: &Path) -> io::Result<File> {
 }
 
 fn options() -> OpenOptions {
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "ios"))]
     {
         use std::os::unix::fs::OpenOptionsExt;
 
         // O_NOFOLLOW rejects a symlink in the final path component; newly
         // created context and lock files are private to their user.
-        const O_NOFOLLOW: i32 = if cfg!(target_os = "macos") { 0x100 } else { 0x20000 };
+        const O_NOFOLLOW: i32 = if cfg!(any(target_os = "macos", target_os = "ios")) { 0x100 } else { 0x20000 };
         let mut options = OpenOptions::new();
         options.custom_flags(O_NOFOLLOW).mode(0o600);
         options
     }
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "ios")))]
     {
         OpenOptions::new()
     }
@@ -113,7 +113,7 @@ pub(super) fn verify(file: &File, expected: &Path) -> Result<()> {
     Ok(())
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 pub(super) fn verify(file: &File, expected: &Path) -> Result<()> {
     use std::os::{fd::AsRawFd, unix::fs::MetadataExt};
 
@@ -122,8 +122,9 @@ pub(super) fn verify(file: &File, expected: &Path) -> Result<()> {
     }
 
     // F_GETPATH returns the canonical path of an open descriptor; it is the
-    // macOS counterpart to /proc/self/fd on Linux.
+    // macOS/iOS counterpart to /proc/self/fd on Linux.
     const F_GETPATH: i32 = 50;
+    const F_GETPATH_MAX: usize = 1024;
 
     let metadata = file.metadata()?;
     if !metadata.is_file() || metadata.nlink() != 1 {
@@ -141,7 +142,9 @@ pub(super) fn verify(file: &File, expected: &Path) -> Result<()> {
     // Resolve only the parent: user directories may be symlinked, while
     // open_read/open_lock/create_temporary reject links to the file itself.
     let expected = parent.canonicalize()?.join(filename);
-    let mut buffer = [0u8; 4096];
+    // F_GETPATH requires a buffer of at least PATH_MAX (1024) bytes and
+    // writes a NUL-terminated path.
+    let mut buffer = [0u8; F_GETPATH_MAX];
     // SAFETY: the descriptor is live and the buffer is writable for its full
     // length; F_GETPATH writes a NUL-terminated path and never overruns it.
     let length = unsafe {
@@ -163,9 +166,9 @@ pub(super) fn verify(file: &File, expected: &Path) -> Result<()> {
     Ok(())
 }
 
-#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos", target_os = "ios")))]
 pub(super) fn verify(_file: &File, _expected: &Path) -> Result<()> {
     Err(VoiceError::new(
-        "Model context import currently supports Windows, Linux, and macOS only.",
+        "Model context import currently supports Windows, Linux, macOS, and iOS only.",
     ))
 }

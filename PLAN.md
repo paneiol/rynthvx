@@ -14,10 +14,10 @@ These are subjective engineering estimates, not measured numbers:
 
 | Outcome | Odds | Main reason |
 |---|---|---|
-| Phase 0 `cargo check` green for both iOS targets | **~90%** | Simulator check (lib, tests, main binary) is already green; device check pending. Every failure so far was mechanical: desktop-only crates (`rfd`, `trash`, `arboard`, `midir`), Lua `system()`, and iOS cfg assumptions. |
-| Bootable native shell (egui UI interactive in simulator + device) | **~65–75%** | eframe 0.36 has explicit iOS cfg/runner paths and compiles clean for iOS targets, but getting a real app bundle running with touch, lifecycle, and safe areas is still unproven. Fallback is the egui-winit + wgpu/Metal runner. |
-| Audio playback + WAV export on device | **~55–65%** | `cpal` 0.18 has an iOS CoreAudio backend; `AVAudioSession` category/interruption/background-audio glue and real-device testing are still needed. |
-| Real voicebanks render (with context-file / manual identity import) | **~70–80%** | The cross-platform path already exists: `import_context_file` / `save_manual_identity` and the DUR key override are platform-independent. Rendering is pure Rust + portable C + wasmi. |
+| Phase 0 `cargo check` green for both iOS targets | **done** | Run **49565434792** passed: simulator check (`--lib --tests --bin rynthvx`, `aarch64-apple-ios-sim`) and device check (`--lib`, `aarch64-apple-ios`). Every failure so far was mechanical: desktop-only crates (`rfd`, `trash`, `arboard`, `midir`), Lua `system()`, and iOS cfg assumptions. |
+| Bootable native shell (egui UI interactive in simulator + device) | **~65-75%** | eframe 0.36 has explicit iOS cfg/runner paths and compiles clean for iOS targets, but getting a real app bundle running with touch, lifecycle, and safe areas is still unproven. Fallback is the egui-winit + wgpu/Metal runner. |
+| Audio playback + WAV export on device | **~55-65%** | `cpal` 0.18 has an iOS CoreAudio backend; `AVAudioSession` category/interruption/background-audio glue and real-device testing are still needed. |
+| Real voicebanks render (with context-file / manual identity import) | **~75-85%** | The cross-platform path already renders SV2 banks non-silently in the local Windows CLI; identity context storage now has an iOS path fix + round-trip test, and the simulator smoke builds/runs on CI. Still unproven on an Apple target until the Phase 1 CI run finishes (and the optional voicebank render needs an encrypted fixture). |
 | Automatic SynthV *session* import on iOS | **~35–50%** | Automatic session decode is Windows‑x64-only (SMBIOS + Blowfish). On iOS this likely stays "import a `context.json` or enter the identity/key" unless a separate identity strategy is built. Not required to render voicebanks. |
 | Usable, sideloadable app you'd actually use (touch UX, import, ARM perf) | **~35–50%** | Touch piano-roll ergonomics, document picker, ARM/memory/thermal tuning, and the long tail of desktop assumptions. |
 
@@ -34,10 +34,10 @@ investing in polish.
   (14 GB Intel pool; Xcode 27 is not installed there, it selects newest,
   currently 26.6). `xcode-27` arm64 pool was left queued unassigned by GitHub.
 - Free alternative: `codemagic.yaml` (500 Mac mini M2 min/month, Xcode 27.0).
-- Run **49565434792** (`972cdb6`): simulator check for `--lib --tests --bin
-  rynthvx` **passed**; the `aarch64-apple-ios` device library check is the
-  remaining step.
-- Fixed in this round:
+- Phase 0 is **complete**: run **49565434792** (`972cdb6`) passed both the
+  simulator check (`--lib --tests --bin rynthvx`, `aarch64-apple-ios-sim`)
+  and the device library check (`--lib`, `aarch64-apple-ios`). Fixed in
+  Phase 0:
   1. `rfd` target-gated off iOS; dialog call sites routed through
      `src/dialogs.rs` (cancelled-result stubs on iOS).
   2. `trash` shim (`src/trash.rs`: confirmed product removal deletes directly
@@ -57,22 +57,58 @@ investing in polish.
      `Library/Application Support`; `open_in_file_manager` returns unsupported.
   8. `wgpu` metal feature enabled for the iOS target.
 
-### Phase 0 remaining
+### Phase 1 in progress
 
-1. Confirm the device-target library check passes (currently running / re-check
-   logs for run **49565434792**).
-2. Update PLAN.md status and close Phase 0.
-3. Start Phase 1: get a real synthesis run executing on an Apple target
-   (arm64 simulator or device; Intel GitHub runners cannot execute
-   `aarch64-apple-ios-sim` binaries, so this likely uses Codemagic M2 or a
-   sideloaded device build).
+1. **Identity context on Apple targets:** `session_identity/imported/location.rs`
+   now builds its `O_NOFOLLOW` flag (`0x100`) and `F_GETPATH` verification
+   branch for `target_os = "ios"` as well as macOS. Added
+   `saved_context_round_trip_verifies_open_paths` in
+   `imported/storage.rs` (temp-dir save -> verify -> reload -> save again).
+2. **Identity finding:** `duration` stages only use identity in the
+   duration-tree root child `children[6]`, an affine 64->128 projection of
+   the MSB-first identity bits. In every locally tested SV2 / SV2-compatible
+   bank the projection weight matrix is all zeros, so the output is a
+   constant bias independent of identity. `--duration-identity 0` and a
+   nonzero identity produced identical WAV bytes for tested banks/phrases.
+   The Phase 1 gate therefore checks context persistence plus a non-silent
+   render, not an audio difference between identities. (A bank with a
+   non-zero identity projection would be needed to demonstrate that.)
+3. **Simulator smoke:** `scripts/ios-smoke.sh` runs on an x86_64 iOS
+   Simulator via `xcrun simctl spawn` (a GH `macos-26-intel` runner can
+   execute x86_64 simulator binaries). It checks `--help`, runs the identity
+   selftest test binary, and, when a voicebank fixture is configured,
+   imports a source context file and a manual `--identity`, verifies
+   `$HOME/Library/Application Support/RynthV/context.json`, renders a
+   1-note `ah l ow` phrase with `--duration-identity 0x1122334455667788`, and
+   asserts the WAV is non-silent.
+4. `.github/workflows/ios.yml` now builds `rynthvx-synth` and the lib test
+   binary for `x86_64-apple-ios`, boots a simulator, and runs the smoke
+   script. First run of this extended workflow is pending.
+5. **Fixture decision needed:** raw Dreamtonics voicebanks cannot be
+   committed. The workflow reads repo variable `RYNTHVX_FIXTURE_URL` (URL to
+   an encrypted archive) and secret `RYNTHVX_FIXTURE_KEY` (passphrase);
+   without them it runs the identity selftest and skips the voicebank
+   render with a notice. Archive format: openssl AES-256-CBC, PBKDF2
+   200000 iterations, decrypting to a `.tar.gz` containing one SV2 bank
+   revision dir with a `.dnni`. Packaging/upload steps are in
+   [`docs/IOS_PORT_PLAN.md`](docs/IOS_PORT_PLAN.md).
+
+### Next steps
+
+1. Watch the Phase 1 workflow run; fix x86_64-apple-ios build/link or
+   simulator runtime issues if any.
+2. Decide how to supply the encrypted voicebank fixture (user upload vs.
+   assistant packaging one from the local bank with a generated passphrase),
+   then run the full render gate.
+3. Update PLAN/docs with Phase 1 results and start Phase 2 (Xcode project,
+   staticlib shell, iOS fonts/physical_cores/safe areas).
 
 ## Phases
 
 | Phase | Deliverable | Done when / gate |
 |---|---|---|
 | **0. CI compile spike** | `cargo check` for `aarch64-apple-ios-sim` and `aarch64-apple-ios` green; desktop-only deps shimmed/gated | Both checks pass and upload logs. No signing involved. |
-| **1. Identity & render smoke spike** | Headless test/tool: load a test voicebank from a fixture directory with a context-file / manual identity, run the duration stage and render a short phrase to WAV; verify on an Apple target | Produces non-silent audio. **Go/no-go:** confirms the core works under an iOS-style identity. Automatic session import stays optional. |
+| **1. Identity & render smoke spike** | Headless test/tool: load a test voicebank from a fixture directory with a context-file / manual identity, run the duration stage and render a short phrase to WAV; verify on an Apple target | Context persists in the iOS sandbox layout and a non-silent WAV is produced. **Go/no-go:** confirms the core works under an iOS-style identity. Automatic session import stays optional. (Identity-sensitivity is not observable on banks whose identity projection weights are zero.) |
 | **2. Bootable shell** | Xcode project (Swift/ObjC `UIApplicationMain`, Rust staticlib) with UIKit window, egui-winit + wgpu/Metal rendering; build with `CODE_SIGNING_ALLOWED=NO` for simulator, artifact uploaded | UI is interactive in the iOS Simulator. Fallback if eframe can't be reused: thin winit/egui-winit/wgpu runner. |
 | **3. Audio** | `cpal` CoreAudio output, `AVAudioSession` category/interruptions/sample-rate glue, background audio (`UIBackgroundModes`), playback + WAV export | A project makes sound on a real device and exports a WAV. |
 | **4. Data & import UX** | Sandbox layout `Documents/Voicebanks/` and `Documents/Instruments/`, Files app visibility (`UIFileSharingEnabled`), document-picker import (`UIDocumentPickerViewController`), pasteboard, context identity import; bundled phoneme/support resources | A real voicebank loads from `Documents/Voicebanks` and renders on device. |

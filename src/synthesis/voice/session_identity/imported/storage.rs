@@ -106,3 +106,42 @@ fn replace(source: &Path, target: &Path) -> Result<()> {
     File::open(target.parent().expect("context has a parent directory"))?.sync_all()?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn saved_context_round_trip_verifies_open_paths() {
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let directory = std::env::temp_dir().join(format!(
+            "rynthvx_context_{}_{}",
+            std::process::id(),
+            unique
+        ));
+        let path = directory.join("context.json");
+        let entry = |identity| VoiceContext {
+            voice_name: "Test Voice".to_owned(),
+            model_version: 2,
+            identity,
+            machine_fingerprint: None,
+            session_file: None,
+        };
+
+        super::super::storage::save(&path, entry(0x1122_3344_5566_7788)).unwrap();
+        let loaded = super::super::storage::load_saved(&path).unwrap().unwrap();
+        assert_eq!(loaded.voices.len(), 1);
+        assert_eq!(loaded.voices[0].identity, 0x1122_3344_5566_7788);
+
+        // Saving again reads the previously verified file through the lock.
+        super::super::storage::save(&path, entry(0x99aa_bbcc_ddee_ff00)).unwrap();
+        let loaded = super::super::storage::load_saved(&path).unwrap().unwrap();
+        assert_eq!(loaded.voices.len(), 1);
+        assert_eq!(loaded.voices[0].identity, 0x99aa_bbcc_ddee_ff00);
+
+        let _ = fs::remove_dir_all(&directory);
+    }
+}

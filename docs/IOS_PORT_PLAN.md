@@ -1,6 +1,10 @@
 # Native iOS port — plan & feasibility
 
-Status: Phase 0 (CI compile spike) started on `feat/ios-ci-spike`.
+Status: **Phase 0 complete** (run 49565434792: simulator check for lib/tests/
+main binary and device library check both green). **Phase 1** (identity storage
+fix + simulator smoke script/workflow) is implemented and awaiting its first CI
+run; the real-voicebank render step additionally needs an encrypted fixture
+configured (see "Phase 1 simulator smoke" below).
 Distribution model: **unpublished, GitHub-only**. No Apple signing,
 no App Store/TestFlight. Builds are produced by GitHub Actions macOS
 runners and distributed as artifacts/GitHub Release assets; on a real
@@ -57,12 +61,21 @@ Encouraging:
 
 Blockers / work items, in risk order:
 
-1. **Voicebank decryption identity.** Session identity is derived
-   from machine IDs (SMBIOS/IOPlatformUUID/machine-id in
-   `src/synthesis/voice/session_identity/`). iOS needs a stable
-   vendor UUID (keychain-persisted) feeding the same derivation,
-   and it is unknown whether desktop-activated banks decrypt under
-   a fresh iOS identity. **This is the go/no-go spike.**
+1. **Model identity.** Earlier assumption that voicebanks are
+   DRM-encrypted under a machine identity was wrong: voicebanks load and
+   render without one. Identity is used only by SV2 duration stages, via
+   the duration-tree root child `children[6]` (an affine 64->128
+   projection of MSB-first identity bits added to the duration context).
+   `import-context` persists a context file under
+   `Library/Application Support/RynthV/context.json` in the app sandbox;
+   `location.rs` verification now supports iOS (`O_NOFOLLOW`, `F_GETPATH`).
+   **Finding:** all tested SV2 / SV2-compatible voicebanks have an
+   all-zero identity projection matrix, so the projection output is a
+   constant bias and identity does not change duration or audio (verified
+   by identical SHA256 for identity 0 vs. nonzero on tested banks). The
+   Phase 1 gate therefore proves context persistence + non-silent render;
+   identity-sensitivity would require a bank with non-zero projection
+   weights.
 2. **App shell.** eframe 0.36 has no turnkey iOS runner. Use the
    egui mobile-template pattern: winit's UIKit backend +
    egui-winit + wgpu, with a minimal ObjC/Swift `UIApplicationMain`
@@ -86,8 +99,8 @@ Blockers / work items, in risk order:
 
 | Phase | Goal | Gate |
 |---|---|---|
-| 0. CI compile spike | `cargo check` for `aarch64-apple-ios-sim` and `aarch64-apple-ios` green on a GitHub macOS runner (Xcode 27 where available); stub/gate unsupported desktop deps | ✅/❌ decision point |
-| 1. Identity spike | A test voicebank decrypts/renders under a fresh iOS-style identity | **Go/no-go for the port** |
+| 0. CI compile spike | `cargo check` for `aarch64-apple-ios-sim` and `aarch64-apple-ios` green on a GitHub macOS runner (Xcode 27 where available); stub/gate unsupported desktop deps | **Done** (run 49565434792) |
+| 1. Identity spike | Headless simulator smoke: context identity storage selftest + render a test voicebank under context-file/manual identity | **Go/no-go**; implemented, awaiting CI run + fixture |
 | 2. Bootable shell | Window + egui UI on simulator/device via winit/UIKit glue | UI navigable |
 | 3. Audio | CPAL output, AVAudioSession glue, project playback + WAV export | A project makes sound |
 | 4. Data/import UX | Documents/Voicebanks + Documents/Instruments layout, document-picker import, bundled phoneme/support resources | A real voicebank loads (subject to Phase 1) |
@@ -105,9 +118,63 @@ Blockers / work items, in risk order:
   the root [`PLAN.md`](../PLAN.md).
 - A clang wrapper (`-arch arm64 -isysroot <sdk> -mios-*-version-min`)
   is exported as `CC` so the hand-rolled C builds in `native/` target
-  iOS instead of macOS.
+  iOS instead of macOS. Phase 1 adds wrappers for
+  `x86_64-apple-ios` (simulator) and builds `rynthvx-synth` plus the
+  `rynthvx` lib test executable for that target.
 - No signing identities, provisioning profiles, or App Store Connect
   credentials are involved at any phase.
 - Simulator builds cannot validate real audio hardware, GPU
-  performance, or thermals — device testing needs a physical
+  performance, or thermals - device testing needs a physical
   iPhone/iPad (provisioned sideload) at Phases 3+.
+
+## Phase 1 simulator smoke
+
+`scripts/ios-smoke.sh` runs inside an x86_64 iOS Simulator booted with
+`xcrun simctl` on the Intel GitHub runner:
+
+1. `rynthvx-synth --help` (process starts and prints usage).
+2. The lib test binary runs
+   `synthesis::voice::session_identity::imported::storage::tests::saved_context_round_trip_verifies_open_paths`
+   (`--exact`), exercising save -> `F_GETPATH` verify -> load -> save on
+   the simulator.
+3. If a voicebank fixture is present: `inspect-voice`, import a source
+   context file (`--context-file`), verify
+   `$HOME/Library/Application Support/RynthV/context.json`, import a manual
+   `--identity`, verify it again, restore the source-context identity, then
+   `render-score` a 1-note `ah l ow` score with
+   `--duration-identity 0x1122334455667788`. Checks assert nonzero frames,
+   RMS > 1e-4, peak > 1e-3, finite float32 samples, and matching identity
+   metadata in the report. It deliberately does **not** assert a
+   difference from identity 0 (all tested banks have zero identity
+   projection weights). Logs, JSON reports and the WAV are uploaded as the
+   `ios-smoke-results` artifact; the decrypted fixture and temporary
+   `simhome` are deleted on exit.
+
+### Supplying the voicebank fixture (not committed)
+
+Dreamtonics voicebank data must not be committed. The workflow reads:
+
+- repository variable `RYNTHVX_FIXTURE_URL`: URL to an encrypted archive
+  (e.g. a release asset on this unpublished repo), and
+- repository secret `RYNTHVX_FIXTURE_KEY`: its passphrase.
+
+Without both, the smoke test still runs the CLI + identity selftest and
+reports the render as `skipped` in `smoke-summary.json`.
+
+Expected archive: OpenSSL AES-256-CBC with PBKDF2 (200000 iterations),
+decrypting to a `.tar.gz` containing one SV2 / SV2-compatible revision
+directory (with `.dnni` files and `english-arpabet` support). Example
+packaging from Git Bash/WSL on the user's machine:
+
+```sh
+# Pick a bank revision dir, e.g. Kasane Teto AI 2: <databases>/<uuid>/201
+tar -czf sv2-fixture.tar.gz -C "<databases>" "<uuid>/201"
+openssl enc -aes-256-cbc -salt -pbkdf2 -iter 200000 \
+  -in sv2-fixture.tar.gz -out sv2-fixture.tar.gz.enc \
+  -pass pass:'<long random passphrase>'
+```
+
+Upload `sv2-fixture.tar.gz.enc` as a release asset (or any URL the runner
+can fetch), set the two GitHub settings, then re-run the workflow. With a
+fine-grained token or assistant access this packaging/upload can also be
+done locally from the user's installed bank after approval.
