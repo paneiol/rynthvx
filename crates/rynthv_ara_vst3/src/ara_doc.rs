@@ -19,8 +19,13 @@ static ARCHIVE_ID_CSTR: &std::ffi::CStr = c"com.rynthv.ara.archive.v2";
 static COMPAT_ARCHIVE_ID_CSTR: &std::ffi::CStr = c"com.rynthv.ara.archive.v1";
 static PLUGIN_NAME_CSTR: &std::ffi::CStr = c"RynthVX ARA";
 static VENDOR_NAME_CSTR: &std::ffi::CStr = c"RynthV";
-static INFO_URL_CSTR: &std::ffi::CStr = c"https://github.com/rynthv";
-static VERSION_CSTR: &std::ffi::CStr = c"1.0.0";
+static INFO_URL_CSTR: &std::ffi::CStr = c"https://github.com/ItsPoofy/rynthvx";
+static VERSION_CSTR: &std::ffi::CStr = match std::ffi::CStr::from_bytes_with_nul(
+    concat!(env!("CARGO_PKG_VERSION"), "\0").as_bytes(),
+) {
+    Ok(value) => value,
+    Err(_) => panic!("invalid ARA version"),
+};
 static DEFAULT_ALGO_ID: &std::ffi::CStr = c"com.rynthv.ara.algorithm.vocal";
 static DEFAULT_ALGO_NAME: &std::ffi::CStr = c"RynthV Vocal & Pitch Analysis";
 

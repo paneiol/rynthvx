@@ -11,6 +11,8 @@ use crate::{
 use eframe::egui::*;
 use std::collections::BTreeMap;
 
+mod freehand;
+
 pub struct CurveGesture {
     pub lane: u64,
     reference: GroupRef,
@@ -90,20 +92,26 @@ pub(super) fn interaction(
             return;
         }
         let point = sample(app, canvas, lane, &g.reference, p);
+        let distance = point.0.abs_diff(g.last.0);
+        let accept = g.tool == CurveTool::Line || distance == 0 || distance >= (QUARTER / 64) as u64;
         if g.tool == CurveTool::Line {
             g.points.clear();
             g.points.insert(g.first.0, g.first.1);
             g.points.insert(point.0, point.1);
-        } else {
+        } else if accept {
             let left = g.last.0.min(point.0);
             let right = g.last.0.max(point.0);
             g.points.retain(|t, _| *t < left || *t > right);
             g.points.insert(g.last.0, g.last.1);
             g.points.insert(point.0, point.1);
         }
-        g.last = point;
+        if accept || g.points.len() == 1 {
+            if accept {
+                g.last = point;
+            }
+            apply(app, &g);
+        }
         g.frame = ui.ctx().cumulative_frame_nr();
-        apply(app, &g);
         app.gesture = Some(Gesture::Curve(g));
     }
     if matches!(&app.gesture, Some(Gesture::Curve(g)) if response.drag_stopped_by(g.button)) {
@@ -195,10 +203,9 @@ fn complete(app: &mut App) {
         let parameter = gesture.parameter.clone();
         let left = *gesture.points.first_key_value().unwrap().0;
         let right = *gesture.points.last_key_value().unwrap().0;
-        let (low, high) = parameter.range();
         if let Some(group) = app.editor.group_mut() {
             let curve = group.automation_mut(&parameter);
-            curve.points = crate::editor::simplify_span(&curve.points, left, right, ((high - low) * 0.025).max(1e-4));
+            freehand::simplify(&mut curve.points, left, right, &parameter);
         }
     }
     app.editor.finish();

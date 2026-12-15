@@ -154,7 +154,7 @@ impl F0Stage<'_> {
             }
             modulation.transpose = transpose;
         }
-        let gap_parts=super::frontend::gap_parts::prepare(&notes)?;
+        let gap_parts = super::frontend::gap_parts::prepare_pitch(&notes)?;
         if let Some(parts)=&gap_parts {
             modulation=parts.iter().map(|part| {
                 let mut value=modulation[part.source].clone();value.frames=part.frames;value

@@ -21,7 +21,7 @@ pub(crate) fn encode(
     let module = tree.node(node)?;
     let payload = tree.payload(node)?;
     let flag = match payload.as_ref() {
-        [] => true,
+        [] if module.type_id == STREAMING_ENCODER => true,
         [value] => *value != 0,
         _ => return Err(VoiceError::new("Invalid context block configuration")),
     };
@@ -55,9 +55,14 @@ pub(crate) fn encode(
             };
 
             if flag {
-                return Err(VoiceError::new(
-                    "Pre-normalized dense context is not recovered",
-                ));
+                let normalized = tree.execute_node(*first_norm, input)?;
+                let attended = tree.execute_node(*attention, &normalized)?;
+                let residual = add(input, &attended)?;
+                let normalized = tree.execute_node(*second_norm, &residual)?;
+                let projected = tree.execute_node(*linear_in, &normalized)?;
+                let activated = tree.execute_node(*activation, &projected)?;
+                let transformed = tree.execute_node(*linear_out, &activated)?;
+                return add(&residual, &transformed);
             }
             let attended = tree.execute_node(*attention, input)?;
             let residual = add(input, &attended)?;

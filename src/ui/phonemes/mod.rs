@@ -20,6 +20,7 @@ struct Cell {
     phone: RenderedPhone,
     input: Arc<OwnerInput>,
     rect: Rect,
+    timing_bounds: Option<(f64, f64)>,
     editable: bool,
     strength_editable: bool,
 }
@@ -63,6 +64,13 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             let notes: HashMap<_, _> = group.notes.iter().map(|note| (note.id, note)).collect();
             let originals: HashMap<_, _> = input.notes.iter().map(|note| (note.id, note)).collect();
             let phones = preview::phones(&notes, &originals, input, &snapshot.phones, standard);
+            let timing_bounds = if standard {
+                None
+            } else {
+                phones.first().zip(phones.last()).map(|(first, last)| {
+                    (first.predicted_start_seconds, last.predicted_end_seconds)
+                })
+            };
             for phone in phones.iter() {
                 let Some(source) = phone.source else { continue; };
                 let Some(note) = notes.get(&source.note_id) else { continue; };
@@ -116,6 +124,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                     phone,
                     input: input.clone(),
                     rect: r,
+                    timing_bounds,
                     editable,
                     strength_editable: editable && !standard,
                 };

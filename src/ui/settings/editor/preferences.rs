@@ -109,7 +109,7 @@ impl Default for EditorPreferences {
             parameter_erase: EraseBehavior::SetToZero,
             auto_insert_anchor_points: true,
             hide_points_freehand: true,
-            simplify_freehand_curves: false,
+            simplify_freehand_curves: true,
             snap_points_to_zero: false,
             automatic_language_detection: false,
         }

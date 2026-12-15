@@ -8,6 +8,20 @@ A singing voice and instrument synthesis engine built with Rust and egui, with V
 
 [Releases](https://github.com/ItsPoofy/rynthvx/releases) · [Setup guide](#resources-and-configuration) · [Build guide](#build-and-run) · [中文指南](README.zh-CN.md) · [Report an issue](https://github.com/ItsPoofy/rynthvx/issues)
 
+## Install and update
+
+Download the [latest installer](https://github.com/ItsPoofy/rynthvx/releases/latest) and choose the standalone editor, the VST3 instrument and ARA plug-ins, or both. Close your DAW before updating plug-ins.
+
+| Platform | Installer | Per-user VST3 folder |
+| --- | --- | --- |
+| Windows x64 | Run the .exe | `%LOCALAPPDATA%\Programs\Common\VST3` |
+| macOS | Open the .pkg for arm64 (Apple silicon) or x86_64 (Intel) and choose Customize | `~/Library/Audio/Plug-Ins/VST3` |
+| Linux x64 | Run `bash RynthVX-linux-x86_64.run` | `~/.vst3` |
+
+Windows and macOS installers are unsigned. The Linux installer offers a Zenity checklist or terminal prompt and accepts `--standalone`, `--vst3` or `--both`. Linux plug-in windows require an X11-compatible host.
+
+The standalone app checks GitHub once every 24 hours while running. Use **Help → Check for Updates** at any time, including after dismissing a version with **Don't remind me again**. Save your project before choosing **Update and restart**. The updater uses system curl, verifies the download against GitHub’s SHA-256 digest and reopens the saved project. In a DAW, the manual check links to the installer so you can close the host yourself.
+
 ## Resources and configuration
 
 On first start, a setup wizard helps you migrate your existing voices, instruments, and supporting resources into RynthVX. **You must supply the resource files yourself.** Voicebanks, instrument libraries, phoneme data, and optional components are not bundled with the editor.

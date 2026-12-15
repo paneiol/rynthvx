@@ -49,6 +49,11 @@ pub struct FrontendNote {
     pub performance: crate::model::NotePerformance,
 }
 
+pub(super) fn is_silent_phone(token: &str) -> bool {
+    let symbol = crate::synthesis::voice::model_phone_symbol(token).unwrap_or(token);
+    matches!(symbol, "br" | "sil" | "pau")
+}
+
 pub struct NoteFrontend {
     configuration: Configuration,
     pub normalizer_node: usize,
@@ -115,7 +120,7 @@ impl NoteFrontend {
             }
             row[0] = if (note.phones.is_empty() && note.kind != 2)
                 || (note.phones.len() == 1
-                    && (note.kind == 1 || matches!(note.phones[0].as_str(), "br" | "sil" | "pau")))
+                    && (note.kind == 1 || is_silent_phone(&note.phones[0])))
             {
                 1.0
             } else {

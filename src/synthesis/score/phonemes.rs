@@ -5,6 +5,7 @@ mod strength;
 mod timing;
 pub use strength::{StrengthEnvelope,activity};
 pub use timing::apply;
+pub(crate) use timing::place_boundaries;
 
 #[derive(Clone,Copy,Debug,Default)]
 pub struct PhoneControl {

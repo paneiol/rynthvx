@@ -31,10 +31,13 @@ pub(super) fn file(
             }
         };
         match tree {
-            Ok(tree) => prepared.push(PreparedModel {
-                role: graph.role,
-                tree: Arc::new(tree),
-            }),
+            Ok(mut tree) => {
+                tree.r3 = configuration.r3.clone();
+                prepared.push(PreparedModel {
+                    role: graph.role,
+                    tree: Arc::new(tree),
+                });
+            }
             Err(_)
                 if graph.role == "duration"
                     && matches!(

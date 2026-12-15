@@ -44,8 +44,10 @@ impl PreparedVoice {
         let tree = self.model("duration")?;
         let identity = identity
             .ok_or_else(|| VoiceError::new("This voice requires its model identity condition"))?;
-        let mut result = DurationStage::prepare(tree, identity, self.speaker)?
-            .predict_explicit_seeded(records, seeds)?;
+        let mut stage = DurationStage::prepare(tree, identity, self.speaker)?;
+        // A shared duration tree belongs to the pool. Take overrides from the selected voice.
+        stage.temperature = self.model("f0")?.r3.duration_temperature.unwrap_or(stage.temperature);
+        let mut result = stage.predict_explicit_seeded(records, seeds)?;
         if control != 0.0 {
             result.durations =
                 frontend::postprocess_controlled(tree, records, &result.prediction, control)?;

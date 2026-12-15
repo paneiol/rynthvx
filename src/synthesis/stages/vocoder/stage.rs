@@ -100,7 +100,7 @@ impl<'a> VocoderStage<'a> {
     }
 
     pub fn set_editor_controls(&mut self,phrase:&crate::synthesis::score::PreparedPhrase,origin:f64) {
-        self.effects=Some(super::effects::EffectTimeline::new(phrase,origin));
+        self.effects=Some(super::effects::EffectTimeline::new(phrase,origin).configured(&self.tree.r3));
     }
 
     pub fn set_compatible_dispatch(&mut self) {self.compatible_dispatch=true;self.independent_branches=true;}

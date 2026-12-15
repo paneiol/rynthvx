@@ -213,7 +213,7 @@ fn run(
     execution::checkpoint()?;
     let started = Instant::now();
     let mut stage=VocoderStage::prepare(tree)?;
-    stage.effects=effects;
+    stage.effects = effects.map(|timeline| timeline.configured(&tree.r3));
     if compatible_dispatch {stage.set_compatible_dispatch();}
     if native_dds {stage.set_native_dds();}
     if let Some(seeds)=seeds {stage.set_editor_seed_source(seeds);}

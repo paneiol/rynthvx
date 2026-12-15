@@ -98,7 +98,7 @@ impl IPluginFactoryTrait for RynthAraFactory {
         copy_cstring(VENDOR_NAME, &mut out.vendor);
         copy_cstring(VENDOR_URL, &mut out.url);
         copy_cstring(VENDOR_EMAIL, &mut out.email);
-        out.flags = PFactoryInfo_::FactoryFlags_::kUnicode;
+        out.flags = PFactoryInfo_::FactoryFlags_::kUnicode as i32;
         kResultOk
     }
 
@@ -115,7 +115,7 @@ impl IPluginFactoryTrait for RynthAraFactory {
         };
         let out = unsafe { &mut *info };
         out.cid = cid;
-        out.cardinality = PClassInfo_::ClassCardinality_::kManyInstances;
+        out.cardinality = PClassInfo_::ClassCardinality_::kManyInstances as i32;
         copy_cstring(category, &mut out.category);
         copy_cstring(name, &mut out.name);
         kResultOk
@@ -164,7 +164,7 @@ impl IPluginFactory2Trait for RynthAraFactory {
         };
         let out = unsafe { &mut *info };
         out.cid = cid;
-        out.cardinality = PClassInfo_::ClassCardinality_::kManyInstances;
+        out.cardinality = PClassInfo_::ClassCardinality_::kManyInstances as i32;
         copy_cstring(category, &mut out.category);
         copy_cstring(name, &mut out.name);
         out.classFlags = if index == 0 { 1 } else { 0 } as uint32;
@@ -186,7 +186,7 @@ impl IPluginFactory3Trait for RynthAraFactory {
         };
         let out = unsafe { &mut *info };
         out.cid = cid;
-        out.cardinality = PClassInfo_::ClassCardinality_::kManyInstances;
+        out.cardinality = PClassInfo_::ClassCardinality_::kManyInstances as i32;
         copy_cstring(category, &mut out.category);
         copy_wstring(name, &mut out.name);
         out.classFlags = if index == 0 { 1 } else { 0 } as uint32;

@@ -16,7 +16,12 @@ pub(super) fn prepare(voice:&PreparedVoice) -> Result<Vec<MemberVocalModes>> {
     for speaker in &voice.speakers {
         let pitch_names=names(voice.model("f0")?,speaker.id)?;
         let acoustic_names=names(voice.model("timbre")?,speaker.id)?;
-        let public_names=public.iter().filter(|name| pitch_names.contains(name)||acoustic_names.contains(name)).cloned().collect();
+        let modes = &voice.model("f0")?.r3.modes;
+        let public_names = public.iter().filter(|&name| {
+            let original = modes.iter().find(|(_, mode)| mode.name == *name)
+                .map_or(name, |(original, _)| original);
+            pitch_names.contains(original) || acoustic_names.contains(original)
+        }).cloned().collect();
         catalogues.push(MemberVocalModes {speaker_id:speaker.id,public_names,pitch_names,acoustic_names});
     }
     Ok(catalogues)

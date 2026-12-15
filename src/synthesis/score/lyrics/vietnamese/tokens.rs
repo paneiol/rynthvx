@@ -94,15 +94,4 @@ impl LyricFrontend {
             None => format!("{XSAMPA_PREFIX}{unified}"),
         })
     }
-
-    /// The unified-table phone of one source-language phone.
-    fn unified_token(&self, language: Language, symbol: &str, tree: &PreparedTree) -> Result<String> {
-        let model = self.model_token(language, symbol, tree)?;
-        let converted = self.convert_tokens(language, std::slice::from_ref(&model))?;
-        let resolved = self.resolve_token(language, &converted[0], tree)?;
-        if resolved.used_silence_fallback {
-            return Err(VoiceError::new(format!("{} has no model phone for {symbol}", language.label())));
-        }
-        Ok(resolved.unified_symbol.to_owned())
-    }
 }

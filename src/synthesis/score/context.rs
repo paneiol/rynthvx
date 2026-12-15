@@ -93,6 +93,8 @@ fn padded_sv2(score: &ExplicitScore) -> ContextNotes {
 
 fn silence(edge: &ScoreNote, duration_seconds: f64) -> ScoreNote {
     ScoreNote {
+        gap_core: None,
+        written_duration_seconds: None,
         leading_gap_seconds: 0.0,
         source_note_id: None,
         dictionary_fallback: false,

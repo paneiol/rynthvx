@@ -3,6 +3,7 @@ pub(crate) mod cache_identity;
 mod catalog;
 pub(crate) use catalog::metadata::MetadataIndex;
 mod config;
+pub(crate) mod r3_config;
 mod duration_frontend;
 mod duration;
 pub(crate) mod embedded;

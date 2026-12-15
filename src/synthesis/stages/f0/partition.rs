@@ -34,11 +34,22 @@ pub(super) fn partition_coda(
     }
     let ranges = phone_ranges(notes.len(), phones)?;
     let mut out_notes = Vec::with_capacity(notes.len());
-    let mut out_phones = Vec::with_capacity(phones.len());
+    let mut out_phones: Vec<TimedPhone> = Vec::with_capacity(phones.len());
     let mut per_source_parts = Vec::with_capacity(notes.len());
     let mut encoding_frames = Vec::with_capacity(notes.len());
 
     for (note_idx, note) in notes.iter().enumerate() {
+        // The score carries gap phones with the preceding record. Pitch
+        // assigns a bare separator to the incoming vowel. A separator with
+        // an anticipatory consonant stays with that consonant.
+        if note.leading_gap_seconds > 0.0
+            && note.gap_prefix.len() == 1
+            && let Some(separator) = out_phones.last_mut()
+            && separator.token == note.gap_prefix[0]
+            && super::frontend::is_silent_phone(&separator.token)
+        {
+            separator.note_index = out_notes.len();
+        }
         let range = ranges[note_idx].clone();
         let nucleus_offsets: Vec<usize> = if !note.even_syllable_duration
             || note.kind == 1
@@ -97,12 +108,58 @@ pub(super) fn partition_coda(
         }
     }
 
+    apply_pitch_word_clock(&mut out_notes, &mut encoding_frames)?;
     Ok(CodaPartition {
         notes: out_notes,
         phones: out_phones,
         per_source_parts,
         encoding_frames,
     })
+}
+
+// SV2 expands the last encoded row of a word across its entire length.
+// Raw note features, noise and position still advance at each syllable.
+// Keep the original rows for phone encoding and incremental feature reuse.
+pub(super) fn apply_pitch_word_clock(notes: &mut [FrontendNote], frames: &mut [usize]) -> Result<()> {
+    let mut start = 0;
+    while start < notes.len() {
+        let first = &notes[start];
+        if !first.sv2_parts || first.parts <= 1 || first.part_index != 0 {
+            start += 1;
+            continue;
+        }
+        let count = first.parts;
+        let end = start + count as usize;
+        let Some(word) = notes.get(start..end) else {
+            break;
+        };
+        if !word.iter().enumerate().all(|(i, n)| {
+            n.parts == count && n.part_index as usize == i && n.sv2_parts
+        }) {
+            start += 1;
+            continue;
+        }
+        let total = frames[start..end].iter().sum();
+        frames[start..end - 1].fill(0);
+        frames[end - 1] = total;
+
+        // 0x168560 splits seconds before rounding. Gap words need the
+        // original partition metadata until gap_parts adds the prefix.
+        if first.leading_gap_seconds == 0.0 && word.iter().all(|n| n.appended_durations.is_empty()) {
+            for note in &mut notes[start..end] {
+                super::frontend::gap_parts::round_pitch_part(note);
+            }
+            let mut actual = 0;
+            for note in &notes[start..end] {
+                actual += frame_count(note)?;
+            }
+            if actual != total {
+                return Err(VoiceError::new("Pitch syllables changed the word length"));
+            }
+        }
+        start = end;
+    }
+    Ok(())
 }
 
 pub(super) fn partition_conditioning(
@@ -156,7 +213,7 @@ pub(super) fn partition_conditioning(
                 sub.phones = Vec::new();
             } else if sub.phones.is_empty()
                 || (sub.phones.len() == 1
-                    && matches!(sub.phones[0].as_str(), "br" | "sil" | "pau"))
+                    && super::frontend::is_silent_phone(&sub.phones[0]))
             {
                 sub.phones = vec!["a".to_owned()];
             }

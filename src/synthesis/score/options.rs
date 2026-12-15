@@ -32,7 +32,7 @@ pub(super) fn validate_owner(input: &OwnerInput, family: VoiceFamily) -> Result<
                     true
                 }
                 "takes" => {
-                    super::retakes::validate_instance(value)?;
+                    super::retakes::validate_instance(value, family)?;
                     true
                 }
                 // R3 reads the active legacy pair through TakeSet::from_extra.

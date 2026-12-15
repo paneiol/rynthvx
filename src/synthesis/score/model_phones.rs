@@ -23,7 +23,11 @@ pub(super) fn materialize(
                 .then(|| super::lyrics::vietnamese::model_phone(&token)).flatten();
             let (phone_language, global) = match accented {
                 Some((accent, symbol)) => (accent, Some(symbol)),
-                None => (language.model_language(), token.strip_prefix("xsampa:")),
+                None if token.starts_with("xsampa:") => {
+                    let resolved = frontend.resolve_token(language, &token, tree)?;
+                    (language.model_language(), Some(resolved.unified_symbol))
+                }
+                None => (language.model_language(), None),
             };
             // Noise identity follows pronunciation, not the selected UI alphabet.
             let seed = if missing { token.clone() }

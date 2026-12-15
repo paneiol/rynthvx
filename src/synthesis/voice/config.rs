@@ -158,6 +158,7 @@ fn parse_rap_languages(raw: &str) -> Vec<String> {
 
 #[derive(Clone, Debug, Serialize)]
 pub struct VoiceConfiguration {
+    pub(crate) r3: super::r3_config::Settings,
     pub family: VoiceFamily,
     pub model_version: u8,
     pub f0_enhancement: Option<f32>,
@@ -184,7 +185,7 @@ pub struct VoiceConfiguration {
 
 impl VoiceConfiguration {
     pub(super) fn standard(family:VoiceFamily,name:String,version:String,vendor:String,language:String)->Self {
-        Self {family,model_version:family.model_version(),f0_enhancement:None,sv1_features:Sv1VoiceFeatures::default(),name,version,vendor,
+        Self {r3:Default::default(),family,model_version:family.model_version(),f0_enhancement:None,sv1_features:Sv1VoiceFeatures::default(),name,version,vendor,
             supported_languages:vec![language.clone()],default_language:language,
             styles:Vec::new(),hidden_styles:Vec::new(),available_styles:Vec::new(),styles_declared:false,
             speakers:Vec::new(),additional_fields:0,parser_scope:"RynthVX standard voice profile",
@@ -246,7 +247,7 @@ impl VoiceConfiguration {
 
         let declared_styles = fields.remove("style_config");
         let styles_declared = declared_styles.is_some();
-        let styles: Vec<String> = match declared_styles {
+        let mut styles: Vec<String> = match declared_styles {
             Some(styles) if model_version == 2 && styles.is_empty() => Vec::new(),
             Some(styles) => styles.split(',').map(str::to_owned).collect(),
             None => Vec::new(),
@@ -259,7 +260,11 @@ impl VoiceConfiguration {
         if !supported_languages.contains(&default_language) || styles.iter().any(String::is_empty) {
             return Err(VoiceError::new("Invalid voice language or style metadata"));
         }
-        if styles.iter().any(|style| style.contains('=')) {
+        let mut r3 = super::r3_config::Settings::default();
+        if model_version == 2 {
+            r3 = super::r3_config::Settings::parse(&fields)?;
+            r3.parse_modes(&mut styles)?;
+        } else if styles.iter().any(|style| style.contains('=')) {
             return Err(VoiceError::new(
                 "Extended voice style configuration grammar is not implemented",
             ));
@@ -273,6 +278,7 @@ impl VoiceConfiguration {
             } else {
                 VoiceFamily::Sv2
             },
+            r3,
             model_version,
             f0_enhancement: None,
             sv1_features: Sv1VoiceFeatures::default(),
@@ -287,7 +293,7 @@ impl VoiceConfiguration {
             styles_declared,
             speakers,
             additional_fields: fields.len(),
-            parser_scope: "observed model-version 1/2 key-space-value grammar; extended style grammar and duplicate policy not recovered",
+            parser_scope: "model-version 1/2 key-space-value grammar with R3 vocal-mode overrides",
             _uninterpreted: fields,
         })
     }
@@ -299,7 +305,7 @@ impl VoiceConfiguration {
             self.styles.sort();
         }
         self.hidden_styles = basis_names.iter()
-            .filter(|name| !self.styles.contains(name)).cloned().collect();
+            .filter(|name| !self.styles.contains(name) && !self.r3.modes.contains_key(*name)).cloned().collect();
         self.available_styles = self.styles.clone();
         self.available_styles.extend(self.hidden_styles.iter().cloned());
         Ok(())
@@ -363,6 +369,7 @@ impl VoiceConfiguration {
         }
         Ok(Self {
             family: VoiceFamily::Sv1,
+            r3: Default::default(),
             model_version: 1,
             f0_enhancement,
             sv1_features: Sv1VoiceFeatures {
@@ -430,7 +437,23 @@ mod mode_catalog_tests {
     }
 
     #[test]
-    fn duplicate_and_extended_declared_syntax_is_not_silently_accepted() {
+    fn extended_modes_resolve_to_embedded_names_without_duplicate_hidden_entries() {
+        let mut config = configuration(2, Some(
+            "Soft:name=Air:scale_f0=0.5:scale_ppg=0:scale_tim=2:gain=-3,Powerful"
+        )).unwrap();
+        config.resolve_embedded_styles(&basis()).unwrap();
+        assert_eq!(config.styles, ["Air", "Powerful"]);
+        assert_eq!(config.hidden_styles, ["Soulful", "Breathy", "Resonant"]);
+        let mode = &config.r3.modes["Soft"];
+        assert_eq!((mode.scale_f0, mode.scale_ppg, mode.scale_tim, mode.gain), (0.5, 0.0, 2.0, -3.0));
+    }
+
+    #[test]
+    fn invalid_declared_syntax_is_not_silently_accepted() {
+        for declaration in ["Soft:name=Air,Soft", "Soft:name=Air,Air", "Soft:gain=NaN",
+            "Soft:scale_ppg=1:scale_ppg=0", "Soft:unknown=0", "Soft:gain=61"] {
+            assert!(configuration(2, Some(declaration)).is_err(), "{declaration}");
+        }
         assert!(configuration(2, Some("Soft,Soft")).is_err());
         assert!(configuration(2, Some("Soft=")).is_err());
     }

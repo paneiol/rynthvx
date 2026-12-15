@@ -125,10 +125,19 @@ impl VoiceCatalog {
         }
         let metadata = MetadataIndex::load(root);
         let subdirs = child_dirs(root)?;
+        const MAX_CONTAINER_DEPTH: usize = 4;
         let results: Vec<_> = subdirs
             .par_iter()
             .with_min_len(8)
-            .map(|path| scan_bank(path, &metadata, 0))
+            .map(|path| {
+                // A library category is a scan root in its own right. A copied
+                // Flat data tree can use all four levels before the singer folder.
+                let category = path.file_name().is_some_and(|name| {
+                    crate::synthesis::install::Kind::VOICES.iter()
+                        .any(|kind| name.eq_ignore_ascii_case(kind.label()))
+                });
+                scan_bank(path, &metadata, MAX_CONTAINER_DEPTH + usize::from(category))
+            })
             .collect();
         for found in results {
             catalog.entries.extend(found.entries);
@@ -187,8 +196,7 @@ fn child_dirs(root: &Path) -> std::io::Result<Vec<PathBuf>> {
     Ok(dirs)
 }
 
-fn scan_bank(path: &Path, metadata: &MetadataIndex, depth: usize) -> VoiceCatalog {
-    const MAX_CONTAINER_DEPTH: usize = 4;
+fn scan_bank(path: &Path, metadata: &MetadataIndex, remaining: usize) -> VoiceCatalog {
     let mut catalog = VoiceCatalog::default();
     if super::standard::is_profile(path) {
         match super::standard::StdVoice::load(path) {
@@ -225,12 +233,13 @@ fn scan_bank(path: &Path, metadata: &MetadataIndex, depth: usize) -> VoiceCatalo
         if let Err(error) = dnni::scan(path, database_id, &mut catalog, metadata) {
             catalog.warnings.push(format!("{}: {error}", path.display()));
         }
-        return catalog;
+        if !catalog.entries.is_empty() {
+            return catalog;
+        }
     }
-    let mut found_nofs = false;
+    // Loose NOFS files and singer subfolders can coexist in one library.
     match super::nofs::paths(path) {
         Ok(paths) => {
-            found_nofs = !paths.is_empty();
             for path in paths {
                 if let Err(error) = bank_entry(&path, &mut catalog) {
                     catalog.warnings.push(format!("{}: {error}", path.display()));
@@ -239,7 +248,7 @@ fn scan_bank(path: &Path, metadata: &MetadataIndex, depth: usize) -> VoiceCatalo
         }
         Err(error) => catalog.warnings.push(format!("Cannot read directory {}: {error}", path.display())),
     }
-    if found_nofs || depth >= MAX_CONTAINER_DEPTH {
+    if remaining == 0 {
         return catalog;
     }
     match child_dirs(path) {
@@ -250,7 +259,7 @@ fn scan_bank(path: &Path, metadata: &MetadataIndex, depth: usize) -> VoiceCatalo
                 let nested: Vec<_> = subdirs
                     .par_iter()
                     .with_min_len(4)
-                    .map(|subdir| scan_bank(subdir, child_metadata, depth + 1))
+                    .map(|subdir| scan_bank(subdir, child_metadata, remaining - 1))
                     .collect();
                 for found in nested {
                     catalog.entries.extend(found.entries);
@@ -258,7 +267,7 @@ fn scan_bank(path: &Path, metadata: &MetadataIndex, depth: usize) -> VoiceCatalo
                 }
             } else {
                 for subdir in subdirs {
-                    let found = scan_bank(&subdir, child_metadata, depth + 1);
+                    let found = scan_bank(&subdir, child_metadata, remaining - 1);
                     catalog.entries.extend(found.entries);
                     catalog.warnings.extend(found.warnings);
                 }

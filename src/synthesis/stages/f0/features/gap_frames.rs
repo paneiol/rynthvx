@@ -11,7 +11,7 @@ impl FeatureNetwork<'_> {
         notes: &[FrontendNote],
         frontend: &NoteFrontend,
     ) -> Result<()> {
-        let Some(parts) = gap_parts::prepare(notes)? else {
+        let Some(parts) = gap_parts::prepare_pitch(notes)? else {
             return Ok(());
         };
         let note_width = self.configuration.note_channels;

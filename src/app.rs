@@ -83,6 +83,7 @@ pub struct App {
     pub instrument_rewrite:Option<ui::instruments::rewrite::Job>,
     pub rocoflex: ui::rocoflex::Integration,
     pub voice_finetuning: ui::voice_finetuning::VoiceFinetuningState,
+    pub(crate) updater: crate::update::Updater,
     pub about: bool,
     pub piano_tool: ui::piano::Tool,
     pub piano_anchor: ui::piano::AnchorSelection,
@@ -147,7 +148,7 @@ impl App {
                 || self.pending.is_some() || self.lyric.is_some() || self.fill_lyrics.is_some()
                 || self.rename.is_some() || self.project_import.is_some() || self.midi_import.is_some()
                 || self.audio_drag.is_some() || self.audio_import.is_some() || self.dropped_project.is_some()
-                || self.bpm_edit.is_some() || self.time_edit.is_some() || self.settings || self.about
+                || self.bpm_edit.is_some() || self.time_edit.is_some() || self.settings || self.about || self.updater.visible()
                 || self.voice_manager || self.instrument_manager || self.instrument_mixer || self.unison_split.is_some() || self.modify_dialog.is_some()
                 || self.control_presets.is_naming() || self.preset_library.is_naming()
                 || self.synthesis.context_import.dialog.is_some() || self.rocoflex.owns_keyboard(ctx)
@@ -286,6 +287,7 @@ impl App {
             instrument_rewrite:None,
             rocoflex: ui::rocoflex::Integration::new(gpu),
             voice_finetuning: Default::default(),
+            updater: Default::default(),
             about: false,
             piano_tool: ui::piano::Tool::NoteSelect,
             piano_anchor: ui::piano::AnchorSelection::default(),
@@ -597,6 +599,7 @@ impl App {
         if let Some(error) = self.error.clone()
             && ui::prompt::error(ctx,&error){self.error=None;}
         ui::about::dialog(self, ctx);
+        crate::update::dialog(self,ctx);
         if self.settings {
             ui::settings::show(self, ctx);
         }
@@ -719,7 +722,7 @@ impl App {
             && self.first_run.is_none()
             && self.unison_split.is_none()
             && self.synthesis.context_import.dialog.is_none()
-            && !self.about
+            && !self.about && !self.updater.visible()
             && self.rename.is_none()
             && self.time_edit.is_none()
             && self.seek_measure.is_none()

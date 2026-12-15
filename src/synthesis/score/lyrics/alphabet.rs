@@ -1,10 +1,51 @@
 use super::LyricFrontend;
 use crate::{
     model::Language,
-    synthesis::voice::{PreparedTree, Result, VoiceError},
+    synthesis::voice::{PreparedTree, ResolvedPhone, Result, VoiceError},
 };
 
 impl LyricFrontend {
+    // Older multiphone tables use model-specific names. Resolve the exact
+    // X-SAMPA spelling via its source language, retaining the singer's accent.
+    fn resolve_xsampa<'a>(
+        &self,
+        language: Language,
+        symbol: &str,
+        tree: &'a PreparedTree,
+    ) -> Result<ResolvedPhone<'a>> {
+        let direct = tree.resolve_phone_alphabet(language.id(), symbol, true);
+        if direct.is_ok() || self.conversion.is_none() {
+            return direct;
+        }
+        for entry in &self.catalog.entries {
+            if entry.xsampa != symbol {
+                continue;
+            }
+            let Some(source) = entry.language else { continue };
+            if source == Language::Vietnamese || source == language {
+                continue;
+            }
+            let Ok(unified) = self.unified_token(source, &entry.symbol, tree) else {
+                continue;
+            };
+            if unified != "sil" {
+                return tree.resolve_phone_alphabet(language.id(), &unified, true);
+            }
+        }
+        direct
+    }
+
+    /// The unified-table phone of one source-language phone.
+    pub(super) fn unified_token(&self, language: Language, symbol: &str, tree: &PreparedTree) -> Result<String> {
+        let model = self.model_token(language, symbol, tree)?;
+        let converted = self.convert_tokens(language, std::slice::from_ref(&model))?;
+        let resolved = self.resolve_token(language, &converted[0], tree)?;
+        if resolved.used_silence_fallback {
+            return Err(VoiceError::new(format!("{} has no model phone for {symbol}", language.label())));
+        }
+        Ok(resolved.unified_symbol.to_owned())
+    }
+
     pub(in crate::synthesis::score) fn resolve_token<'a>(
         &self,
         language: Language,
@@ -15,7 +56,7 @@ impl LyricFrontend {
             return self.vietnamese_resolve(token, tree);
         }
         match token.strip_prefix("xsampa:") {
-            Some(symbol) => tree.resolve_phone_alphabet(language.id(), symbol, true),
+            Some(symbol) => self.resolve_xsampa(language, symbol, tree),
             None => tree.resolve_phone(language.id(), token),
         }
     }
@@ -29,7 +70,7 @@ impl LyricFrontend {
             return self.vietnamese_model_token(token, tree);
         }
         if let Some(symbol) = token.strip_prefix("xsampa:") {
-            tree.resolve_phone_alphabet(language.id(), symbol, true)?;
+            self.resolve_xsampa(language, symbol, tree)?;
             return Ok(token.to_owned());
         }
         if crate::synthesis::voice::is_converted_phone(token) {
@@ -81,7 +122,7 @@ impl LyricFrontend {
                 return Ok(entry.symbol.clone());
             }
             if xsampa {
-                tree.resolve_phone_alphabet(language.id(), token, true)?;
+                self.resolve_xsampa(language, token, tree)?;
                 return Ok(format!("xsampa:{token}"));
             }
             return Err(VoiceError::new(format!(
@@ -103,7 +144,7 @@ impl LyricFrontend {
         if let Some(entry) = self.catalog.xsampa(language, token) {
             return self.model_token(language, &entry.symbol, tree);
         }
-        tree.resolve_phone_alphabet(language.id(), token, true)?;
+        self.resolve_xsampa(language, token, tree)?;
         Ok(format!("xsampa:{token}"))
     }
 

@@ -143,9 +143,9 @@ impl IComponentTrait for RynthPluginProcessor {
             out.channelCount = 2;
             copy_wstring(&name, &mut out.name);
             out.busType = if idx == 0 {
-                BusTypes_::kMain
+                BusTypes_::kMain as i32
             } else {
-                BusTypes_::kAux
+                BusTypes_::kAux as i32
             };
             out.flags = if idx == 0 {
                 BusInfo_::BusFlags_::kDefaultActive as uint32
@@ -158,7 +158,7 @@ impl IComponentTrait for RynthPluginProcessor {
             out.direction = dir;
             out.channelCount = 16;
             copy_wstring("MIDI In", &mut out.name);
-            out.busType = BusTypes_::kMain;
+            out.busType = BusTypes_::kMain as i32;
             out.flags = BusInfo_::BusFlags_::kDefaultActive as uint32;
             kResultOk
         } else {
@@ -265,7 +265,7 @@ impl IAudioProcessorTrait for RynthPluginProcessor {
     }
 
     unsafe fn canProcessSampleSize(&self, symbolic_sample_size: int32) -> tresult {
-        if symbolic_sample_size == SymbolicSampleSizes_::kSample32 {
+        if symbolic_sample_size == SymbolicSampleSizes_::kSample32 as i32 {
             kResultTrue
         } else {
             kResultFalse
@@ -281,7 +281,7 @@ impl IAudioProcessorTrait for RynthPluginProcessor {
             return kInvalidArgument;
         }
         let s = unsafe { *setup };
-        if s.symbolicSampleSize != SymbolicSampleSizes_::kSample32 {
+        if s.symbolicSampleSize != SymbolicSampleSizes_::kSample32 as i32 {
             return kResultFalse;
         }
         if let Ok(mut sr) = self.sample_rate.lock() {
@@ -303,7 +303,7 @@ impl IAudioProcessorTrait for RynthPluginProcessor {
             return kInvalidArgument;
         }
         let d = unsafe { &*data };
-        if d.symbolicSampleSize != SymbolicSampleSizes_::kSample32 {
+        if d.symbolicSampleSize != SymbolicSampleSizes_::kSample32 as i32 {
             return kResultFalse;
         }
         let num_samples = d.numSamples.max(0) as usize;

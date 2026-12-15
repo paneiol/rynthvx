@@ -199,12 +199,21 @@ impl<'tree> TimbreNetwork<'tree> {
                 impulse: request.phone_impulses.and_then(|values| values[index]),
             })
             .collect();
+        let settings = &self.tree.r3;
         let config = RecordsConfig {
+            minimum_midi: settings.timbre_pitch_min.map_or(config.minimum_midi, |v| v as f32),
+            maximum_midi: settings.timbre_pitch_max.map_or(config.maximum_midi, |v| v as f32),
+            spread_note_seeds: settings.timbre_enable_spread_seed.unwrap_or(config.spread_note_seeds),
+            ppg_noise_scale: settings.timbre_source_temperature_ppg.unwrap_or(config.ppg_noise_scale),
+            timbre_noise_scale: settings.timbre_source_temperature_tim.unwrap_or(config.timbre_noise_scale),
+            ppg_shape: settings.timbre_diffusion_temperature_ppg.unwrap_or(config.ppg_shape),
+            timbre_shape: settings.timbre_diffusion_temperature_tim.unwrap_or(config.timbre_shape),
+            ppg_intensity: settings.timbre_guidance_ppg.unwrap_or(config.ppg_intensity),
+            timbre_intensity: settings.timbre_guidance_tim.unwrap_or(config.timbre_intensity),
             retained_noise_only: self.retained_noise_only,
             stride: self.layout.stride,
             ppg_width: self.layout.ppg_noise_channels,
             timbre_width: self.layout.timbre_noise_channels,
-            ..*config
         };
         let gap_parts=crate::synthesis::stages::f0::frontend::gap_parts::prepare(request.notes)?;
         let cached_modulation=gap_parts.map(|parts|parts.into_iter().map(|part| {

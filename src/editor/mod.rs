@@ -29,7 +29,6 @@ pub use note_extraction::build_extracted_vocal_track;
 mod note_properties;
 pub mod ornament;
 mod parameter_tools;
-pub(crate) use parameter_tools::simplify_span;
 mod performance;
 mod parameters;
 mod quantize;

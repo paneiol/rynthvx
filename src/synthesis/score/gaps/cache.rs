@@ -1,4 +1,5 @@
 use super::super::{FRAME_SECONDS, PreparedPhrase};
+use super::MAX_GAP_SECONDS;
 use crate::synthesis::{
     stages::duration::DurationResult,
     voice::{PreparedTree, Result, VoiceError},
@@ -27,6 +28,25 @@ fn trim(values: &mut [f64], amount: f64) -> f64 {
         previous = end;
     }
     removed
+}
+
+// SV2P 2.3.1, 0x9b2960. Trim the incoming onset before computing the
+// amount to take from the previous vowel. Each trim rounds independently.
+fn trim_transition(
+    prefix: &mut [f64],
+    suffix: &mut [f64],
+    gap: f64,
+    origin: f64,
+    prior_length: f64,
+) -> f64 {
+    let fraction = gap / MAX_GAP_SECONDS;
+    let half_lead = (-origin).max(0.0) * 0.5;
+    let target = (1.0 - half_lead * fraction / MAX_GAP_SECONDS) * gap;
+    let front = trim(prefix, half_lead * fraction);
+    let blend = (prior_length * 4.0).clamp(0.0, 1.0);
+    let minimum = ((gap + origin) / FRAME_SECONDS).ceil() * FRAME_SECONDS;
+    let back = trim(suffix, minimum.max((target - front) * blend));
+    front + back
 }
 
 pub(crate) fn publish(
@@ -80,18 +100,23 @@ pub(crate) fn publish(
         let real = (cursor..end)
             .filter(|&i| !rows[i].separator)
             .collect::<Vec<_>>();
-        let mut core = 0;
-        for (position, &index) in real.iter().enumerate() {
-            let p = rows[index];
-            if matches!(
-                tree.resolve_phone_alphabet(&p.language, &p.token, p.xsampa)?
-                    .source_class,
-                Some("vowel" | "diphthong")
-            ) {
-                core = position;
-                break;
+        let editor_core = phrase.provider_source.get(note_index).and_then(|n| n.gap_core);
+        let core = if let Some(core) = editor_core.filter(|&i| i < real.len()) {
+            core
+        } else {
+            let mut core = 0;
+            for (position, &index) in real.iter().enumerate() {
+                let p = rows[index];
+                if matches!(
+                    tree.resolve_phone_alphabet(&p.language, &p.token, p.xsampa)?.source_class,
+                    Some("vowel" | "diphthong")
+                ) {
+                    core = position;
+                    break;
+                }
             }
-        }
+            core
+        };
         groups.push((
             real,
             core,
@@ -124,26 +149,21 @@ pub(crate) fn publish(
             && let Some(previous_index) = previous
         {
             let (prior, prior_core, _, prior_start, _, _, _) = &groups[previous_index];
-            let lead = (-origin).max(0.0);
-            let fraction = gap / 0.2;
-            let half = lead * 0.5;
-            let remainder = (1.0 - (half * fraction) / 0.2) * gap;
-            let mut prefix = indices[..*core]
-                .iter()
-                .map(|&i| seconds[i])
-                .collect::<Vec<_>>();
-            let front = trim(&mut prefix, (lead - half) * fraction);
-            for (&i, value) in indices[..*core].iter().zip(prefix) {
+            let onset = &indices[..*core];
+            let tail = &prior[*prior_core..];
+            let mut prefix = onset.iter().map(|&i| seconds[i]).collect::<Vec<_>>();
+            let mut suffix = tail.iter().map(|&i| seconds[i]).collect::<Vec<_>>();
+            let silence = trim_transition(
+                &mut prefix,
+                &mut suffix,
+                gap,
+                *origin,
+                start - gap - prior_start,
+            );
+            for (&i, value) in onset.iter().zip(prefix) {
                 seconds[i] = value;
             }
-            let blend = ((start - gap - prior_start) * 4.0).clamp(0.0, 1.0);
-            let requested = ((gap + origin) / FRAME_SECONDS).ceil() * FRAME_SECONDS;
-            let mut suffix = prior[*prior_core..]
-                .iter()
-                .map(|&i| seconds[i])
-                .collect::<Vec<_>>();
-            let back = trim(&mut suffix, requested.max((remainder - front) * blend));
-            for (&i, value) in prior[*prior_core..].iter().zip(suffix) {
+            for (&i, value) in tail.iter().zip(suffix) {
                 seconds[i] = value;
             }
             if !rows[*separator].separator {
@@ -151,7 +171,7 @@ pub(crate) fn publish(
                     "Cached note gap lacks its source separator",
                 ));
             }
-            seconds[*separator] = front + back;
+            seconds[*separator] = silence;
         }
         if !indices.is_empty() {
             previous = Some(index);
@@ -169,4 +189,27 @@ pub(crate) fn publish(
         previous = end;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{FRAME_SECONDS, trim_transition};
+
+    #[test]
+    fn short_rest_trims_both_sides_and_preserves_the_clock() {
+        let mut onset = [0.115];
+        let mut tail = [0.225];
+        let gap = trim_transition(&mut onset, &mut tail, 0.1, -0.115, 0.24);
+        let frames = |seconds: f64| (seconds / FRAME_SECONDS).round() as usize;
+        assert_eq!([frames(tail[0]), frames(gap), frames(onset[0])], [34, 17, 17]);
+        assert!((tail[0] + gap + onset[0] - 0.34).abs() < 1e-12);
+    }
+
+    #[test]
+    fn vowel_attack_takes_the_rest_from_the_previous_tail() {
+        let mut tail = [0.2];
+        let gap = trim_transition(&mut [], &mut tail, 0.075, 0.0, 0.125);
+        assert!((gap - 0.075).abs() < 1e-12);
+        assert!((tail[0] - 0.125).abs() < 1e-12);
+    }
 }
