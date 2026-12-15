@@ -121,11 +121,16 @@ echo "==> Launching $BUNDLE_ID (console captured to console.log)"
 xcrun simctl launch --console "$SIM_UDID" "$BUNDLE_ID" >"$OUT_DIR/console.log" 2>&1 &
 CONSOLE_JOB=$!
 PID=""
-for _ in $(seq 1 30); do
-  if [ -s "$OUT_DIR/console.log" ]; then
+for _ in $(seq 1 40); do
+  # `simctl launch --console` buffers its "bundle: pid" line when stdout is
+  # redirected to a file (it only flushes when the app exits, which is
+  # exactly when we no longer need it), so ask launchd for the PID instead.
+  PID="$(xcrun simctl spawn "$SIM_UDID" launchctl list 2>/dev/null \
+    | awk -v b="$BUNDLE_ID" '$1 ~ /^[0-9]+$/ && index($0, b) {print $1; exit}')"
+  if [ -z "$PID" ] && [ -s "$OUT_DIR/console.log" ]; then
     PID="$(sed -nE 's/^.*: ([0-9]+)[[:space:]]*$/\1/p' "$OUT_DIR/console.log" | head -1)"
-    [ -n "$PID" ] && break
   fi
+  [ -n "$PID" ] && break
   kill -0 "$CONSOLE_JOB" 2>/dev/null || break
   sleep 0.5
 done
