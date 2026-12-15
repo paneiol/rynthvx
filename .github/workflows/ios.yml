@@ -19,9 +19,13 @@ on:
       - "native/**"
       - "build.rs"
 
+concurrency:
+  group: ios-ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   ios-check:
-    runs-on: macos-latest
+    runs-on: macos-15
     timeout-minutes: 60
     steps:
       - name: Select Xcode 27 if available (else newest installed)
