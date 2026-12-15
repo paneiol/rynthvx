@@ -32,6 +32,17 @@ impl VoiceAvailability {
     pub fn is_loadable(&self) -> bool {
         matches!(self, Self::Loadable | Self::IndependentTiming)
     }
+
+    /// Preference between copies of the same product revision: a
+    /// self-contained bank beats one that needs shared timing models,
+    /// which beats a broken copy.
+    pub fn preference(&self) -> u8 {
+        match self {
+            Self::Loadable => 2,
+            Self::IndependentTiming => 1,
+            Self::Unsupported(_) => 0,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -81,26 +92,30 @@ impl VoiceCatalog {
         Ok(catalog)
     }
 
-    /// Collapse copies of the same voicebank (`database_id` + `revision`)
-    /// found in several scan roots to a single entry, in scan order.
+    /// Collapse copies of the same voicebank product and `revision` found
+    /// in several scan roots to a single entry. Copies can carry different
+    /// database ids (a managed-library copy next to its source, an SV2
+    /// revision installed separately, ...), so the key is the product key,
+    /// not the database id alone.
     ///
-    /// The first loadable copy in scan order wins (scan roots are ordered:
-    /// managed library first, then user sources in the order added). A
-    /// broken copy never shadows a later loadable one; if every copy is
-    /// unsupported, the first is kept so the failure stays visible. Winners
-    /// keep their relative scan order. Different revisions are different
-    /// editions and are all kept.
+    /// The most self-contained loadable copy wins (scan roots are ordered:
+    /// managed library first, then user sources in the order added, and
+    /// equal copies keep the earliest). A broken copy never shadows a
+    /// later loadable one; if every copy is unsupported, the first is kept
+    /// so the failure stays visible. Winners keep their relative scan
+    /// order. Different revisions are different editions and are kept.
     pub fn dedup_entries(entries: Vec<VoiceCatalogEntry>) -> Vec<VoiceCatalogEntry> {
         use std::collections::{HashMap, HashSet};
-        let mut best: HashMap<(String, VoiceRevision), usize> = HashMap::new();
+        let mut best: HashMap<(VoiceProductKey, VoiceRevision), usize> = HashMap::new();
         for (index, entry) in entries.iter().enumerate() {
-            let key = (entry.database_id.clone(), entry.revision);
+            let key = (entry.product_key(), entry.revision);
             match best.get(&key) {
                 None => {
                     best.insert(key, index);
                 }
-                Some(&current) if entry.availability.is_loadable()
-                    && !entries[current].availability.is_loadable() =>
+                Some(&current)
+                    if entry.availability.preference()
+                        > entries[current].availability.preference() =>
                 {
                     best.insert(key, index);
                 }
@@ -384,6 +399,37 @@ mod tests {
         ]);
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].directory, PathBuf::from("broken-1/bank-a/205"));
+    }
+
+    #[test]
+    fn dedup_collapses_sv2_copies_with_different_database_ids() {
+        fn sv2(id: &str, revision: &str, directory: &str, availability: VoiceAvailability) -> VoiceCatalogEntry {
+            let mut entry = dedup_entry(id, revision, directory, true);
+            entry.family = Some(super::super::VoiceFamily::Sv2);
+            entry.display_name = "Kasane Teto AI 2".to_owned();
+            entry.vendor = "AHS Co., Ltd.".to_owned();
+            entry.availability = availability;
+            entry
+        }
+        // The 201 bank is installed twice under different database ids (one
+        // copy relying on shared timing models) next to the 205 revision:
+        // one entry per revision survives, keeping the loadable 201 copy.
+        let entries = VoiceCatalog::dedup_entries(vec![
+            sv2("id-a", "201", "a/201", VoiceAvailability::IndependentTiming),
+            sv2("id-b", "201", "b/201", VoiceAvailability::Loadable),
+            sv2("id-c", "205", "c/205", VoiceAvailability::Loadable),
+        ]);
+        let kept: Vec<_> = entries
+            .iter()
+            .map(|e| (e.database_id.clone(), e.revision.to_string()))
+            .collect();
+        assert_eq!(
+            kept,
+            [
+                ("id-b".to_owned(), "201".to_owned()),
+                ("id-c".to_owned(), "205".to_owned()),
+            ]
+        );
     }
 
     #[test]
