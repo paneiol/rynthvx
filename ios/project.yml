@@ -1,0 +1,39 @@
+name: RynthVX
+options:
+  bundleIdPrefix: com.rynthvx
+  deploymentTarget:
+    iOS: "15.0"
+targets:
+  RynthVX:
+    type: application
+    platform: iOS
+    deploymentTarget: "15.0"
+    sources:
+      - path: RynthVX
+        excludes:
+          - "Info.plist"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.rynthvx.RynthVX-iOS
+        INFOPLIST_FILE: RynthVX/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGNING_ALLOWED: NO
+        CODE_SIGNING_REQUIRED: NO
+        CLANG_ENABLE_OBJC_ARC: YES
+        ENABLE_BITCODE: NO
+        TARGETED_DEVICE_FAMILY: "1,2"
+        LIBRARY_SEARCH_PATHS: "$(RYNTHVX_RUST_LIB_DIR)"
+        OTHER_LDFLAGS: >-
+          -ObjC -lrynthvx_ios -lobjc -lm
+          -framework UIKit -framework Foundation -framework CoreFoundation
+          -framework CoreGraphics -framework QuartzCore -framework Metal
+          -framework MetalKit -framework CoreVideo -framework CoreMedia
+          -framework AudioToolbox -framework CoreAudio -framework AVFoundation
+          -framework Security
+schemes:
+  RynthVX:
+    build:
+      targets:
+        RynthVX: all
+    run:
+      config: Debug

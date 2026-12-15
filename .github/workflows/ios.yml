@@ -14,6 +14,7 @@ on:
       - ".github/workflows/ios.yml"
       - "docs/IOS_PORT_PLAN.md"
       - "scripts/**"
+      - "ios/**"
       - "Cargo.toml"
       - "Cargo.lock"
       - "src/**"
@@ -165,6 +166,21 @@ jobs:
           RYNTHVX_SMOKE_OUT="$PWD/target/ios-smoke-out" \
             bash scripts/ios-smoke.sh
 
+      - name: Install XcodeGen for the native app shell
+        run: |
+          brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+
+      - name: Build unsigned iOS Simulator app shell
+        run: |
+          set -o pipefail
+          RYNTHVX_IOS_CC="$HOME/cc-ios-sim-x86_64" CARGO_JOBS=2 \
+            bash scripts/build-ios-app.sh 2>&1 | tee ios-app-build.log
+
+      - name: Install and launch iOS app shell in Simulator
+        run: |
+          set -o pipefail
+          bash scripts/ios-app-smoke.sh 2>&1 | tee ios-app-smoke.log
+
       - name: Upload build and smoke results
         if: always()
         uses: actions/upload-artifact@v4
@@ -175,7 +191,13 @@ jobs:
             ios-device-check.log
             ios-sim-build.log
             ios-sim-test-build.log
+            ios-app-build.log
+            ios-app-smoke.log
             target/ios-smoke-out/*.log
             target/ios-smoke-out/*.json
             target/ios-smoke-out/*.wav
+            target/ios-app-smoke/*.log
+            target/ios-app-smoke/*.json
+            target/ios-app-smoke/*.png
+            target/ios-app/Debug-iphonesimulator/RynthVX.app/**
           if-no-files-found: warn

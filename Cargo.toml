@@ -80,6 +80,7 @@ codegen-units = 1
 [workspace]
 members = [
     ".",
+    "crates/ios_shell",
     "crates/ara2_sys",
     "crates/rynthv_vst3_common",
     "crates/rynthv_plugin_vst3",

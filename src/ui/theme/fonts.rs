@@ -34,6 +34,15 @@ pub fn install(ctx: &Context) -> Result<(), String> {
     result
 }
 
+#[cfg(target_os = "ios")]
+fn load(fonts: &mut FontDefinitions) -> Result<(), String> {
+    // egui's embedded default faces remain installed. Desktop system-font
+    // paths are unavailable in the iOS runtime; CJK coverage is bundled with
+    // the app's support resources in the data/import phase.
+    native::load(fonts)
+}
+
+#[cfg(not(target_os = "ios"))]
 fn load(fonts: &mut FontDefinitions) -> Result<(), String> {
     let regular = system_font(false)?;
     fonts.font_data.insert("Chinese".into(), regular.into());

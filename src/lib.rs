@@ -3,6 +3,7 @@ extern crate self as rynthvx;
 
 pub mod agent_bridge;
 pub mod app;
+pub mod app_entry;
 pub mod audio_analysis;
 pub use eframe;
 pub mod clipboard;
