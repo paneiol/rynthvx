@@ -49,28 +49,43 @@ pub(super) fn resolve(bank: &Discovered) -> Result<StdResources> {
     }
     let directory = pack.directory;
     if bank.family == VoiceFamily::R1Std {
-        let renderer = file(&root.join(format!(
-            "r1/{}r1_llsm2{}",
-            std::env::consts::DLL_PREFIX,
-            std::env::consts::DLL_SUFFIX
-        )))?;
-        let mut input = File::open(&renderer)?;
-        let mut magic = [0; RENDERER_MAGIC.len()];
-        input.read_exact(&mut magic)?;
-        require(
-            magic == RENDERER_MAGIC,
-            "Invalid R1 renderer library in std-resources",
+        let data = file(
+            bank.data
+                .as_ref()
+                .ok_or_else(|| VoiceError::new("R1 data path missing"))?,
         )?;
+        // On iOS the R1 renderer is linked statically into the app binary, so
+        // there is no library file beside the executable to probe or dlopen.
+        // Use the executable itself as the renderer resource identity (and
+        // `Native::load` ignores the path on iOS).
+        #[cfg(target_os = "ios")]
         return Ok(StdResources::R1 {
             metadata: bank.path.clone(),
-            data: file(
-                bank.data
-                    .as_ref()
-                    .ok_or_else(|| VoiceError::new("R1 data path missing"))?,
-            )?,
+            data,
             language_directory: directory.canonicalize()?,
-            renderer_library: renderer,
+            renderer_library: exe,
         });
+        #[cfg(not(target_os = "ios"))]
+        {
+            let renderer = file(&root.join(format!(
+                "r1/{}r1_llsm2{}",
+                std::env::consts::DLL_PREFIX,
+                std::env::consts::DLL_SUFFIX
+            )))?;
+            let mut input = File::open(&renderer)?;
+            let mut magic = [0; RENDERER_MAGIC.len()];
+            input.read_exact(&mut magic)?;
+            require(
+                magic == RENDERER_MAGIC,
+                "Invalid R1 renderer library in std-resources",
+            )?;
+            return Ok(StdResources::R1 {
+                metadata: bank.path.clone(),
+                data,
+                language_directory: directory.canonicalize()?,
+                renderer_library: renderer,
+            });
+        }
     }
     if bank.embedded_pitch {
         return Ok(StdResources::R2 {
