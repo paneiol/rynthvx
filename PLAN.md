@@ -15,7 +15,7 @@ These are subjective engineering estimates, not measured numbers:
 | Outcome | Odds | Main reason |
 |---|---|---|
 | Phase 0 `cargo check` green for both iOS targets | **done** | Run **49565434792** passed: simulator check (`--lib --tests --bin rynthvx`, `aarch64-apple-ios-sim`) and device check (`--lib`, `aarch64-apple-ios`). Every failure so far was mechanical: desktop-only crates (`rfd`, `trash`, `arboard`, `midir`), Lua `system()`, and iOS cfg assumptions. |
-| Bootable native shell (egui UI interactive in simulator + device) | **~65-75%** | eframe 0.36 has explicit iOS cfg/runner paths and compiles clean for iOS targets, but getting a real app bundle running with touch, lifecycle, and safe areas is still unproven. Fallback is the egui-winit + wgpu/Metal runner. |
+| Bootable native shell (egui UI interactive in simulator + device) | **simulator gate done** | Codemagic arm64 build #8 (2026-12-15): the unsigned app installs, launches, stays alive, and renders the real editor UI in the iOS Simulator (screenshot verified). Required clamping wgpu device limits to the simulator Metal adapter (`max_inter_stage_shader_variables` 15). Touch/safe-area polish and real-device checks remain (Phases 3–5). |
 | Audio playback + WAV export on device | **~55-65%** | `cpal` 0.18 has an iOS CoreAudio backend; `AVAudioSession` category/interruption/background-audio glue and real-device testing are still needed. |
 | Real voicebanks render (with context-file / manual identity import) | **simulator gate done** | Run **49595312535** passed on an x86_64 iOS Simulator: context-file/manual identity imports persisted, and a real SV2-compatible Kasane Teto bank rendered a non-silent 1.5 s WAV with explicit duration identity. Physical-device audio/performance remains for later phases. |
 | Automatic SynthV *session* import on iOS | **~35–50%** | Automatic session decode is Windows‑x64-only (SMBIOS + Blowfish). On iOS this likely stays "import a `context.json` or enter the identity/key" unless a separate identity strategy is built. Not required to render voicebanks. |
@@ -105,17 +105,38 @@ investing in polish.
    [`docs/IOS_PORT_PLAN.md`](docs/IOS_PORT_PLAN.md). Without these settings
    the workflow still runs the selftest and reports render as skipped.
 
+### Phase 2 complete (simulator gate)
+
+- `crates/ios_shell` staticlib (`rynthvx_ios_main`) + tiny ObjC launcher
+  (`ios/RynthVX/main.m`); winit calls `UIApplicationMain` via eframe's
+  `run_app`. XcodeGen project (`ios/project.yml`), unsigned build with
+  `CODE_SIGNING_ALLOWED=NO`, desktop app icon as the iOS icon set.
+- Shared startup extracted to `src/app_entry.rs` (desktop `main` and iOS
+  shell use the same path; file-association registration skipped on iOS,
+  font loader falls back to egui's embedded faces).
+- First boots exited cleanly ~4 s in: simulator Metal caps
+  `max_inter_stage_shader_variables` at 15 vs wgpu's requested 16, failing
+  device creation (eframe exits 0 on the error path, hiding it). Fixed by
+  clamping requested limits to the adapter's via `or_worse_values_from`.
+  Also fixed the smoke script's false-pass/false-fail modes (procinfo
+  output check, PID via `launchctl list`, `--console` stderr capture).
+- **Verified (Codemagic build #8, arm64 simulator, 2026-12-15):** app
+  installs, launches, stays alive past the 12 s startup check, and renders
+  the real editor (first-run language dialog visible). Screenshot in that
+  build's artifacts. Known cosmetic issue: no safe-area insets yet (status
+  bar overlaps the menu row) — Phase 5.
+
 ### Next steps
 
-1. **Phase 2:** create the staticlib + minimal Xcode app shell and boot it in
-   the simulator. eframe 0.36.2's wgpu runner works through
-   `winit::EventLoop::run_app`; winit itself calls `UIApplicationMain`, so a
-   tiny Objective-C `main.m` can call an exported Rust entry point without a
-   custom UIKit event loop.
-2. Address first-boot platform gaps (font fallback, no desktop file
-   association, safe areas) and add simulator install/launch evidence to CI.
-3. Phase 3: CoreAudio playback + AVAudioSession glue; Phase 4: sandbox data
-   layout and document import.
+1. **Phase 3:** CoreAudio playback (`cpal` iOS backend) + AVAudioSession
+   glue (category, interruptions, sample rate, background audio), WAV
+   export from the app, and CoreMIDI input (USB/BLE keyboards). Needs a
+   real iPad via sideload to verify (CI simulators have no audio/MIDI
+   hardware).
+2. Phase 4: sandbox data layout (`Documents/Voicebanks`/`Instruments`),
+   document-picker import, bundled phoneme/support resources.
+3. Phase 5: touch ergonomics, safe areas, Apple Pencil double-tap/squeeze
+   shortcuts, ARM performance tuning.
 
 ## Phases
 
@@ -123,7 +144,7 @@ investing in polish.
 |---|---|---|
 | **0. CI compile spike** | `cargo check` for `aarch64-apple-ios-sim` and `aarch64-apple-ios` green; desktop-only deps shimmed/gated | Both checks pass and upload logs. No signing involved. |
 | **1. Identity & render smoke spike** | Headless test/tool: load a test voicebank from a fixture directory with a context-file / manual identity, run the duration stage and render a short phrase to WAV; verify on an Apple target | Context persists in the iOS sandbox layout and a non-silent WAV is produced. **Go/no-go:** confirms the core works under an iOS-style identity. Automatic session import stays optional. (Identity-sensitivity is not observable on banks whose identity projection weights are zero.) |
-| **2. Bootable shell** | Xcode project (Swift/ObjC `UIApplicationMain`, Rust staticlib) with UIKit window, egui-winit + wgpu/Metal rendering; build with `CODE_SIGNING_ALLOWED=NO` for simulator, artifact uploaded | UI is interactive in the iOS Simulator. Fallback if eframe can't be reused: thin winit/egui-winit/wgpu runner. |
+| **2. Bootable shell** | Xcode project (ObjC `main.m` launcher, Rust staticlib) with UIKit window, egui-winit + wgpu/Metal rendering; build with `CODE_SIGNING_ALLOWED=NO` for simulator, artifact uploaded | **Done** on arm64 simulator (Codemagic build #8): app launches, stays alive, renders the real editor UI. Safe-area/touch polish remains for Phase 5. |
 | **3. Audio** | `cpal` CoreAudio output, `AVAudioSession` category/interruptions/sample-rate glue, background audio (`UIBackgroundModes`), playback + WAV export; CoreMIDI input (USB-C class-compliant and Bluetooth LE-MIDI keyboards, hot-plug enumeration) | A project makes sound on a real device, exports a WAV, and a plugged-in keyboard can play/record notes. Simulator CI cannot validate physical MIDI/audio hardware — verified on a real iPad via sideload. |
 | **4. Data & import UX** | Sandbox layout `Documents/Voicebanks/` and `Documents/Instruments/`, Files app visibility (`UIFileSharingEnabled`), document-picker import (`UIDocumentPickerViewController`), pasteboard, context identity import; bundled phoneme/support resources | A real voicebank loads from `Documents/Voicebanks` and renders on device. |
 | **5. Parity & polish** | Touch piano-roll ergonomics, gestures, safe-area/insets, ARM performance/memory/thermal tuning, file-size trimming; **Apple Pencil gestures**: double-tap (Pencil 2+) and squeeze (Pencil Pro) via `UIPencilInteraction`, each assignable to a user-chosen shortcut in settings (e.g. tool switch, erase, undo) through a small native shim forwarding events into the Rust app | Build is usable day-to-day on the user's iPad; pencil double-tap/squeeze trigger their configured shortcuts. |

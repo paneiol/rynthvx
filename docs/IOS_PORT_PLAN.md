@@ -4,7 +4,11 @@ Status: **Phase 0 complete** (run 49565434792: simulator check for lib/tests/
 main binary and device library check both green). **Phase 1 simulator gate
 complete** (run 49595312535): identity storage selftest, context-file/manual
 identity imports and a real non-silent voicebank render all passed inside an
-x86_64 iOS Simulator. Next: Phase 2 bootable staticlib/Xcode app shell.
+x86_64 iOS Simulator. **Phase 2 complete on simulator** (Codemagic build #8,
+2026-12-15): the unsigned app installs, launches, stays alive, and renders
+the real editor UI on an arm64 iOS Simulator (screenshot verified; required
+clamping wgpu device limits to the simulator Metal adapter). Next: Phase 3
+(CoreAudio playback + AVAudioSession + CoreMIDI), which needs a real iPad.
 Distribution model: **unpublished, GitHub-only**. No Apple signing,
 no App Store/TestFlight. Builds are produced by GitHub Actions macOS
 runners and distributed as artifacts/GitHub Release assets; on a real
@@ -101,7 +105,7 @@ Blockers / work items, in risk order:
 |---|---|---|
 | 0. CI compile spike | `cargo check` for `aarch64-apple-ios-sim` and `aarch64-apple-ios` green on a GitHub macOS runner (Xcode 27 where available); stub/gate unsupported desktop deps | **Done** (run 49565434792) |
 | 1. Identity spike | Headless simulator smoke: context identity storage selftest + render a test voicebank under context-file/manual identity | **Done** (run 49595312535) |
-| 2. Bootable shell | Window + egui UI on simulator/device via winit/UIKit glue | UI navigable |
+| 2. Bootable shell | Window + egui UI on simulator/device via winit/UIKit glue (ObjC launcher + Rust staticlib, eframe `run_app`) | **Done** on arm64 simulator (Codemagic build #8, 2026-12-15): installs, launches, stays alive, renders the real editor. Needed wgpu limit clamp for the simulator Metal adapter. Safe areas/touch in Phase 5. |
 | 3. Audio | CPAL output, AVAudioSession glue, project playback + WAV export; CoreMIDI input (USB-C / BLE-MIDI keyboards, hot-plug) | A project makes sound; a plugged-in keyboard plays/records |
 | 4. Data/import UX | Documents/Voicebanks + Documents/Instruments layout, document-picker import, bundled phoneme/support resources | A real voicebank loads (subject to Phase 1) |
 | 5. Parity & polish | Touch piano-roll ergonomics, ARM performance/thermals, background audio; Apple Pencil double-tap (Pencil 2+) and squeeze (Pencil Pro) gestures via `UIPencilInteraction`, assignable to user-chosen shortcuts in settings (native shim forwards events into the Rust app) | Usable sideload build on iPad |
