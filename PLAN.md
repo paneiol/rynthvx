@@ -29,7 +29,8 @@ investing in polish.
 ## Current status
 
 - Branch: `feat/ios-ci-spike` (from upstream `ada2679`, independent of desktop
-  fixes on `fix/instrument-rev101-vocabulary`).
+  fixes on `fix/instrument-rev101-vocabulary`; synced with upstream
+  **v1.2.2 / `8ac73ef`** in `abfd5bf`).
 - Phase 0 CI workflow: `.github/workflows/ios.yml` on `macos-26-intel`
   (14 GB Intel pool; Xcode 27 is not installed there, it selects newest,
   currently 26.6). `xcode-27` arm64 pool was left queued unassigned by GitHub.
@@ -45,8 +46,9 @@ investing in polish.
   3. `arboard` shim (`src/os_clipboard.rs`, used by script clipboard actions)
      and crate gated off iOS. Note: eframe → egui-winit still pulls `arboard`
      on iOS for its `clipboard` feature, but it compiles.
-  4. MIDI input gated off iOS (`ports()` returns empty, `connect()` errors);
-     `midir` dependency gated off iOS.
+  4. ~~MIDI input gated off iOS~~ — superseded in Phase 3: `midir` 0.11.2
+     ships a CoreMIDI backend for `target_os = "ios"`, so MIDI input is
+     enabled on iOS through the normal `midir` path (see Phase 3 below).
   5. Vendored Lua compiled with `LUA_USE_IOS` (already supported by the
      vendored `luaconf.h`/`loslib.c`, stubs `system()`).
   6. R1 renderer built as static `libr1_llsm2.a` and linked on iOS;
@@ -126,16 +128,58 @@ investing in polish.
   build's artifacts. Known cosmetic issue: no safe-area insets yet (status
   bar overlaps the menu row) — Phase 5.
 
+### Upstream sync (v1.2.2, `8ac73ef`)
+
+Merged upstream `ada2679..8ac73ef` (25 commits: R3 voicebank settings,
+vocoder/score/pitch fixes, instrument drawing tools, settings search,
+VST3 editor hosting, self-updater, release automation) in `abfd5bf`.
+Resolution notes:
+
+- `native/build.rs` / `native/scripts/build.rs`: took upstream's `-arch`
+  flag for macOS cross-builds; kept the iOS guard that skips
+  `MACOSX_DEPLOYMENT_TARGET` (the iOS clang wrappers already set the target
+  and SDK).
+- `src/update`: desktop self-updater is a no-op on iOS (apps are updated by
+  reinstalling a sideloaded build), the `Check for Updates` menu item is
+  hidden there, and a stub installer `FILE` keeps the module compiling.
+- Host `cargo test -p rynthvx --lib`: 206 passed.
+
+### Phase 3 implementation (audio + MIDI; simulator probe in CI)
+
+- **AVAudioSession:** `ios/RynthVX/main.m` sets the `Playback` category
+  (audible with the ring/silent switch, allowed in background), requests a
+  preferred 48 kHz rate, and activates the session before cpal/CoreMIDI
+  initialize. `Info.plist` adds `UIBackgroundModes: audio`. cpal's iOS
+  backend observes interruptions and route changes itself and reactivates
+  the session after an interruption ends.
+- **CoreMIDI:** `midir` 0.11.2 has a CoreMIDI backend for `target_os =
+  "ios"`; it is now a normal dependency, `playback/midi.rs`'s disabled-on-
+  iOS shims are removed, and the app links `-framework CoreMIDI`. USB-C
+  class-compliant and Bluetooth LE-MIDI keyboards appear as CoreMIDI input
+  sources; `Refresh MIDI Devices` rescans ports.
+- **Probe:** `RYNTHVX_IOS_AUDIO_PROBE=1` (passed via `SIMCTL_CHILD_` from
+  `scripts/ios-app-smoke.sh`) runs a headless mode of the shell that lists
+  audio hosts/devices/capabilities, creates a CoreMIDI input client, opens
+  the default CoreAudio output stream via cpal and counts frames rendered
+  for up to 0.5 s, then exits. The smoke script records
+  `audio_midi_probe: passed|failed` in `summary.json` and uploads
+  `audio-probe.log` (informational until it is proven on CI).
+- **Still needs a real iPad via sideload:** audible output, background
+  playback, a physical USB/BLE-MIDI keyboard, and interruption behaviour.
+  WAV export from the app's UI is blocked on the Phase 4 file dialogs.
+
 ### Next steps
 
-1. **Phase 3:** CoreAudio playback (`cpal` iOS backend) + AVAudioSession
-   glue (category, interruptions, sample rate, background audio), WAV
-   export from the app, and CoreMIDI input (USB/BLE keyboards). Needs a
-   real iPad via sideload to verify (CI simulators have no audio/MIDI
-   hardware).
-2. Phase 4: sandbox data layout (`Documents/Voicebanks`/`Instruments`),
-   document-picker import, bundled phoneme/support resources.
-3. Phase 5: touch ergonomics, safe areas, Apple Pencil double-tap/squeeze
+1. **Verify Phase 3 on CI:** Codemagic build from `56e0016` (arm64
+   simulator) / GitHub Actions run; read `audio-probe.log` and
+   `summary.json`. Fix any iOS compile issues in the new probe/midir/cpal
+   paths, then make the probe a hard gate.
+2. **Sideload test on the iPad:** audio playback, background audio, MIDI
+   keyboard.
+3. Phase 4: sandbox data layout (`Documents/Voicebanks`/`Instruments`),
+   document-picker import/save (`src/dialogs.rs`), pasteboard, bundled
+   phoneme/support resources.
+4. Phase 5: touch ergonomics, safe areas, Apple Pencil double-tap/squeeze
    shortcuts, ARM performance tuning.
 
 ## Phases
