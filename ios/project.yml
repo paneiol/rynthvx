@@ -31,6 +31,7 @@ targets:
           -framework MetalKit -framework CoreVideo -framework CoreMedia
           -framework AudioToolbox -framework CoreAudio -framework AVFoundation
           -framework CoreMIDI -framework Security
+          -framework UniformTypeIdentifiers
 schemes:
   RynthVX:
     build:

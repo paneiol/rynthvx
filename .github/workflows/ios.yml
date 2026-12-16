@@ -32,7 +32,7 @@ jobs:
     # arm64 pool; it can also execute x86_64 iOS Simulator binaries.
     # The step below still selects Xcode 27 if the image provides it.
     runs-on: macos-26-intel
-    timeout-minutes: 180
+    timeout-minutes: 300
     steps:
       - name: Select Xcode 27 if available (else newest installed)
         run: |
@@ -191,6 +191,26 @@ jobs:
           set -o pipefail
           bash scripts/ios-app-smoke.sh 2>&1 | tee ios-app-smoke.log
 
+      # Unsigned arm64 Release device build, packaged as an .ipa for
+      # sideloading with AltStore/SideStore (which re-sign it locally with a
+      # personal Apple ID). No signing credentials are used in CI.
+      - name: Build unsigned arm64 device app (Release)
+        env:
+          CARGO_PROFILE_RELEASE_LTO: "false"
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+          CARGO_PROFILE_RELEASE_DEBUG: "0"
+        run: |
+          set -o pipefail
+          RYNTHVX_IOS_TARGET=aarch64-apple-ios RYNTHVX_IOS_ARCH=arm64 \
+          RYNTHVX_IOS_SDK=iphoneos RYNTHVX_IOS_CONFIGURATION=Release \
+          RYNTHVX_IOS_CC="$HOME/cc-ios-device" CARGO_JOBS=3 \
+            bash scripts/build-ios-app.sh 2>&1 | tee ios-app-device-build.log
+
+      - name: Package unsigned device IPA
+        run: |
+          set -o pipefail
+          bash scripts/package-ios-ipa.sh target/ios-app/Release-iphoneos/RynthVX.app build/ios-device 2>&1 | tee ios-ipa-package.log
+
       - name: Upload build and smoke results
         if: always()
         uses: actions/upload-artifact@v4
@@ -203,6 +223,9 @@ jobs:
             ios-sim-test-build.log
             ios-app-build.log
             ios-app-smoke.log
+            ios-app-device-build.log
+            ios-ipa-package.log
+            build/ios-device/*.ipa
             target/ios-smoke-out/*.log
             target/ios-smoke-out/*.json
             target/ios-smoke-out/*.wav

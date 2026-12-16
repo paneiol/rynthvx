@@ -20,6 +20,10 @@ pub fn run() -> eframe::Result {
     }
     #[cfg(not(target_os = "ios"))]
     crate::platform::file_association::register_in_background();
+    #[cfg(target_os = "ios")]
+    if let Err(error) = synthesis::install::prepare_user_folders() {
+        eprintln!("[rynthvx-ios] cannot prepare Documents folders: {error}");
+    }
     let (preferences, preferences_error) = match crate::settings_store::path("preferences.json")
         .and_then(|path| ui::settings::Preferences::load(&path))
     {

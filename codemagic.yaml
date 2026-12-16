@@ -16,7 +16,9 @@ workflows:
   ios-app-smoke:
     name: iOS checks, simulator smoke and app shell (arm64)
     instance_type: mac_mini_m2
-    max_build_duration: 60
+    # Simulator checks + smoke + app shell, then an unsigned Release arm64
+    # device build packaged as an .ipa for sideloading (AltStore/SideStore).
+    max_build_duration: 120
     environment:
       xcode: "27.0"
       vars:
@@ -157,6 +159,22 @@ workflows:
           bash scripts/ios-app-smoke.sh 2>&1 | tee ios-app-smoke.log
           cp ios-app-smoke.log build-artifacts/
 
+      # Unsigned device build for sideloading on a real iPad/iPhone (AltStore
+      # / SideStore re-sign it with the user's personal Apple ID). Release
+      # profile so on-device synthesis is usable, with LTO off and 16 codegen
+      # units to keep the CI compile time bounded.
+      - name: Build unsigned arm64 device app (Release) and package IPA
+        script: |
+          export PATH="$HOME/.cargo/bin:$PATH"
+          set -o pipefail
+          RYNTHVX_IOS_TARGET=aarch64-apple-ios RYNTHVX_IOS_ARCH=arm64 RYNTHVX_IOS_SDK=iphoneos \
+          RYNTHVX_IOS_CONFIGURATION=Release RYNTHVX_IOS_CC="$HOME/cc-ios-device" CARGO_JOBS=4 \
+          CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 CARGO_PROFILE_RELEASE_DEBUG=0 \
+            bash scripts/build-ios-app.sh 2>&1 | tee ios-app-device-build.log
+          cp ios-app-device-build.log build-artifacts/
+          bash scripts/package-ios-ipa.sh target/ios-app/Release-iphoneos/RynthVX.app build/ios-device 2>&1 | tee ios-ipa-package.log
+          cp ios-ipa-package.log build-artifacts/
+
     artifacts:
       - build-artifacts/*.log
       - target/ios-smoke-out/*.log
@@ -166,3 +184,4 @@ workflows:
       - target/ios-app-smoke/*.json
       - target/ios-app-smoke/*.png
       - target/ios-app/Debug-iphonesimulator/RynthVX.app/**/*
+      - build/ios-device/*.ipa

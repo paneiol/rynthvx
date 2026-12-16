@@ -30,11 +30,21 @@ pub fn documents_directory() -> Option<PathBuf> {
     windows::documents_directory()
 }
 
+/// The app's `Documents` folder inside the iOS sandbox. `UIFileSharingEnabled`
+/// in Info.plist exposes it in the Files app as "On My iPad > RynthVX".
+#[cfg(target_os = "ios")]
+pub fn documents_directory() -> Option<PathBuf> {
+    std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .map(|home| home.join("Documents"))
+}
+
 pub fn open_in_file_manager(path: &Path) -> Result<(), String> {
     #[cfg(target_os = "ios")]
     {
         let _ = path;
-        return Err("Opening folders in a file manager is not supported on iOS.".into());
+        return Err("On iOS, open the Files app and browse On My iPad > RynthVX.".into());
     }
     #[cfg(not(target_os = "ios"))]
     {

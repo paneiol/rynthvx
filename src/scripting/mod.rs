@@ -6,7 +6,19 @@ pub use engine::Engine;
 use serde_json::Value;
 use std::path::{Path,PathBuf};
 
-pub fn directory()->Result<PathBuf,String>{Ok(crate::platform::config_directory()?.join("scripts"))}
+/// Script folders. On iOS it is `Documents/Scripts`, visible in the Files app.
+pub fn directory()->Result<PathBuf,String>{
+    #[cfg(target_os="ios")]
+    {
+        return crate::platform::documents_directory()
+            .map(|root| root.join("Scripts"))
+            .ok_or_else(|| "Cannot locate the app's Documents folder.".to_owned());
+    }
+    #[cfg(not(target_os="ios"))]
+    {
+        Ok(crate::platform::config_directory()?.join("scripts"))
+    }
+}
 pub fn scan()->Result<Vec<PathBuf>,String> {
     let root=directory()?;std::fs::create_dir_all(&root).map_err(|e|e.to_string())?;
     let mut result=Vec::new();let mut pending=vec![(root,0)];

@@ -1,5 +1,22 @@
 //! RynthVX's own install folders inside its data folder. They are scanned alongside the
 //! voice and instrument folders the user configures.
+//!
+//! On desktop the data folder is the hidden `Library` folder under the user's
+//! configuration directory. On iOS it is the app's `Documents` folder, which
+//! the Files app exposes ("On My iPad > RynthVX", via `UIFileSharingEnabled`),
+//! so users can drop voicebanks, instruments and support files there without
+//! a file picker:
+//!
+//! ```text
+//! Documents/Voicebanks/   default voice library
+//! Documents/Instruments/  default instrument library
+//! Documents/Phonemes/     phoneme tables (clf-data, clf-data2, ...)
+//! Documents/Duration/     shared duration models (*.dnni)
+//! Documents/Scripts/      app scripts (*.js, *.lua)
+//! Documents/rooms.drirpack
+//! Documents/Exports/      files saved from save dialogs
+//! Documents/Imports/      items copied in by the document picker
+//! ```
 
 use std::path::PathBuf;
 
@@ -31,29 +48,45 @@ impl Kind {
         self != Self::Instrument
     }
 
-    fn relative(self) -> &'static str {
+    /// The subfolder under [`voices_root`] (voices) or [`root`] (instruments).
+    fn folder_name(self) -> &'static str {
         match self {
-            Self::R3Voice => "Voices/R3 AI 2",
-            Self::R2Voice => "Voices/R2 AI",
-            Self::R2FlatVoice => "Voices/R2 AI Flat",
+            Self::R3Voice => "R3 AI 2",
+            Self::R2Voice => "R2 AI",
+            Self::R2FlatVoice => "R2 AI Flat",
             Self::Instrument => "Instruments",
         }
     }
 }
 
+/// The library root: `Library` in the configuration directory on desktop,
+/// `Documents` (visible in the Files app) on iOS.
 pub fn root() -> Result<PathBuf, String> {
-    crate::platform::config_directory().map(|directory| directory.join("Library"))
+    #[cfg(target_os = "ios")]
+    {
+        crate::platform::documents_directory()
+            .ok_or_else(|| "Cannot locate the app's Documents folder.".to_owned())
+    }
+    #[cfg(not(target_os = "ios"))]
+    {
+        crate::platform::config_directory().map(|directory| directory.join("Library"))
+    }
 }
 
-/// RynthVX's single default voices folder (`Library/Voices`), created on demand.
+/// RynthVX's single default voices folder (`Library/Voices` on desktop,
+/// `Documents/Voicebanks` on iOS), created on demand.
 pub fn voices_root() -> Result<PathBuf, String> {
+    #[cfg(target_os = "ios")]
+    let path = root()?.join("Voicebanks");
+    #[cfg(not(target_os = "ios"))]
     let path = root()?.join("Voices");
     std::fs::create_dir_all(&path)
         .map_err(|error| format!("Cannot create library folder {}: {error}", path.display()))?;
     Ok(path)
 }
 
-/// RynthVX's phoneme data folder (`Library/Phonemes`), which may not exist yet.
+/// RynthVX's phoneme data folder (`Library/Phonemes`, or `Documents/Phonemes`
+/// on iOS), which may not exist yet.
 pub fn phonemes_folder() -> Result<PathBuf, String> {
     root().map(|root| root.join("Phonemes"))
 }
@@ -66,14 +99,19 @@ pub fn phonemes_root() -> Result<PathBuf, String> {
     Ok(path)
 }
 
-/// Where RynthVX keeps its room model pack (`Library/rooms.drirpack`).
+/// Where RynthVX keeps its room model pack (`Library/rooms.drirpack`, or
+/// `Documents/rooms.drirpack` on iOS).
 pub fn room_pack() -> Result<PathBuf, String> {
     root().map(|root| root.join("rooms.drirpack"))
 }
 
 /// The install folder for `kind`, created on demand.
 pub fn folder(kind: Kind) -> Result<PathBuf, String> {
-    let path = root()?.join(kind.relative());
+    let path = if kind.is_voice() {
+        voices_root()?.join(kind.folder_name())
+    } else {
+        root()?.join(kind.folder_name())
+    };
     std::fs::create_dir_all(&path)
         .map_err(|error| format!("Cannot create library folder {}: {error}", path.display()))?;
     Ok(path)
@@ -85,4 +123,21 @@ pub(super) fn staging() -> Result<PathBuf, String> {
     std::fs::create_dir_all(&path)
         .map_err(|error| format!("Cannot create staging folder {}: {error}", path.display()))?;
     Ok(path)
+}
+
+/// Creates the visible iOS `Documents` layout (Voicebanks, Instruments,
+/// Phonemes, Duration, Scripts, Exports) so it is ready in the Files app from
+/// the first launch. A no-op on desktop, where folders are created on demand
+/// in the hidden configuration directory.
+pub fn prepare_user_folders() -> Result<(), String> {
+    #[cfg(target_os = "ios")]
+    {
+        let root = root()?;
+        for name in ["Voicebanks", "Instruments", "Phonemes", "Duration", "Scripts", "Exports"] {
+            let path = root.join(name);
+            std::fs::create_dir_all(&path)
+                .map_err(|error| format!("Cannot create {}: {error}", path.display()))?;
+        }
+    }
+    Ok(())
 }

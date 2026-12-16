@@ -62,6 +62,5 @@ pub(super) fn request(app:&mut App,state:&mut State,running:&mut Running,ctx:&Co
 }
 pub(super) fn open_folder()->Result<(),String>{
     let path=rynthvx::scripting::directory()?;std::fs::create_dir_all(&path).map_err(|e|e.to_string())?;
-    let command=if cfg!(windows){"explorer.exe"}else if cfg!(target_os="macos"){"open"}else{"xdg-open"};
-    std::process::Command::new(command).arg(path).spawn().map_err(|e|e.to_string())?;Ok(())
+    crate::platform::open_in_file_manager(&path)
 }

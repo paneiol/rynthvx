@@ -6,8 +6,18 @@ use std::{
 };
 
 /// Folder of shared `.dnni` duration models for voices that ship without one.
+/// On iOS it is `Documents/Duration`, visible in the Files app.
 pub fn directory() -> Result<PathBuf, String> {
-    crate::platform::config_directory().map(|root| root.join("models").join("duration"))
+    #[cfg(target_os = "ios")]
+    {
+        crate::platform::documents_directory()
+            .map(|root| root.join("Duration"))
+            .ok_or_else(|| "Cannot locate the app's Documents folder.".to_owned())
+    }
+    #[cfg(not(target_os = "ios"))]
+    {
+        crate::platform::config_directory().map(|root| root.join("models").join("duration"))
+    }
 }
 
 pub const MISSING: &str = "No duration models found";
