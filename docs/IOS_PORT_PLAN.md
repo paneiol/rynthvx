@@ -18,8 +18,10 @@ data layout, native iOS document pickers / save prompts / alerts,
 produced by CI for sideloading. Codemagic build #9 produced the first device
 IPA, but on iPadOS 27.2.1 UIKit terminated it at launch because the app did
 not adopt the UIScene lifecycle. A minimal winit 0.30.13 backport plus an
-`UIApplicationSceneManifest` now addresses that crash; the fixed IPA still
-needs on-device verification. **GitHub Actions is back on `macos-26-intel`**
+`UIApplicationSceneManifest` fixed that crash: the Codemagic #11 IPA opens on
+the iPad and audible output is confirmed. Native file/folder pickers still
+freeze and are the current device-fix target. **GitHub Actions is back on
+`macos-26-intel`**
 with x86_64 simulator builds because neither arm64 runner label acquired a
 hosted runner. Codemagic remains the optional arm64/Xcode 27 cross-check.
 Distribution model: **unpublished, GitHub-only**. No Apple signing,
@@ -130,10 +132,35 @@ Blockers / work items, in risk order:
 | 0. CI compile spike | `cargo check` for `aarch64-apple-ios-sim` and `aarch64-apple-ios` green on a GitHub macOS runner (Xcode 27 where available); stub/gate unsupported desktop deps | **Done** (run 49565434792) |
 | 1. Identity spike | Headless simulator smoke: context identity storage selftest + render a test voicebank under context-file/manual identity | **Done** (run 49595312535) |
 | 2. Bootable shell | Window + egui UI on simulator/device via winit/UIKit glue (ObjC launcher + Rust staticlib, eframe `run_app`) | **Done** on arm64 simulator (Codemagic build #8, 2026-12-15): installs, launches, stays alive, renders the real editor. Needed wgpu limit clamp for the simulator Metal adapter. Safe areas/touch in Phase 5. |
-| 3. Audio | CPAL output, AVAudioSession glue, project playback + WAV export; CoreMIDI input (USB-C / BLE-MIDI keyboards, hot-plug) | **Implemented** (`56e0016`, `7055d89`): Playback session + 48 kHz preferred rate + background audio, `midir` CoreMIDI on iOS, probe via `RYNTHVX_IOS_AUDIO_PROBE=1` in the smoke. The headless simulator probe hits an `AURemoteIO ... Initialize: RPC timeout` and remains a warning, not a build gate. Real-iPad sound/MIDI testing awaits the fixed IPA. |
-| 4. Data/import UX | Documents/Voicebanks + Documents/Instruments layout, document-picker import, bundled phoneme/support resources | **Implemented** (`8fd6d3e`, `d53a251`): visible `Documents` layout, native pickers/save prompts/alerts + pasteboard, unsigned device `.ipa` in CI. Pending: an IPA containing the UIScene fix and the real-device gate (a real voicebank loads from `Documents/Voicebanks` and renders on the iPad; Dreamtonics support data is not committed — users copy their own `clf-data`/`clf-data2`, duration models, and `rooms.drirpack` into `Documents`). |
-| 5. Parity & polish | Touch piano-roll ergonomics, ARM performance/thermals, background audio; Apple Pencil double-tap (Pencil 2+) and squeeze (Pencil Pro) gestures via `UIPencilInteraction`, assignable to user-chosen shortcuts in settings (native shim forwards events into the Rust app) | Usable sideload build on iPad |
+| 3. Audio | CPAL output, AVAudioSession glue, project playback + WAV export; CoreMIDI input (USB-C / BLE-MIDI keyboards, hot-plug) | **Implemented** (`56e0016`, `7055d89`): Playback session + 48 kHz preferred rate + background audio, `midir` CoreMIDI on iOS, probe via `RYNTHVX_IOS_AUDIO_PROBE=1` in the smoke. The headless simulator probe hits an `AURemoteIO ... Initialize: RPC timeout` and remains a warning, not a build gate. Audible output is confirmed on the iPad; MIDI, background playback, and interruptions still need device tests. |
+| 4. Data/import UX | Documents/Voicebanks + Documents/Instruments layout, document-picker import, bundled phoneme/support resources | **Implemented** (`8fd6d3e`, `d53a251`): visible `Documents` layout, native pickers/save prompts/alerts + pasteboard, unsigned device `.ipa` in CI. The fixed IPA launches, audio works, and the correctly nested Teto bank works on iPad. Pending: the native-picker fix. Planned scanner/import improvement: accept display-name voice and instrument folders by recovering stable identities from `meta.json`, DNNI/NOFS configuration, or package metadata instead of requiring UUID folder names. Dreamtonics support data is not committed — users copy their own `clf-data`/`clf-data2`, duration models, and `rooms.drirpack` into `Documents`. |
+| 5. Parity & polish | Touch piano-roll ergonomics, ARM performance/thermals, background audio; **native iPadOS menu bar** using UIKit `UIMenuBuilder`/`UICommand`/`UIKeyCommand`, mirroring RynthVX's menus and forwarding them into the same Rust command actions as the egui menu (including shortcuts and enabled/checked state, with the egui menu retained as fallback); a **note eraser** mode that deletes a tapped/clicked note with normal undo history and can be assigned to Apple Pencil double-tap; Apple Pencil double-tap (Pencil 2+) and squeeze (Pencil Pro) gestures via `UIPencilInteraction`, assignable to user-chosen shortcuts in settings (native shim forwards events into the Rust app) | Usable sideload build on iPad; native and in-app menus stay in sync |
 | 6. Distribution | Unsigned/sideloadable artifacts from CI; GitHub Releases | Others can install |
+| 7. Library sources & companion downloads | PC companion library server and iOS product manager with icons, names, installed state, per-product revision selection, multi-select batch downloads, and local-PC / user-configured Internet Archive sources; verified atomic installs | Several selected products/revisions download from the chosen source and become usable without manual folder repair; no third-party library data is bundled or republished |
+
+## Planned library sources and PC companion
+
+A small PC companion is the preferred first download source. It will share only
+explicitly selected voice/instrument roots over local Wi-Fi, using Bonjour/mDNS
+discovery and a short pairing code or QR code. Its local HTTP API will expose
+catalog metadata, icons, revision file lists, sizes and hashes—not the whole PC
+filesystem. It reuses the RynthVX scanner, enhanced to recover stable product
+identities from metadata when folders use display names instead of UUIDs.
+
+On iPad, a common product-manager UI will offer `This iPad`, `PC on local
+network`, and `Internet Archive` sources. Each product shows its icon, name,
+vendor, family/languages, installed state, and a revision selector. Users can
+select several products and revisions into one download queue with per-item and
+overall progress, cancel/retry, checksum verification, and clear error recovery.
+Downloads stage in `Documents/Imports` and move into the canonical library layout
+only after complete verification. Existing revisions are never deleted without
+explicit confirmation.
+
+Internet Archive is a later source adapter using a user-configured collection or
+item URL and metadata mapping, not a hardcoded third-party catalogue. Voicebanks,
+instruments, and Dreamtonics data remain user-supplied and are never republished
+by the public repo. Implementation order: shared display-name scanner/canonical
+install planner, then PC companion + iOS batch downloads, then Internet Archive.
 
 ## CI notes
 
@@ -194,6 +221,15 @@ prove the device crash is fixed: install the new IPA, not the earlier
 `RynthVX-1.2.2-1-unsigned.ipa`, and verify launch on the iPad. If it still
 fails, collect the new `.ips` plus `Documents/ios-startup.log` and
 `Documents/crash.log` (startup/panic breadcrumbs were added in `b4ae1af`).
+
+**Device follow-up:** the Codemagic #11 IPA contains both parts and now opens
+through LiveContainer; the user also confirmed audible output. File/folder
+pickers then exposed a separate freeze. `Bridge.m` now selects winit's own
+`WinitUIWindow` before considering other key windows and uses the concrete
+`NSDefaultRunLoopMode` while waiting for UIKit callbacks. This follow-up fix
+still needs device verification. A downloaded R3 bank must also retain its
+`R3 AI 2/<UUID>/<revision>` structure; placing revision folders directly under
+a display-name folder such as `Kasane Teto AI 2` is not recognized.
 
 ## Phase 4 — data layout, native pickers, device IPA
 

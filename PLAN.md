@@ -220,7 +220,7 @@ routes the recovery-folder action through `platform::open_in_file_manager`.)
   `cargo test -p rynthvx --lib` passes (206). The iOS-only Rust modules were
   also compiled standalone with rustc.
 
-### iPadOS 27 launch crash and fix (awaiting device verification)
+### iPadOS 27 launch crash and fix (launch/audio verified on device)
 
 - **Observed:** the Codemagic #9 IPA, loaded through LiveContainer on an
   iPad16,1 / iPadOS 27.2.1, died with `EXC_BREAKPOINT` in
@@ -234,24 +234,26 @@ routes the recovery-folder action through `platform::open_in_file_manager`.)
   tests pass, and CI verifies the built app's scene manifest before packaging.
   Commit `b4ae1af` also writes `Documents/ios-startup.log` and mirrors Rust
   panics to `Documents/crash.log` for another device attempt if needed.
-- **Not yet proven:** actual launch on the iPad requires a newly built IPA. Do
-  not reuse the older download with the same `1.2.2-1` filename.
+- **Verified on device:** the Codemagic #11 IPA opens through LiveContainer and
+  audible output works. The remaining launch-related UI issue is that native
+  file/folder pickers freeze. `Bridge.m` now prefers RynthVX's `WinitUIWindow`
+  and pumps `NSDefaultRunLoopMode`; this picker fix still needs a new IPA and
+  device confirmation. Voice rendering also remains to be tested with the
+  required `R3 AI 2/<UUID>/<revision>` folder layout.
 
 ### Next steps
 
-1. **Build the fixed commit on `macos-26-intel`:** both iOS target checks,
-   x86_64 simulator smoke, simulator app smoke, scene-manifest verification,
-   and the unsigned arm64 device IPA. The simulator audio/MIDI probe remains
-   informational because headless `AURemoteIO` initialization can time out.
-2. **Reinstall the new IPA through LiveContainer** and verify launch. If it
-   still crashes, collect the new `.ips`, `Documents/ios-startup.log`, and
-   `Documents/crash.log`. If it launches, copy a real voicebank into
-   `Documents/Voicebanks`, phoneme data into `Documents/Phonemes`, duration
-   models into `Documents/Duration`, and `rooms.drirpack` into `Documents`;
-   verify rendering, audible playback, background audio, WAV export, document
-   pickers, clipboard, and a USB/BLE-MIDI keyboard.
-3. Phase 5: touch ergonomics, safe areas, Apple Pencil double-tap/squeeze
-   shortcuts, ARM performance tuning.
+1. **Build the picker fix and finish CI:** both iOS target checks, simulator
+   smoke, simulator app smoke, scene-manifest verification, and an unsigned
+   arm64 device IPA. The simulator audio/MIDI probe remains informational
+   because headless `AURemoteIO` initialization can time out.
+2. **Retest on the iPad through LiveContainer:** native file/folder pickers,
+   the correctly nested Teto voicebank, rendering and audible voice playback,
+   background audio, WAV export, clipboard, and a USB/BLE-MIDI keyboard. Keep
+   using the local support files in `Documents/Phonemes`, `Documents/Duration`,
+   and `Documents/rooms.drirpack`.
+3. Phase 5: touch ergonomics, safe areas, native iPadOS menu-bar integration,
+   Apple Pencil double-tap/squeeze shortcuts, ARM performance tuning.
 
 ## Phases
 
@@ -261,9 +263,45 @@ routes the recovery-folder action through `platform::open_in_file_manager`.)
 | **1. Identity & render smoke spike** | Headless test/tool: load a test voicebank from a fixture directory with a context-file / manual identity, run the duration stage and render a short phrase to WAV; verify on an Apple target | Context persists in the iOS sandbox layout and a non-silent WAV is produced. **Go/no-go:** confirms the core works under an iOS-style identity. Automatic session import stays optional. (Identity-sensitivity is not observable on banks whose identity projection weights are zero.) |
 | **2. Bootable shell** | Xcode project (ObjC `main.m` launcher, Rust staticlib) with UIKit window, egui-winit + wgpu/Metal rendering; build with `CODE_SIGNING_ALLOWED=NO` for simulator, artifact uploaded | **Done** on arm64 simulator (Codemagic build #8): app launches, stays alive, renders the real editor UI. Safe-area/touch polish remains for Phase 5. |
 | **3. Audio** | `cpal` CoreAudio output, `AVAudioSession` category/interruptions/sample-rate glue, background audio (`UIBackgroundModes`), playback + WAV export; CoreMIDI input (USB-C class-compliant and Bluetooth LE-MIDI keyboards, hot-plug enumeration) | A project makes sound on a real device, exports a WAV, and a plugged-in keyboard can play/record notes. Simulator CI cannot validate physical MIDI/audio hardware — verified on a real iPad via sideload. |
-| **4. Data & import UX** | Sandbox layout `Documents/Voicebanks/` and `Documents/Instruments/`, Files app visibility (`UIFileSharingEnabled`), document-picker import (`UIDocumentPickerViewController`), pasteboard, context identity import; bundled phoneme/support resources | **Implemented** (`8fd6d3e`, `d53a251`): visible `Documents` layout, native pickers/alerts, UIPasteboard, unsigned device `.ipa` in CI. Pending: fixed-IPA launch and real-device gate (a real voicebank loads from `Documents/Voicebanks` and renders on the iPad). Bundled Dreamtonics support data follows the provenance caveat below (release assets, not committed). |
-| **5. Parity & polish** | Touch piano-roll ergonomics, gestures, safe-area/insets, ARM performance/memory/thermal tuning, file-size trimming; **Apple Pencil gestures**: double-tap (Pencil 2+) and squeeze (Pencil Pro) via `UIPencilInteraction`, each assignable to a user-chosen shortcut in settings (e.g. tool switch, erase, undo) through a small native shim forwarding events into the Rust app | Build is usable day-to-day on the user's iPad; pencil double-tap/squeeze trigger their configured shortcuts. |
+| **4. Data & import UX** | Sandbox layout `Documents/Voicebanks/` and `Documents/Instruments/`, Files app visibility (`UIFileSharingEnabled`), document-picker import (`UIDocumentPickerViewController`), pasteboard, context identity import; bundled phoneme/support resources | **Implemented** (`8fd6d3e`, `d53a251`): visible `Documents` layout, native pickers/alerts, UIPasteboard, unsigned device `.ipa` in CI. Launch and audible output are confirmed on iPad, and the corrected Teto bank works. Pending: native-picker fix. Planned scanner/import improvement: accept display-name folders for both voices and instruments by recovering stable product identities from `meta.json`, DNNI/NOFS configuration, or package metadata rather than requiring UUID folder names. Bundled Dreamtonics support data follows the provenance caveat below (release assets, not committed). |
+| **5. Parity & polish** | Touch piano-roll ergonomics, gestures, safe-area/insets, ARM performance/memory/thermal tuning, file-size trimming; **native iPadOS menu bar**: use UIKit `UIMenuBuilder`, `UICommand`, and `UIKeyCommand` to mirror RynthVX's menus, forward commands into the same Rust action dispatcher as the egui menu, and keep keyboard shortcuts plus enabled/checked state synchronized (egui menu retained as fallback); **note eraser**: an eraser mode where tapping/clicking a note deletes it with normal undo history, optionally activated by an Apple Pencil double-tap assignment; **Apple Pencil gestures**: double-tap (Pencil 2+) and squeeze (Pencil Pro) via `UIPencilInteraction`, each assignable to a user-chosen shortcut in settings (e.g. tool switch, erase, undo) through a small native shim forwarding events into the Rust app | Build is usable day-to-day on the user's iPad; native and in-app menu actions/state match, and pencil double-tap/squeeze trigger their configured shortcuts. |
 | **6. Distribution** | CI produces unsigned simulator/device build artifacts + GitHub Release packaging; sideload instructions (AltStore/SideStore re-sign with personal Apple ID) | Unsigned device `.ipa` is already produced by CI (added in Phase 4); remaining: GitHub Release packaging and verified sideload instructions. No signing secrets in CI. |
+| **7. Library sources & companion downloads** | Small PC companion library server plus an iOS product manager with icons, names, installed state, revision selection, multi-select and batch download queues; selectable local-PC and user-configured Internet Archive sources; verified atomic installation into the app's Documents layout | Browse a PC library on the iPad, select several products/revisions, download them with progress/error recovery, and use them without manual folder repair or a desktop file picker. No third-party library content is bundled or republished by RynthVX. |
+
+## Planned library sources, product manager, and PC companion
+
+The preferred first source is a **small companion app running on the user's PC**.
+It serves only library roots that the user explicitly shares, over local Wi-Fi by
+default. The iOS app discovers/pairs with it (Bonjour/mDNS plus a short pairing
+code or QR code), then talks to a local HTTP API rather than requiring a cloud
+account. This is faster and more private than transferring hundreds of GB through
+a third-party service and avoids depending on Internet Archive metadata quality.
+
+The iOS **Library / Product Manager** will provide a source switch (`This iPad`,
+`PC on local network`, `Internet Archive`) and a common catalog UI:
+
+- product icon, display name, vendor, voice/instrument family, languages, and
+  installed/available state;
+- available revisions with a per-product revision selector (for example Teto
+  `201` or `205`), plus multi-select and a combined download queue;
+- per-item and overall progress, cancel/retry, Wi-Fi/server error recovery,
+  checksum/size verification, and an installed-after-verification state;
+- atomic staging in `Documents/Imports` followed by installation into the
+  canonical voice/instrument layout, so interrupted downloads never appear as
+  usable products;
+- optional cleanup of superseded revisions only after explicit user confirmation.
+
+The PC companion will reuse RynthVX's existing catalog/metadata scanner and will
+accept both UUID-based and display-name folders. It should expose catalog JSON,
+artwork, selected revision files, sizes and hashes rather than mirror the entire
+PC drive. Internet Archive support will use a **user-configured collection/item
+URL and metadata mapping**, not a hardcoded third-party library. Voicebanks,
+instruments, and Dreamtonics support data remain user-supplied; neither the
+companion defaults nor the public RynthVX repository will republish them.
+
+Implementation order: (1) display-name metadata scanning and a canonical install
+planner shared with desktop, (2) PC companion + local iOS browser and batch
+queue, (3) Internet Archive source adapter using the same catalog/install APIs.
 
 ## Bundled resources — provenance caveat
 
