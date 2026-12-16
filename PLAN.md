@@ -264,9 +264,10 @@ routes the recovery-folder action through `platform::open_in_file_manager`.)
 | **2. Bootable shell** | Xcode project (ObjC `main.m` launcher, Rust staticlib) with UIKit window, egui-winit + wgpu/Metal rendering; build with `CODE_SIGNING_ALLOWED=NO` for simulator, artifact uploaded | **Done** on arm64 simulator (Codemagic build #8): app launches, stays alive, renders the real editor UI. Safe-area/touch polish remains for Phase 5. |
 | **3. Audio** | `cpal` CoreAudio output, `AVAudioSession` category/interruptions/sample-rate glue, background audio (`UIBackgroundModes`), playback + WAV export; CoreMIDI input (USB-C class-compliant and Bluetooth LE-MIDI keyboards, hot-plug enumeration) | A project makes sound on a real device, exports a WAV, and a plugged-in keyboard can play/record notes. Simulator CI cannot validate physical MIDI/audio hardware — verified on a real iPad via sideload. |
 | **4. Data & import UX** | Sandbox layout `Documents/Voicebanks/` and `Documents/Instruments/`, Files app visibility (`UIFileSharingEnabled`), document-picker import (`UIDocumentPickerViewController`), pasteboard, context identity import; bundled phoneme/support resources | **Implemented** (`8fd6d3e`, `d53a251`): visible `Documents` layout, native pickers/alerts, UIPasteboard, unsigned device `.ipa` in CI. Launch and audible output are confirmed on iPad, and the corrected Teto bank works. Pending: native-picker fix. Planned scanner/import improvement: accept display-name folders for both voices and instruments by recovering stable product identities from `meta.json`, DNNI/NOFS configuration, or package metadata rather than requiring UUID folder names. Bundled Dreamtonics support data follows the provenance caveat below (release assets, not committed). |
-| **5. Parity & polish** | Touch piano-roll ergonomics, gestures, safe-area/insets, ARM performance/memory/thermal tuning, file-size trimming; **native iPadOS menu bar**: use UIKit `UIMenuBuilder`, `UICommand`, and `UIKeyCommand` to mirror RynthVX's menus, forward commands into the same Rust action dispatcher as the egui menu, and keep keyboard shortcuts plus enabled/checked state synchronized (egui menu retained as fallback); **note eraser**: an eraser mode where tapping/clicking a note deletes it with normal undo history, optionally activated by an Apple Pencil double-tap assignment; **Apple Pencil gestures**: double-tap (Pencil 2+) and squeeze (Pencil Pro) via `UIPencilInteraction`, each assignable to a user-chosen shortcut in settings (e.g. tool switch, erase, undo) through a small native shim forwarding events into the Rust app | Build is usable day-to-day on the user's iPad; native and in-app menu actions/state match, and pencil double-tap/squeeze trigger their configured shortcuts. |
+| **5. Parity & polish** | Touch piano-roll ergonomics, gestures, safe-area/insets, ARM performance/memory/thermal tuning, file-size trimming; **native iPadOS menu bar**: use UIKit `UIMenuBuilder`, `UICommand`, and `UIKeyCommand` to mirror RynthVX's menus, forward commands into the same Rust action dispatcher as the egui menu, and keep keyboard shortcuts plus enabled/checked state synchronized. On iPad, hide the egui menu bar whenever the native menu is active; retain egui only as a fallback where native menus are unavailable, never showing both; **note eraser**: an eraser mode where tapping/clicking a note deletes it with normal undo history, optionally activated by an Apple Pencil double-tap assignment; **Apple Pencil gestures**: double-tap (Pencil 2+) and squeeze (Pencil Pro) via `UIPencilInteraction`, each assignable to a user-chosen shortcut in settings (e.g. tool switch, erase, undo) through a small native shim forwarding events into the Rust app | Build is usable day-to-day on the user's iPad; the native menu replaces the egui bar without duplication, its actions/state match the shared Rust commands, and pencil double-tap/squeeze trigger their configured shortcuts. |
 | **6. Distribution** | CI produces unsigned simulator/device build artifacts + GitHub Release packaging; sideload instructions (AltStore/SideStore re-sign with personal Apple ID) | Unsigned device `.ipa` is already produced by CI (added in Phase 4); remaining: GitHub Release packaging and verified sideload instructions. No signing secrets in CI. |
 | **7. Library sources & companion downloads** | Small PC companion library server plus an iOS product manager with icons, names, installed state, revision selection, multi-select and batch download queues; selectable local-PC and user-configured Internet Archive sources; verified atomic installation into the app's Documents layout | Browse a PC library on the iPad, select several products/revisions, download them with progress/error recovery, and use them without manual folder repair or a desktop file picker. No third-party library content is bundled or republished by RynthVX. |
+| **8. Optional cloud project handoff** | Native Google Drive save/open with least-privilege OAuth, local-first cached projects, resumable sync, revision/conflict detection, and portable project/dependency manifests | Start on desktop, edit on iPad, and reopen on desktop with project data intact; offline and concurrent-edit conflicts never silently overwrite work. |
 
 ## Planned library sources, product manager, and PC companion
 
@@ -302,6 +303,34 @@ companion defaults nor the public RynthVX repository will republish them.
 Implementation order: (1) display-name metadata scanning and a canonical install
 planner shared with desktop, (2) PC companion + local iOS browser and batch
 queue, (3) Internet Archive source adapter using the same catalog/install APIs.
+
+## Planned Google Drive project handoff (desktop ↔ iPad ↔ desktop)
+
+Add an optional **Save to Google Drive / Open from Google Drive** workflow so a
+project can be started on desktop, continued on iPad, and finished on desktop.
+Local Documents storage remains the default; no Google account is required for
+local work.
+
+- Native OAuth sign-in (`ASWebAuthenticationSession` on iOS, loopback/system
+  browser on desktop), least-privilege Drive `drive.file` access, and tokens in
+  Keychain / the desktop OS credential store. No OAuth client secret or user
+  token is committed.
+- A visible user-selected `RynthVX/Projects` Drive folder, recent-project list,
+  local caching, explicit sync status, and background/resumable upload/download.
+  Every save succeeds locally first; sync failure never loses the project.
+- Revision-aware saves using Drive revision/checksum metadata and the last synced
+  base revision. Detect when another device changed the file and offer upload as
+  a new revision, download the newer version, or keep both as conflict copies;
+  never silently overwrite with last-write-wins.
+- A portable project package/manifest with relative asset paths plus voice and
+  instrument product IDs and revisions. Large voicebanks, instruments, and
+  Dreamtonics support data are **not uploaded by default**; missing dependencies
+  are shown on arrival and can be installed through the Phase 7 library manager.
+  User-owned imported audio/assets may be included with a size/count preview.
+- Desktop and iPad use the same project schema and atomic save code. The handoff
+  gate is: save on desktop → open/edit/save on iPad → reopen on desktop with all
+  notes, automation, settings, assets, and dependencies intact, including an
+  offline edit conflict test.
 
 ## Bundled resources — provenance caveat
 
