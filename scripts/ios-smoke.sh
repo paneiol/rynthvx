@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Phase 1 iOS simulator smoke test for RynthVX.
 #
-# Runs an x86_64 iOS-simulator build of rynthvx-synth (and optionally a lib
-# test binary) inside an iOS Simulator via `xcrun simctl spawn`.
+# Runs an aarch64-apple-ios-sim build of rynthvx-synth (and optionally a lib
+# test binary) inside an arm64 iOS Simulator via `xcrun simctl spawn`.
 #
 # Without a voicebank fixture this checks CLI startup and the identity
 # selftest, then reports the render as skipped. With a fixture it imports a
@@ -12,7 +12,7 @@
 #
 # Environment:
 #   SIM_UDID                     Optional booted/available simulator UDID.
-#   SYNTH_BIN                    Path to x86_64-apple-ios rynthvx-synth.
+#   SYNTH_BIN                    Path to aarch64-apple-ios-sim rynthvx-synth.
 #   IDENTITY_TEST_BIN            Optional lib test binary; runs the context
 #                                save/verify/load selftest on the simulator.
 #   RYNTHVX_FIXTURE_VOICE        Optional path to a voicebank revision dir.
@@ -25,7 +25,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT_DIR="${RYNTHVX_SMOKE_OUT:-$ROOT/target/ios-smoke-out}"
-SYNTH_BIN="${SYNTH_BIN:-$ROOT/target/x86_64-apple-ios/debug/rynthvx-synth}"
+SYNTH_BIN="${SYNTH_BIN:-$ROOT/target/aarch64-apple-ios-sim/debug/rynthvx-synth}"
 IDENTITY_TEST_BIN="${IDENTITY_TEST_BIN:-}"
 SMOKE_IDENTITY_HEX="0x1122334455667788"
 SECOND_IDENTITY_HEX="0x0f1e2d3c4b5a6978"

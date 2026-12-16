@@ -1,7 +1,8 @@
-# Codemagic (free tier: 500 Mac mini M2 build-minutes/month) in parallel with
-# GitHub Actions. The M2 runner builds natively for aarch64-apple-ios-sim and
-# can execute arm64 simulator binaries, so app-shell iterations are much
-# faster than on the Intel GitHub runner.
+# Optional Codemagic workflow (free tier: 250 Mac mini M2 build-minutes/month)
+# in parallel with GitHub Actions. GitHub's standard `xcode-27` runner is now
+# also Apple Silicon and builds/executes the same aarch64-apple-ios-sim
+# binaries, free for public repositories, so GitHub Actions is the primary
+# pipeline and this workflow is a manual fallback/cross-check.
 #
 # Setup (one time, in the Codemagic UI):
 #   1. Connect this repo and select the "ios-app-smoke" workflow.

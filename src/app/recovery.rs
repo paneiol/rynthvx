@@ -46,18 +46,7 @@ impl App {
     pub fn open_recovery_folder(&mut self) {
         let result = RecoveryState::directory().and_then(|path| {
             std::fs::create_dir_all(&path).map_err(|e| e.to_string())?;
-            let command = if cfg!(windows) {
-                "explorer.exe"
-            } else if cfg!(target_os = "macos") {
-                "open"
-            } else {
-                "xdg-open"
-            };
-            std::process::Command::new(command)
-                .arg(path)
-                .spawn()
-                .map_err(|e| e.to_string())?;
-            Ok(())
+            crate::platform::open_in_file_manager(&path)
         });
         if let Err(error) = result {
             self.error = Some(error);

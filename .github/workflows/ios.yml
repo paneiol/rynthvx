@@ -1,9 +1,12 @@
 name: iOS build + smoke
 
-# Phase 0/1: compile for iOS simulator/device targets and run a real
-# x86_64 iOS Simulator smoke test (identity context selftest + optional
-# real-voicebank render). No signing, no publication - artifacts are logs,
-# reports and a short WAV. See docs/IOS_PORT_PLAN.md.
+# Compile for iOS simulator/device targets, run a real arm64 iOS Simulator
+# smoke test (identity context selftest + optional real-voicebank render),
+# build/launch the native app shell (audio/MIDI probe), and produce an
+# unsigned arm64 Release .ipa for sideloading. Runs on GitHub's standard
+# `xcode-27` arm64 runner (Apple Silicon, free for public repositories).
+# No signing, no publication - artifacts are logs, reports, a short WAV and
+# an unsigned .ipa. See docs/IOS_PORT_PLAN.md.
 
 on:
   workflow_dispatch:
@@ -28,22 +31,19 @@ concurrency:
 
 jobs:
   ios-check:
-    # Intel pool (14 GB) has far better capacity than the new xcode-27
-    # arm64 pool; it can also execute x86_64 iOS Simulator binaries.
-    # The step below still selects Xcode 27 if the image provides it.
-    runs-on: macos-26-intel
+    # Standard GitHub-hosted Apple Silicon runner (M1, 3 CPU, 7 GB RAM),
+    # free and unlimited for public repositories. Ships Xcode 27 as the
+    # default (Xcode.app), so simulator binaries are built and executed
+    # natively for aarch64-apple-ios-sim - the same architecture as
+    # Codemagic's M2 runner and real iPads.
+    runs-on: xcode-27
     timeout-minutes: 300
     steps:
-      - name: Select Xcode 27 if available (else newest installed)
+      - name: Show Xcode version
         run: |
           ls /Applications | grep -i xcode || true
-          XCODE_APP=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | sort -V | tail -1)
-          if [ -z "$XCODE_APP" ]; then
-            XCODE_APP=$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -1)
-          fi
-          echo "Selecting $XCODE_APP"
-          sudo xcode-select -s "$XCODE_APP/Contents/Developer"
           xcodebuild -version
+          xcrun simctl list runtimes | head -10
           clang --version | head -1
 
       - uses: actions/checkout@v4
@@ -54,7 +54,7 @@ jobs:
             curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain none
             echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
           fi
-          rustup target add aarch64-apple-ios-sim aarch64-apple-ios x86_64-apple-ios
+          rustup target add aarch64-apple-ios-sim aarch64-apple-ios
           rustc --version
           cargo --version
 
@@ -65,9 +65,11 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: ${{ runner.os }}-ios-check-${{ hashFiles('**/Cargo.lock') }}
+          # Include the runner architecture: host build scripts / proc macros
+          # in target/ are native binaries and differ between Intel and arm64.
+          key: ${{ runner.os }}-${{ runner.arch }}-ios-check-${{ hashFiles('**/Cargo.lock') }}
           restore-keys: |
-            ${{ runner.os }}-ios-check-
+            ${{ runner.os }}-${{ runner.arch }}-ios-check-
 
       - name: Create iOS clang wrappers for native C builds
         run: |
@@ -77,12 +79,6 @@ jobs:
           exec clang -arch arm64 -isysroot "$SDK" -mios-simulator-version-min=15.0 "$@"
           EOF
           chmod +x "$HOME/cc-ios-sim-arm64"
-          cat > "$HOME/cc-ios-sim-x86_64" <<'EOF'
-          #!/bin/sh
-          SDK=$(xcrun --sdk iphonesimulator --show-sdk-path)
-          exec clang -arch x86_64 -isysroot "$SDK" -mios-simulator-version-min=15.0 "$@"
-          EOF
-          chmod +x "$HOME/cc-ios-sim-x86_64"
           cat > "$HOME/cc-ios-device" <<'EOF'
           #!/bin/sh
           SDK=$(xcrun --sdk iphoneos --show-sdk-path)
@@ -102,20 +98,20 @@ jobs:
           CC="$HOME/cc-ios-device" cargo check -p rynthvx --lib \
             --target aarch64-apple-ios -j 2 2>&1 | tee ios-device-check.log
 
-      - name: Build rynthvx-synth for x86_64 iOS Simulator
+      - name: Build rynthvx-synth for arm64 iOS Simulator
         run: |
           set -o pipefail
-          CC="$HOME/cc-ios-sim-x86_64" \
-          CARGO_TARGET_X86_64_APPLE_IOS_LINKER="$HOME/cc-ios-sim-x86_64" \
+          CC="$HOME/cc-ios-sim-arm64" \
+          CARGO_TARGET_AARCH64_APPLE_IOS_SIM_LINKER="$HOME/cc-ios-sim-arm64" \
             cargo build -p rynthvx --bin rynthvx-synth \
-            --target x86_64-apple-ios -j 2 2>&1 | tee ios-sim-build.log
+            --target aarch64-apple-ios-sim -j 2 2>&1 | tee ios-sim-build.log
 
-      - name: Build identity selftest for x86_64 iOS Simulator
+      - name: Build identity selftest for arm64 iOS Simulator
         run: |
           set -eo pipefail
-          CC="$HOME/cc-ios-sim-x86_64" \
-          CARGO_TARGET_X86_64_APPLE_IOS_LINKER="$HOME/cc-ios-sim-x86_64" \
-            cargo test -p rynthvx --lib --no-run --target x86_64-apple-ios \
+          CC="$HOME/cc-ios-sim-arm64" \
+          CARGO_TARGET_AARCH64_APPLE_IOS_SIM_LINKER="$HOME/cc-ios-sim-arm64" \
+            cargo test -p rynthvx --lib --no-run --target aarch64-apple-ios-sim \
             -j 2 --message-format=json \
             2> >(tee ios-sim-test-build.log >&2) | tee ios-sim-test-build.jsonl >/dev/null
 
@@ -134,6 +130,7 @@ jobs:
           echo "RYNTHVX_FIXTURE_ARCHIVE=$RUNNER_TEMP/voicebank-fixture.tar.gz.enc" >> "$GITHUB_ENV"
 
       - name: Run iOS Simulator smoke test
+        timeout-minutes: 45
         env:
           RYNTHVX_FIXTURE_KEY: ${{ secrets.RYNTHVX_FIXTURE_KEY }}
         run: |
@@ -156,21 +153,21 @@ jobs:
                   ):
                       executable = message["executable"]
           if not executable:
-              raise SystemExit("could not locate x86_64-apple-ios lib test executable")
+              raise SystemExit("could not locate aarch64-apple-ios-sim lib test executable")
           print(executable)
           PY
           )"
           test -x "$TEST_BIN"
-          SYNTH_BIN="$PWD/target/x86_64-apple-ios/debug/rynthvx-synth" \
+          SYNTH_BIN="$PWD/target/aarch64-apple-ios-sim/debug/rynthvx-synth" \
           IDENTITY_TEST_BIN="$TEST_BIN" \
           RYNTHVX_SMOKE_OUT="$PWD/target/ios-smoke-out" \
             bash scripts/ios-smoke.sh
 
       - name: Install XcodeGen for the native app shell
         run: |
-          # Homebrew has no Intel bottle for XcodeGen, so `brew install`
-          # compiles it from source (~17 min). The GitHub release zip is a
-          # universal (x86_64+arm64) binary; install that instead.
+          # Install the pinned universal (x86_64+arm64) release zip instead
+          # of `brew install`, so the version is deterministic and no
+          # source build is ever needed.
           XCODEGEN_VERSION=2.49.1
           mkdir -p "$RUNNER_TEMP/xcodegen"
           curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" \
@@ -183,10 +180,12 @@ jobs:
       - name: Build unsigned iOS Simulator app shell
         run: |
           set -o pipefail
-          RYNTHVX_IOS_CC="$HOME/cc-ios-sim-x86_64" CARGO_JOBS=2 \
+          RYNTHVX_IOS_TARGET=aarch64-apple-ios-sim RYNTHVX_IOS_ARCH=arm64 \
+          RYNTHVX_IOS_CC="$HOME/cc-ios-sim-arm64" CARGO_JOBS=2 \
             bash scripts/build-ios-app.sh 2>&1 | tee ios-app-build.log
 
       - name: Install and launch iOS app shell in Simulator
+        timeout-minutes: 20
         run: |
           set -o pipefail
           bash scripts/ios-app-smoke.sh 2>&1 | tee ios-app-smoke.log

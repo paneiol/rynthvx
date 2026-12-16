@@ -86,7 +86,9 @@ static void RynthvxPumpRunLoop(BOOL (^isFinished)(void)) {
     NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:RynthvxDialogTimeout];
     while (!isFinished() && deadline.timeIntervalSinceNow > 0) {
         @autoreleasepool {
-            [[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode
+            // Common modes include UITrackingRunLoopMode, so the presented
+            // picker/alert keeps scrolling smoothly while we wait.
+            [[NSRunLoop currentRunLoop] runMode:NSRunLoopCommonModes
                                      beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.02]];
         }
     }
