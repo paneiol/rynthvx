@@ -74,7 +74,7 @@ pub(super) fn resolve(bank: &Discovered) -> Result<StdResources> {
             metadata: bank.path.clone(),
             data,
             language_directory: directory.canonicalize()?,
-            renderer_library: exe,
+            renderer_library: std::env::current_exe()?,
         });
         #[cfg(not(target_os = "ios"))]
         {
