@@ -29,20 +29,44 @@ pub fn apply(phrase: &PreparedPhrase, duration: &mut DurationResult) -> Result<(
             .ok_or_else(|| VoiceError::new("Phoneme timing exceeds the model clock"))?;
         boundaries.push(end);
     }
+    let offsets = duration.durations.iter().map(|phone| {
+        phrase.phone_sources[phone.record_index][phone.phone_index]
+            .and_then(|source| phrase.phoneme_controls.get(&source))
+            .and_then(|control| control.onset_seconds)
+    });
+    if !place_boundaries(&mut boundaries, phrase.start_seconds, offsets)? {
+        return Ok(());
+    }
+    for (phone, pair) in duration.durations.iter_mut().zip(boundaries.windows(2)) {
+        phone.frames = pair[1] - pair[0];
+        phone.duration_seconds = phone.frames as f64 * FRAME_SECONDS;
+    }
+    Ok(())
+}
+
+/// Use the same fixed phrase clock for live previews and synthesis. An edit
+/// can outlive its original context after splitting a group or changing tempo.
+pub(crate) fn place_boundaries(
+    boundaries: &mut [usize],
+    origin: f64,
+    offsets: impl Iterator<Item = Option<f64>>,
+) -> Result<bool> {
     let total = *boundaries.last().unwrap_or(&0);
     let mut anchors = vec![(0_usize, 0_usize)];
-    for (index, phone) in duration.durations.iter().enumerate() {
-        let specified = phrase.phone_sources[phone.record_index][phone.phone_index]
-            .and_then(|source| phrase.phoneme_controls.get(&source))
-            .and_then(|control| control.onset_seconds);
+    for (index, specified) in offsets.enumerate() {
         let Some(seconds) = specified else { continue };
-        let position = (seconds - phrase.start_seconds) / FRAME_SECONDS;
-        if !position.is_finite() || position < 0.0 || position > total as f64 {
-            return Err(VoiceError::new(
-                "Phoneme boundary is outside the prepared render context",
-            ));
+        let position = (seconds - origin) / FRAME_SECONDS;
+        if !position.is_finite() {
+            return Err(VoiceError::new("Invalid phoneme boundary time"));
         }
-        let frame = (position + f64::from_bits(0x3fdf_ffff_ffff_ffff)).trunc() as usize;
+        // Compare on the frame grid, allowing sub-frame roundoff at either
+        // edge. Ignore only the stale override, retaining its natural timing
+        // and the saved edit for contexts where it fits again.
+        let frame = (position + f64::from_bits(0x3fdf_ffff_ffff_ffff)).floor();
+        if frame < 0.0 || frame > total as f64 {
+            continue;
+        }
+        let frame = frame as usize;
         let &(previous_index, previous_frame) = anchors.last().expect("initial anchor");
         if frame < previous_frame || (index == previous_index && frame != previous_frame) {
             return Err(VoiceError::new(
@@ -54,9 +78,9 @@ pub fn apply(phrase: &PreparedPhrase, duration: &mut DurationResult) -> Result<(
         }
     }
     if anchors.len() == 1 {
-        return Ok(());
+        return Ok(false);
     }
-    anchors.push((duration.durations.len(), total));
+    anchors.push((boundaries.len() - 1, total));
     for pair in anchors.windows(2) {
         let (start_index, start_frame) = pair[0];
         let (end_index, end_frame) = pair[1];
@@ -70,9 +94,5 @@ pub fn apply(phrase: &PreparedPhrase, duration: &mut DurationResult) -> Result<(
         }
         boundaries[end_index] = end_frame;
     }
-    for (phone, pair) in duration.durations.iter_mut().zip(boundaries.windows(2)) {
-        phone.frames = pair[1] - pair[0];
-        phone.duration_seconds = phone.frames as f64 * FRAME_SECONDS;
-    }
-    Ok(())
+    Ok(true)
 }

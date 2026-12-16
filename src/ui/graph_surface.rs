@@ -21,3 +21,59 @@ pub fn canvas(
     let response = ui.interact(canvas, ui.id().with(id), Sense::click_and_drag());
     (canvas, response)
 }
+
+// Capture the press before egui's drag threshold. This also handles a
+// press and release delivered in one frame.
+pub fn pencil_press(ui: &Ui, response: &Response, clip: Rect) -> Option<(PointerButton, Pos2)> {
+    if !ui.is_enabled()
+        || !(response.is_pointer_button_down_on()
+            || response.clicked()
+            || response.secondary_clicked()
+            || response.drag_started())
+    {
+        return None;
+    }
+    ui.input(|input| {
+        input.events.iter().find_map(|event| {
+            let Event::PointerButton {
+                pos,
+                button,
+                pressed: true,
+                ..
+            } = event
+            else {
+                return None;
+            };
+            (input.focused
+                && clip.contains(*pos)
+                && matches!(button, PointerButton::Primary | PointerButton::Secondary))
+            .then_some((*button, *pos))
+        })
+    })
+}
+
+pub fn stroke_positions(ui: &Ui, active_button: PointerButton) -> Vec<Pos2> {
+    ui.input(|input| {
+        let mut positions = Vec::new();
+        for event in &input.events {
+            match event {
+                Event::PointerButton {
+                    button,
+                    pos,
+                    pressed,
+                    ..
+                } if *button == active_button => {
+                    if *pressed {
+                        positions.clear();
+                    } else {
+                        positions.push(*pos);
+                        break;
+                    }
+                }
+                Event::PointerMoved(pos) => positions.push(*pos),
+                _ => {}
+            }
+        }
+        positions
+    })
+}

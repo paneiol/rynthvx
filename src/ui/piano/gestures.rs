@@ -405,7 +405,7 @@ pub(super) fn update_gesture(app: &mut App, ui: &Ui, rect: Rect) {
             }
             app.editor.selected = selected;
         }
-        Gesture::Parameter { .. } | Gesture::Phoneme(_) | Gesture::Curve(_) | Gesture::Pitch(_) | Gesture::Anchor(_) | Gesture::Rap(_) => {}
+        Gesture::Parameter { .. } | Gesture::Phoneme(_) | Gesture::Curve(_) | Gesture::NoteErase(_) | Gesture::Dynamics(_) | Gesture::Pitch(_) | Gesture::Anchor(_) | Gesture::Rap(_) => {}
     }
     app.gesture = Some(gesture);
 }

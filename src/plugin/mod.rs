@@ -13,3 +13,14 @@ pub use state::{
     SessionConfiguration, UiBridgeEvent,
 };
 pub use transport::{HostMeterPoint, HostTempoPoint, HostTransportSnapshot, sync_time_axis_from_host};
+
+// Each VST3 module has its own copy of the engine. The process executable is the DAW.
+static RESOURCES: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+
+pub fn set_resource_directory(path: std::path::PathBuf) {
+    let _ = RESOURCES.set(path);
+}
+
+pub(crate) fn resource_directory() -> Option<&'static std::path::Path> {
+    RESOURCES.get().map(|p| p.as_path())
+}

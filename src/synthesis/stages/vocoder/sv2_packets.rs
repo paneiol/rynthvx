@@ -36,8 +36,11 @@ impl Sv2Packets {
         while self.physical.len()/72>=PACKET_FRAMES || end&&!self.physical.is_empty() {
             let frames=(self.physical.len()/72).min(PACKET_FRAMES);
             let final_packet=end&&self.physical.len()==frames*72;
-            let seed_end=self.output_frames.checked_add(frames).ok_or_else(||VoiceError::new("AI2 seed cursor overflow"))?;
-            let seeds=self.seeds.get(self.output_frames..seed_end).ok_or_else(||VoiceError::new("AI2 output cursor exceeds record seed source"))?;
+            // The postfilter retains seeds while the neural pipeline delays audio.
+            // Advance by submitted frames, even when the last packet emitted nothing.
+            let seed_start = self.input_frames - self.physical.len() / 72;
+            let seed_end=seed_start.checked_add(frames).ok_or_else(||VoiceError::new("AI2 seed cursor overflow"))?;
+            let seeds=self.seeds.get(seed_start..seed_end).ok_or_else(||VoiceError::new("AI2 input cursor exceeds record seed source"))?;
             neural.append_frame_noise_seeds(seeds)?;
             let input=Sequence::new(frames,72,self.physical.drain(..frames*72).collect())?;
             let controls=if self.has_controls==Some(true) {Some(Sequence::new(frames,2,self.controls.drain(..frames*2).collect())?)}else{None};

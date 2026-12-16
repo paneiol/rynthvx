@@ -11,6 +11,9 @@ use eframe::egui::*;
 
 pub fn toolbar(app: &mut App, ui: &mut Ui) {
     ui.style_mut().always_scroll_the_only_direction = true;
+    if !app.editor.current_track().is_instrument() && app.piano_tool.erasing() {
+        app.piano_tool = if app.piano_tool.is_pitch() { super::Tool::PitchDraw } else { super::Tool::NoteDraw };
+    }
     let rect = ui.max_rect();
     let zoom = Rect::from_center_size(pos2(rect.right() - 16.0, rect.center().y), vec2(24.0, 24.0));
     let content_rect = Rect::from_min_max(rect.min, pos2((zoom.left() - 6.0).max(rect.left()), rect.bottom()));
@@ -27,7 +30,11 @@ fn contents(app: &mut App, ui: &mut Ui) {
     ui.horizontal_centered(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
         title(app, ui);
-        editing_tools(app, ui);
+        if app.editor.current_track().is_instrument() {
+            instrument_tools(app, ui);
+        } else {
+            editing_tools(app, ui);
+        }
         ui.add_space(15.0);
         for (icon, label, active, hint_info) in [
             (
@@ -151,16 +158,54 @@ fn title(app: &mut App, ui: &mut Ui) {
             ui.ctx().request_repaint();
         }
         ui.add_space(3.0);
-        crate::ui::section_title(ui, crate::i18n::t(if app.editor.current_track().is_instrument(){"Notes"}else{"Piano Roll"}), DragPayload::Piano);
+        if app.editor.current_track().is_instrument() {
+            let pitch = app.piano_tool.is_pitch();
+            let label = crate::i18n::t(if pitch { "Pitch" } else { "Notes" });
+            let title = crate::ui::section_title(ui, label, DragPayload::Piano);
+            let arrow = ui.add(
+                IconButton::new(
+                    Icon::ChevronDown,
+                    crate::i18n::t(if pitch { "Notes" } else { "Pitch" }),
+                )
+                .size(vec2(18.0, 24.0))
+                .icon_size(12.0),
+            );
+            let selector = title
+                .interact(Sense::click())
+                .union(arrow)
+                .on_hover_cursor(CursorIcon::PointingHand);
+            Popup::menu(&selector).show(|ui| {
+                for (index, (target, shortcut)) in [("Notes", "Alt+1"), ("Pitch", "Alt+2")]
+                    .into_iter()
+                    .enumerate()
+                {
+                    let button =
+                        Button::selectable(index == usize::from(pitch), crate::i18n::t(target))
+                            .shortcut_text(crate::ui::shortcuts::menu_label(ui.ctx(), shortcut));
+                    if ui.add(button).clicked() {
+                        instrument_command(app, index);
+                        ui.close();
+                    }
+                }
+            });
+        } else {
+            crate::ui::section_title(ui, crate::i18n::t("Piano Roll"), DragPayload::Piano);
+        }
+    });
+}
+
+fn tool_group(ui: &mut Ui, id: &str, count: usize, buttons: impl FnOnce(&mut Ui)) {
+    let (rect, _) = ui.allocate_exact_size(vec2(40.0 * count as f32, 24.0), Sense::hover());
+    ui.painter().rect_filled(rect, CONTROL_RADIUS, BUTTON());
+    let mut group = crate::ui::child(ui, rect, id);
+    group.horizontal_centered(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        buttons(ui);
     });
 }
 
 fn editing_tools(app: &mut App, ui: &mut Ui) {
-    let (rect, _) = ui.allocate_exact_size(vec2(160.0, 24.0), Sense::hover());
-    ui.painter().rect_filled(rect, CONTROL_RADIUS, BUTTON());
-    let mut group = crate::ui::child(ui, rect, "piano-editing-tools");
-    group.horizontal_centered(|ui| {
-        ui.spacing_mut().item_spacing.x = 0.0;
+    tool_group(ui, "piano-editing-tools", 4, |ui| {
         if ui
             .add(
                 IconButton::new(Icon::NoteSelect, crate::i18n::t("Edit Notes (Alt+1)"))
@@ -237,4 +282,91 @@ fn editing_tools(app: &mut App, ui: &mut Ui) {
             app.status.clear();
         }
     });
+}
+
+// Instrument X 0x10e89a0 keeps the target independent of the edit tool.
+fn instrument_tools(app: &mut App, ui: &mut Ui) {
+    let pitch = app.piano_tool.is_pitch();
+    let mut next = None;
+    let descriptions = if pitch {
+        [
+            "Select, move, and resize pitch points and curves.",
+            "Draw pitch curves by dragging.",
+            "Erase pitch curves and control points by dragging.",
+        ]
+    } else {
+        [
+            "Select, move, and resize notes.",
+            "Draw new notes by dragging.",
+            "Erase the note under the cursor; drag over notes to erase more.",
+        ]
+    };
+    tool_group(ui, "instrument-editing-tools", 3, |ui| {
+        for (index, (icon, title, shortcut)) in [
+            (
+                if pitch {
+                    Icon::PitchAnchor
+                } else {
+                    Icon::NoteSelect
+                },
+                "Edit Tool",
+                "Alt+3",
+            ),
+            (
+                if pitch {
+                    Icon::PitchDraw
+                } else {
+                    Icon::NoteDraw
+                },
+                "Pencil Tool",
+                "Alt+4",
+            ),
+            (Icon::Eraser, "Eraser Tool", "Alt+5"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let button = IconButton::new(icon, crate::i18n::t(title))
+                .control_hint(hint_with_shortcut(title, shortcut, descriptions[index]))
+                .size(vec2(40.0, 24.0))
+                .grouped()
+                .selected(app.piano_tool.action() == index);
+            if ui.add(button).clicked() {
+                next = Some(index + 2);
+            }
+        }
+    });
+    if let Some(command) = next {
+        instrument_command(app, command);
+    }
+}
+
+// The title menu and tool buttons share the Alt+1 through Alt+5 mapping.
+pub(crate) fn instrument_command(app: &mut App, command: usize) {
+    use super::Tool;
+    if app.gesture.is_some() || app.editor.is_editing() {
+        return;
+    }
+    let pitch = match command {
+        0 => false,
+        1 => true,
+        _ => app.piano_tool.is_pitch(),
+    };
+    let action = if command < 2 {
+        app.piano_tool.action()
+    } else {
+        command - 2
+    };
+    let tools = if pitch {
+        [Tool::PitchAnchor, Tool::PitchDraw, Tool::PitchErase]
+    } else {
+        [Tool::NoteSelect, Tool::NoteDraw, Tool::NoteErase]
+    };
+    app.commit_lyric();
+    app.piano_tool = tools[action];
+    if pitch {
+        app.show_pitch = true;
+        app.editor.selected.clear();
+    }
+    app.status.clear();
 }

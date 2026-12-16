@@ -48,7 +48,7 @@ pub(super) fn show(app:&mut App,ui:&mut Ui) {
         let config = &mut app.preferences.alignment;
         section(ui, crate::i18n::t("Audio to Notes"));
         toggle(ui, crate::i18n::t("Use TIFA + GAME for Audio Transcription"), &mut config.enabled);
-        if config.enabled {
+        if config.enabled && super::search::include(ui, &["GAME", "TIFA", crate::i18n::t("Model File"), crate::i18n::t("Python Interpreter"), crate::i18n::t("Repository Folder"), crate::i18n::t("GAME Executable (Optional)")]) {
             ui.collapsing("GAME", |ui| {
                 super::override_controls::path_field(
                     ui,
@@ -62,7 +62,7 @@ pub(super) fn show(app:&mut App,ui:&mut Ui) {
         }
     }
     if settings!=before {app.synthesis.set_experiments(settings);}
-    if let Some(error)=app.synthesis.library.settings_error() {ui.colored_label(eframe::egui::Color32::LIGHT_RED,crate::i18n::message(error));}
+    if !super::search::active(ui) && let Some(error)=app.synthesis.library.settings_error() {ui.colored_label(eframe::egui::Color32::LIGHT_RED,crate::i18n::message(error));}
 }
 
 /// Paths for one external transcription tool; `python` adds the repository

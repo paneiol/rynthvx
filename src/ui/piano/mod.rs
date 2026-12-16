@@ -1,6 +1,7 @@
 mod background;
 mod background_notes;
 mod canvas;
+mod eraser;
 mod context_menu;
 mod gestures;
 mod instrument_articulations;
@@ -34,6 +35,7 @@ pub use pitch_anchor::{
 pub use pitch_edit::end_pitch_frame;
 use std::collections::BTreeSet;
 pub use toolbar::toolbar;
+pub(crate) use toolbar::instrument_command;
 pub const TOOLBAR_HEIGHT: f32 = 32.0;
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub enum Tool {
@@ -42,10 +44,22 @@ pub enum Tool {
     NoteDraw,
     PitchAnchor,
     PitchDraw,
+    NoteErase,
+    PitchErase,
 }
 impl Tool {
     pub fn is_pitch(self) -> bool {
-        matches!(self, Self::PitchAnchor | Self::PitchDraw)
+        matches!(self, Self::PitchAnchor | Self::PitchDraw | Self::PitchErase)
+    }
+    fn action(self) -> usize {
+        match self {
+            Self::NoteSelect | Self::PitchAnchor => 0,
+            Self::NoteDraw | Self::PitchDraw => 1,
+            Self::NoteErase | Self::PitchErase => 2,
+        }
+    }
+    pub fn erasing(self) -> bool {
+        matches!(self, Self::NoteErase | Self::PitchErase)
     }
 }
 pub struct LyricEdit {
@@ -64,6 +78,8 @@ pub enum NoteDrag {
 pub enum Gesture {
     Rap(Box<crate::ui::lanes::RapGesture>),
     Phoneme(Box<crate::ui::phonemes::PhonemeGesture>),
+    NoteErase(eraser::Stroke),
+    Dynamics(Box<crate::ui::instruments::dynamics::DynamicsStroke>),
     Curve(Box<crate::ui::lanes::CurveGesture>),
     Anchor(Box<pitch_anchor::AnchorGesture>),
     Pitch(Box<pitch_edit::PitchGesture>),

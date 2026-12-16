@@ -9,7 +9,7 @@ mod resize;
 
 pub fn show(app: &mut App, ui: &mut Ui, seeked: bool) {
     super::transport::follow_note_groups(app);
-    super::instruments::dynamics::finish_released(app, ui.ctx());
+
     let rect = ui.max_rect();
     let main = super::tool_rail::cards_area(app, rect);
     let selected: Vec<_> = app

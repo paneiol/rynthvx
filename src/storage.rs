@@ -141,6 +141,7 @@ fn decode_project(bytes: &[u8], path: &Path, format: ProjectFormat) -> Result<Lo
         }
         ProjectFormat::Ixp|ProjectFormat::Tlp|ProjectFormat::Tlpx => {}
     }
+    normalize_pitch_curves(&mut project);
     let source_version = project.version;
     if matches!(format, ProjectFormat::Svp | ProjectFormat::Rvp) {
         sv1_import::prepare(&mut project);
@@ -194,6 +195,7 @@ fn encode_project_bytes(
     format: ProjectFormat,
 ) -> Result<Vec<u8>, String> {
     let mut ordered = project.clone();
+    normalize_pitch_curves(&mut ordered);
     native_export::prepare(&mut ordered, format);
     if format == ProjectFormat::Svp { phoneme_migration::for_export(&mut ordered)?; }
     if let Some(path) = base_path {
@@ -249,6 +251,12 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
         let _ = fs::remove_file(&temp);
     }
     result.map_err(|e| format!("Failed to write {}: {e}", path.display()))
+}
+
+fn normalize_pitch_curves(project: &mut Project) {
+    for group in project.library.iter_mut().chain(project.tracks.iter_mut().map(|t| &mut t.main_group)) {
+        pitch::normalize_curves(&mut group.pitch_controls);
+    }
 }
 
 pub(crate) fn validate(p: &Project) -> Result<(), String> {

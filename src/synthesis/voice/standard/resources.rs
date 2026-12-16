@@ -23,11 +23,22 @@ fn file(path: &Path) -> Result<PathBuf> {
     Ok(path.canonicalize()?)
 }
 pub(super) fn resolve(bank: &Discovered) -> Result<StdResources> {
-    let exe = std::env::current_exe()?;
-    let root = exe
-        .parent()
-        .ok_or_else(|| VoiceError::new("RynthVX executable has no resource directory"))?
-        .join("std-resources");
+    let root = match crate::plugin::resource_directory() {
+        Some(resources) => resources.join("std-resources"),
+        None => {
+            let exe = std::env::current_exe()?;
+            let parent = exe.parent()
+                .ok_or_else(|| VoiceError::new("RynthVX executable has no resource directory"))?;
+            #[cfg(target_os = "macos")]
+            if parent.ends_with("Contents/MacOS") {
+                parent.join("../Resources/std-resources")
+            } else {
+                parent.join("std-resources")
+            }
+            #[cfg(not(target_os = "macos"))]
+            parent.join("std-resources")
+        }
+    };
     let settings = crate::synthesis::settings::SynthesisSettings::load().map_err(VoiceError::new)?;
     use crate::synthesis::settings::PhonemeVersion;
     let version = if bank.family == VoiceFamily::R1Std {

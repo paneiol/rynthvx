@@ -25,6 +25,9 @@ pub(super) fn row_sized(
     content: impl FnOnce(&mut Ui) -> Option<Response>,
 ) {
     let hint = hint.or_else(|| super::help::text(label));
+    if !super::search::include(ui, &[label, hint.unwrap_or_default()]) {
+        return;
+    }
     let width = ui.available_width();
     let stacked = requested_width > (width - 120.0).max(width * 0.5);
     let control_width = requested_width.min(width);
@@ -111,6 +114,13 @@ pub(super) fn toggle_hint(ui: &mut Ui, label: &str, hint: Option<&str>, value: &
 }
 
 pub(super) fn section(ui: &mut Ui, title: &str) {
+    if super::search::section(ui, title) {
+        return;
+    }
+    section_heading(ui, title);
+}
+
+pub(super) fn section_heading(ui: &mut Ui, title: &str) {
     ui.add_space(10.0);
     ui.horizontal(|ui| {
         ui.label(RichText::new(title).font(super::settings_font(13.0)));
@@ -122,6 +132,7 @@ pub(super) fn section(ui: &mut Ui, title: &str) {
 }
 
 pub(super) fn description(ui: &mut Ui, text: &str) {
+    if !super::search::last_visible(ui) { return; }
     ui.add(
         Label::new(RichText::new(text).size(12.0).color(MUTED()))
             .selectable(false)
@@ -182,6 +193,7 @@ pub(super) fn option_width<'a>(ui: &Ui, labels: impl IntoIterator<Item = &'a str
 }
 
 pub(super) fn commentary(ui: &mut Ui, text: &str) {
+    if super::search::section_description(ui, text) { return; }
     Frame::new()
         .fill(PANEL())
         .corner_radius(0)

@@ -3,12 +3,16 @@ use crate::{app::App, i18n::t};
 use eframe::egui::Ui;
 
 pub(super) fn show(app: &mut App, ui: &mut Ui) {
-    crate::ui::pipeline_diagnostics::show(app, ui);
-    if let Some(Err(error)) = rynthvx::platform::file_association::status() {
-        ui.colored_label(eframe::egui::Color32::LIGHT_RED,
-            crate::lformat!("RVP file association: {error}"));
+    if super::search::include(ui, &[t("Synthesis Status"), t("Enable Synthesis Logging"),
+        t("Open Log Folder"), t("Copy Visible Log"), t("Copy Pipeline Snapshot"),
+        t("Save Pipeline Snapshot..."), t("Full Pipeline Snapshot"), "RVP file association"]) {
+        crate::ui::pipeline_diagnostics::show(app, ui);
+        if let Some(Err(error)) = rynthvx::platform::file_association::status() {
+            ui.colored_label(eframe::egui::Color32::LIGHT_RED,
+                crate::lformat!("RVP file association: {error}"));
+        }
+        ui.separator();
     }
-    ui.separator();
     let mut experiments = app.synthesis.library.settings.experiments;
     let before = experiments;
     section(ui, t("GRU_OVERRIDE"));
@@ -32,7 +36,7 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
     if instruments != before {
         app.synthesis.set_instrument_settings(instruments);
     }
-    if let Some(error) = app.synthesis.library.settings_error() {
+    if !super::search::active(ui) && let Some(error) = app.synthesis.library.settings_error() {
         ui.colored_label(
             eframe::egui::Color32::LIGHT_RED,
             crate::i18n::message(error),

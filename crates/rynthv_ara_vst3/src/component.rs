@@ -380,7 +380,7 @@ impl IComponentTrait for RynthAraProcessor {
             out.direction = dir;
             out.channelCount = 2;
             copy_wstring("Audio In", &mut out.name);
-            out.busType = BusTypes_::kMain;
+            out.busType = BusTypes_::kMain as i32;
             out.flags = BusInfo_::BusFlags_::kDefaultActive as uint32;
             kResultOk
         } else if is_audio_media(r#type) && is_output_dir(dir) {
@@ -388,7 +388,7 @@ impl IComponentTrait for RynthAraProcessor {
             out.direction = dir;
             out.channelCount = 2;
             copy_wstring("Audio Out", &mut out.name);
-            out.busType = BusTypes_::kMain;
+            out.busType = BusTypes_::kMain as i32;
             out.flags = BusInfo_::BusFlags_::kDefaultActive as uint32;
             kResultOk
         } else if is_event_media(r#type) && is_input_dir(dir) {
@@ -396,7 +396,7 @@ impl IComponentTrait for RynthAraProcessor {
             out.direction = dir;
             out.channelCount = 16;
             copy_wstring("MIDI In", &mut out.name);
-            out.busType = BusTypes_::kMain;
+            out.busType = BusTypes_::kMain as i32;
             out.flags = BusInfo_::BusFlags_::kDefaultActive as uint32;
             kResultOk
         } else {
@@ -499,7 +499,7 @@ impl IAudioProcessorTrait for RynthAraProcessor {
     }
 
     unsafe fn canProcessSampleSize(&self, symbolic_sample_size: int32) -> tresult {
-        if symbolic_sample_size == SymbolicSampleSizes_::kSample32 {
+        if symbolic_sample_size == SymbolicSampleSizes_::kSample32 as i32 {
             kResultTrue
         } else {
             kResultFalse
@@ -515,7 +515,7 @@ impl IAudioProcessorTrait for RynthAraProcessor {
             return kInvalidArgument;
         }
         let s = unsafe { *setup };
-        if s.symbolicSampleSize != SymbolicSampleSizes_::kSample32 {
+        if s.symbolicSampleSize != SymbolicSampleSizes_::kSample32 as i32 {
             return kResultFalse;
         }
         if let Ok(mut sr) = self.sample_rate.lock() {
@@ -537,7 +537,7 @@ impl IAudioProcessorTrait for RynthAraProcessor {
             return kInvalidArgument;
         }
         let d = unsafe { &*data };
-        if d.symbolicSampleSize != SymbolicSampleSizes_::kSample32 {
+        if d.symbolicSampleSize != SymbolicSampleSizes_::kSample32 as i32 {
             return kResultFalse;
         }
         let sess = self.current_session();

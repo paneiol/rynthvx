@@ -142,6 +142,9 @@ pub fn menus(app: &mut App, ui: &mut Ui) {
                 super::scripts::menu(app, ui);
             });
             menu::button(ui, crate::i18n::t("Help"), |ui| {
+                if item(ui, crate::i18n::t("Check for Updates"), "", true) {
+                    app.updater.check(&ctx, true);
+                }
                 if item(ui, crate::i18n::t("About RynthVX"), "", true) {
                     app.about = true;
                 }
@@ -172,6 +175,9 @@ pub fn menus(app: &mut App, ui: &mut Ui) {
                 ui.menu_button(crate::i18n::t("Scripts"), |ui| {
                     super::scripts::menu(app, ui);
                 });
+                if item(ui, crate::i18n::t("Check for Updates"), "", true) {
+                    app.updater.check(&ctx, true);
+                }
                 if item(ui, crate::i18n::t("About RynthVX"), "", true) {
                     app.about = true;
                 }
@@ -500,26 +506,34 @@ pub fn shortcuts(app: &mut App, ctx: &Context) {
     if command(Key::Escape, Modifiers::NONE) {
         edit::clear(app);
     }
-    if command(Key::Num1, Modifiers::ALT) {
-        app.piano_tool = super::piano::Tool::NoteSelect;
-        app.status.clear();
-    }
-    if command(Key::Num2, Modifiers::ALT) {
-        app.piano_tool = super::piano::Tool::NoteDraw;
-        app.status.clear();
-    }
-    if command(Key::Num3, Modifiers::ALT) {
-        app.commit_lyric();
-        app.editor.selected.clear();
-        app.piano_tool = super::piano::Tool::PitchAnchor;
-        app.show_pitch = true;
-        app.status.clear();
-    }
-    if command(Key::Num4, Modifiers::ALT) {
-        app.commit_lyric();
-        app.piano_tool = super::piano::Tool::PitchDraw;
-        app.show_pitch = true;
-        app.status.clear();
+    if app.editor.current_track().is_instrument() {
+        for (index, key) in [Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5].into_iter().enumerate() {
+            if command(key, Modifiers::ALT) {
+                super::piano::instrument_command(app, index);
+            }
+        }
+    } else {
+        if command(Key::Num1, Modifiers::ALT) {
+            app.piano_tool = super::piano::Tool::NoteSelect;
+            app.status.clear();
+        }
+        if command(Key::Num2, Modifiers::ALT) {
+            app.piano_tool = super::piano::Tool::NoteDraw;
+            app.status.clear();
+        }
+        if command(Key::Num3, Modifiers::ALT) {
+            app.commit_lyric();
+            app.editor.selected.clear();
+            app.piano_tool = super::piano::Tool::PitchAnchor;
+            app.show_pitch = true;
+            app.status.clear();
+        }
+        if command(Key::Num4, Modifiers::ALT) {
+            app.commit_lyric();
+            app.piano_tool = super::piano::Tool::PitchDraw;
+            app.show_pitch = true;
+            app.status.clear();
+        }
     }
     if super::lanes::parameter_keyboard(app,ctx) {return;}
     if edit::notes_selected(app) {

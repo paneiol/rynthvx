@@ -20,6 +20,7 @@ pub struct PitchGesture {
     erase_range: (i64, i64),
     erase_radius: i64,
     button: PointerButton,
+    erasing: bool,
     frame: u64,
 }
 
@@ -54,7 +55,11 @@ pub(super) fn interaction(app: &mut App, ui: &Ui, response: &Response, canvas: R
         return;
     }
     if response.hovered() || matches!(app.gesture, Some(Gesture::Pitch(_))) {
-        ui.ctx().set_cursor_icon(CursorIcon::Crosshair);
+        if app.editor.current_track().is_instrument() {
+            crate::ui::instruments::lanes::pencil_cursor(app, ui);
+        } else {
+            ui.ctx().set_cursor_icon(CursorIcon::Crosshair);
+        }
     }
     let events = ui.input(|i| i.events.clone());
     let mut dirty = false;
@@ -121,7 +126,8 @@ fn start(app: &mut App, ctx: &Context, canvas: Rect, pos: Pos2, button: PointerB
         return false;
     };
     let original = group.pitch_controls.clone();
-    let point = sample(app, canvas, &reference, pos, button);
+    let erasing = button == PointerButton::Secondary || app.piano_tool.erasing();
+    let point = sample(app, canvas, &reference, pos, erasing);
     let pixel = ticks(1.0 / app.view.piano.beat_width as f64).max(1);
     let begin = reference
         .blick_absolute_begin
@@ -134,7 +140,7 @@ fn start(app: &mut App, ctx: &Context, canvas: Rect, pos: Pos2, button: PointerB
     if left >= right {
         return false;
     }
-    app.editor.begin(if button == PointerButton::Primary {
+    app.editor.begin(if !erasing {
         crate::i18n::t("Freehand Pitch")
     } else {
         crate::i18n::t("Erase Freehand Pitch")
@@ -152,6 +158,7 @@ fn start(app: &mut App, ctx: &Context, canvas: Rect, pos: Pos2, button: PointerB
         erase_range: (left, right),
         erase_radius: pixel.saturating_mul(3),
         button,
+        erasing,
         frame: ctx.cumulative_frame_nr(),
     })));
     app.show_pitch = true;
@@ -164,11 +171,11 @@ fn sample(
     canvas: Rect,
     reference: &GroupRef,
     pos: Pos2,
-    button: PointerButton,
+    erasing: bool,
 ) -> (i64, f64) {
     let pos = clip_rect(reference, canvas, &app.view.piano).clamp(pos);
     let beat = beat_at(canvas, &app.view.piano, pos.x);
-    let global = if button == PointerButton::Primary {
+    let global = if !erasing {
         crate::ui::graph_points::time(app, beat)
     } else {
         ticks(beat)
@@ -192,7 +199,7 @@ fn extend(app: &mut App, canvas: Rect, pos: Pos2) -> bool {
     if !gesture.owns_transaction(app) {
         return false;
     }
-    let point = sample(app, canvas, &gesture.reference, pos, gesture.button);
+    let point = sample(app, canvas, &gesture.reference, pos, gesture.erasing);
     let changed = point != gesture.last;
     if changed {
         let left = point.0.min(gesture.last.0);
@@ -223,7 +230,7 @@ fn apply(app: &mut App) {
     let step = ticks(app.view.step());
     if let Some(group) = app.editor.group_mut() {
         group.pitch_controls.clone_from(&gesture.original);
-        if gesture.button == PointerButton::Primary {
+        if !gesture.erasing {
             let mut points: Vec<_> = gesture
                 .points
                 .iter()
@@ -254,6 +261,14 @@ fn apply(app: &mut App) {
                 .reference
                 .visible_end()
                 .saturating_sub(gesture.reference.blick_offset);
+            if app.piano_tool == Tool::PitchErase {
+                let (left, right) = gesture.erase_range;
+                let erased = left.saturating_sub(gesture.erase_radius).max(begin)
+                    ..=right.saturating_add(gesture.erase_radius).min(end);
+                group.pitch_controls.retain(|control| {
+                    !matches!(control, PitchControl::Point(point) if erased.contains(&point.pos))
+                });
+            }
             pitch::erase_curves(
                 &mut group.pitch_controls,
                 gesture
@@ -293,11 +308,12 @@ fn finish(app: &mut App, ctx: &Context, cancel: bool) {
 }
 
 pub fn end_pitch_frame(app: &mut App, ctx: &Context) {
+    super::eraser::end_frame(app, ctx);
     let Some(Gesture::Pitch(gesture)) = &app.gesture else {
         return;
     };
     let cancel = !gesture.owns_transaction(app)
-        || app.piano_tool != Tool::PitchDraw
+        || !matches!(app.piano_tool, Tool::PitchDraw | Tool::PitchErase)
         || gesture.frame != ctx.cumulative_frame_nr()
         || blocked(app, ctx)
         || ctx.input(|i| !i.focused || !i.pointer.has_pointer());

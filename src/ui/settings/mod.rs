@@ -17,6 +17,7 @@ mod graphics;
 mod recording;
 mod resources;
 mod shortcuts;
+mod search;
 mod heading;
 mod widgets;
 mod help;
@@ -98,6 +99,9 @@ pub fn show(app: &mut App, ctx: &Context) {
     let size = (ctx.content_rect().size() - vec2(40.0, 48.0))
         .min(vec2(800.0, 610.0))
         .max(vec2(240.0, 240.0));
+    let mut query = ctx
+        .data(|data| data.get_temp::<String>(id.with("search")))
+        .unwrap_or_default();
     let before = app.preferences.clone();
     let mut close = false;
     let modal = Modal::new(Id::new("settings"))
@@ -113,30 +117,39 @@ pub fn show(app: &mut App, ctx: &Context) {
             let header = Rect::from_min_size(rect.min, vec2(rect.width(), 50.0));
             heading::dialog_title(ui, header, crate::i18n::t("Settings"));
             let close_rect = Rect::from_center_size(
-                pos2(header.right()-28.0, header.center().y), Vec2::splat(24.0),
+                pos2(header.right() - 28.0, header.center().y),
+                Vec2::splat(24.0),
             );
-            close = ui.put(close_rect,
-                IconButton::new(Icon::Close, crate::i18n::t("Close Settings"))
-                    .size(Vec2::splat(24.0)).icon_size(13.0),
-            ).clicked();
-            ui.painter().hline(
-                header.x_range(),
-                header.bottom(),
-                Stroke::new(1.0, PANEL()),
-            );
+            close = ui
+                .put(
+                    close_rect,
+                    IconButton::new(Icon::Close, crate::i18n::t("Close Settings"))
+                        .size(Vec2::splat(24.0))
+                        .icon_size(13.0),
+                )
+                .clicked();
+            ui.painter()
+                .hline(header.x_range(), header.bottom(), Stroke::new(1.0, PANEL()));
             let nav_width = if size.x >= 680.0 { 188.0 } else { 148.0 };
             let split = rect.left() + nav_width;
             let nav_rect = Rect::from_min_max(
                 pos2(rect.left() + 12.0, header.bottom() + 16.0),
                 pos2(split - 16.0, rect.bottom() - 12.0),
             );
-            let mut nav = child(ui, nav_rect, "settings-navigation");
+            let field = Rect::from_min_size(nav_rect.min, vec2(nav_rect.width(), NAV_HEIGHT));
+            let changed = search::field(ui, field, &mut query);
+            let list =
+                Rect::from_min_max(pos2(nav_rect.left(), field.bottom() + 12.0), nav_rect.max);
+            let mut nav = child(ui, list, "settings-navigation");
             ScrollArea::vertical()
                 .id_salt("settings-navigation-scroll")
                 .show(&mut nav, |ui| {
                     ui.spacing_mut().item_spacing.y = 12.0;
                     for candidate in Page::ALL {
-                        if navigation(ui, candidate, page == candidate).clicked() {
+                        if navigation(ui, candidate, query.trim().is_empty() && page == candidate)
+                            .clicked()
+                        {
+                            query.clear();
                             page = candidate;
                         }
                     }
@@ -151,42 +164,46 @@ pub fn show(app: &mut App, ctx: &Context) {
                 rect.max - vec2(16.0, 12.0),
             );
             let mut content = child(ui, content_rect, ("settings-content", page));
-            content.style_mut().text_styles.insert(TextStyle::Body, settings_font(13.0));
-            content.style_mut().text_styles.insert(TextStyle::Button, settings_font(13.0));
+            content
+                .style_mut()
+                .text_styles
+                .insert(TextStyle::Body, settings_font(13.0));
+            content
+                .style_mut()
+                .text_styles
+                .insert(TextStyle::Button, settings_font(13.0));
             content.spacing_mut().item_spacing.y = 8.0;
             content.spacing_mut().interact_size.y = 28.0;
             content.visuals_mut().widgets.inactive.bg_fill = BUTTON_HOVER();
             content.visuals_mut().widgets.inactive.weak_bg_fill = BUTTON_HOVER();
             crate::ui::theme::set_widget_corner_radius(&mut content, 4);
-            ScrollArea::vertical()
-                .id_salt(("settings-page-scroll", page))
-                .show(&mut content, |ui| {
-                    ui.set_width(ui.available_width());
-                    if page != Page::Shortcuts {
-                        let title = heading::show(ui, page.label());
-                        if page == Page::Resources {
-                            resources::title_actions(app, ui, title.controls);
-                        }
-                        ui.add_space(12.0);
+            let searching = !query.trim().is_empty();
+            let mut scroll =
+                ScrollArea::vertical().id_salt(("settings-page-scroll", page, searching));
+            if changed && searching {
+                scroll = scroll.vertical_scroll_offset(0.0);
+            }
+            scroll.show(&mut content, |ui| {
+                ui.set_width(ui.available_width());
+                if searching {
+                    search::results(app, ui, query.trim());
+                    return;
+                }
+                if page != Page::Shortcuts {
+                    let title = heading::show(ui, page.label());
+                    if page == Page::Resources {
+                        resources::title_actions(app, ui, title.controls);
                     }
-                    match page {
-                        Page::Resources => resources::show(app, ui),
-                        Page::General => pages::general(app, ui),
-                        Page::Appearance => appearance::show(app, ui),
-                        Page::Audio => audio::show(app, ui),
-                        Page::Editing => pages::editing(app, ui),
-                        Page::Recording => recording::show(app, ui),
-                        Page::Rendering => pages::rendering(app, ui),
-                        Page::Experiments => experiments::show(app,ui),
-                        Page::Diagnostics => diagnostics::show(app, ui),
-                        Page::Shortcuts => shortcuts::show(app, ui),
-                    }
-                });
+                    ui.add_space(12.0);
+                }
+                page.show(app, ui);
+            });
         });
     ctx.data_mut(|data| data.insert_temp(id, page));
     if app.preferences != before {
         app.preferences.apply(ctx);
-        let limit_or_location_changed = app.preferences.render_cache_max_gb != before.render_cache_max_gb
+        let limit_or_location_changed = app.preferences.render_cache_max_gb
+            != before.render_cache_max_gb
             || app.preferences.render_cache_location != before.render_cache_location;
         if limit_or_location_changed
             || app.preferences.render_threads != before.render_threads
@@ -198,13 +215,37 @@ pub fn show(app: &mut App, ctx: &Context) {
     if close || (modal.is_top_modal && !modal.any_popup_open && modal.should_close()) {
         app.settings = false;
     }
+    if !app.settings {
+        query.clear();
+    }
+    ctx.data_mut(|data| data.insert_temp(id.with("search"), query));
 }
 
+impl Page {
+    fn show(self, app: &mut App, ui: &mut Ui) {
+        match self {
+            Page::Resources => resources::show(app, ui),
+            Page::General => pages::general(app, ui),
+            Page::Appearance => appearance::show(app, ui),
+            Page::Audio => audio::show(app, ui),
+            Page::Editing => pages::editing(app, ui),
+            Page::Recording => recording::show(app, ui),
+            Page::Rendering => pages::rendering(app, ui),
+            Page::Experiments => experiments::show(app, ui),
+            Page::Diagnostics => diagnostics::show(app, ui),
+            Page::Shortcuts => shortcuts::show(app, ui),
+        }
+    }
+}
+
+const NAV_HEIGHT: f32 = 32.0;
+const NAV_RADIUS: u8 = 4;
+
 fn navigation(ui: &mut Ui, page: Page, selected: bool) -> Response {
-    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::click());
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), NAV_HEIGHT), Sense::click());
     if selected || response.hovered() {
         ui.painter()
-            .rect_filled(rect, 4, if selected { BUTTON_ACTIVE() } else { BUTTON() });
+            .rect_filled(rect, NAV_RADIUS, if selected { BUTTON_ACTIVE() } else { BUTTON() });
     }
     let icon = Rect::from_center_size(rect.left_center() + vec2(19.0, 0.0), Vec2::splat(18.0));
     match page {

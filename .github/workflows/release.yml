@@ -1,0 +1,95 @@
+name: Build and release RynthVX
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+    inputs:
+      source_run:
+        description: Publish an existing successful four-platform master build by run ID (otherwise just build)
+        type: string
+        required: false
+      platform:
+        description: Platform to package
+        type: choice
+        default: all
+        options: [all, ubuntu-24.04, windows-2025, macos-arm64, macos-15-intel]
+permissions:
+  contents: read
+jobs:
+  build:
+    if: inputs.source_run == ''
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON((!inputs.platform || inputs.platform == 'all') && '["macos-arm64","ubuntu-24.04","windows-2025","macos-15-intel"]' || format('["{0}"]', inputs.platform)) }}
+    runs-on: ${{ matrix.os == 'macos-arm64' && 'macos-15-intel' || matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libx11-xcb-dev libgl1-mesa-dev libxcursor-dev libxrandr-dev libxi-dev libfontconfig1-dev libssl-dev
+      - run: rustup show
+      - if: matrix.os == 'macos-arm64'
+        run: |
+          rustup target add aarch64-apple-darwin
+          echo 'CARGO_BUILD_TARGET=aarch64-apple-darwin' >> "$GITHUB_ENV"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+          key: ${{ matrix.os }}
+      - if: runner.os == 'macOS'
+        run: echo 'MACOSX_DEPLOYMENT_TARGET=11.0' >> "$GITHUB_ENV"
+      - run: cargo build --release --locked -p rynthvx -p rynthv_plugin_vst3 -p rynthv_ara_vst3 --lib --bin rynthvx
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          ./scripts/package_vst3.ps1
+          $compiler = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path -LiteralPath $compiler)) {
+            choco install innosetup --yes --no-progress
+          }
+          $version = (Get-Content Cargo.toml | Select-String '^version = "([^"]+)"').Matches[0].Groups[1].Value
+          & $compiler "/DAppRelease=$version" installers/windows.iss
+      - if: runner.os != 'Windows'
+        run: bash installers/package.sh
+      - if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-standalone
+          path: |
+            target/release/rynthvx.exe
+            target/release/std-resources/r1/r1_llsm2.dll
+          if-no-files-found: error
+          retention-days: 3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.os }}
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    if: >-
+      always() && !cancelled() &&
+      ((github.event_name == 'push' && needs.build.result == 'success') ||
+       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && inputs.source_run != ''))
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: write
+    concurrency: publish-release
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.source_run || github.run_id }}
+          path: dist
+      - name: Verify and publish installers
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN: ${{ inputs.source_run }}
+        run: python3 installers/publish.py

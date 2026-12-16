@@ -17,6 +17,25 @@ fn phones(note: &FrontendNote) -> Result<Vec<String>> {
 }
 
 pub(crate) fn prepare(notes: &[FrontendNote]) -> Result<Option<Vec<Part>>> {
+    prepare_parts(notes, false)
+}
+
+pub(crate) fn prepare_pitch(notes: &[FrontendNote]) -> Result<Option<Vec<Part>>> {
+    prepare_parts(notes, true)
+}
+
+pub(in crate::synthesis::stages::f0) fn round_pitch_part(note: &mut FrontendNote) {
+    let boundary = |i: u32| {
+        let fraction = f64::from(i) / f64::from(note.parts);
+        (fraction * note.duration_seconds / note.frame_seconds).round()
+    };
+    let length = boundary(note.part_index + 1) - boundary(note.part_index);
+    note.duration_seconds = length * note.frame_seconds;
+    note.parts = 1;
+    note.part_index = 0;
+}
+
+fn prepare_parts(notes: &[FrontendNote], pitch: bool) -> Result<Option<Vec<Part>>> {
     if !notes.iter().any(|n| n.leading_gap_seconds > 0.0) {
         return Ok(None);
     }
@@ -66,6 +85,9 @@ pub(crate) fn prepare(notes: &[FrontendNote]) -> Result<Option<Vec<Part>>> {
             };
             if part.phones.is_empty() {
                 return Err(VoiceError::new("Cached gap syllable has no source phones"));
+            }
+            if pitch {
+                round_pitch_part(&mut part);
             }
             result.push(Part {
                 source,
@@ -119,6 +141,57 @@ mod tests {
             appended_durations: Vec::new(),
             performance: NotePerformance::default(),
         }
+    }
+
+    #[test]
+    fn pitch_word_uses_last_encoding_but_keeps_both_syllable_clocks() {
+        use crate::synthesis::stages::f0::partition::apply_pitch_word_clock;
+
+        let mut first = frontend_note(&["o"], 0.0, &[], 0);
+        first.duration_seconds = 669.0 * 0.005 - 602.0 * 0.005;
+        first.parts = 2;
+        let mut last = first.clone();
+        last.part_index = 1;
+        last.phones = vec!["u".into()];
+        let mut notes = [first, last, frontend_note(&["a"], 0.0, &[], 0)];
+        let mut frames = [34, 33, 20];
+        apply_pitch_word_clock(&mut notes, &mut frames).unwrap();
+        assert_eq!(frames, [0, 67, 20]);
+        assert_eq!(notes.each_ref().map(|n| frame_count(n).unwrap()), [33, 34, 20]);
+    }
+
+    #[test]
+    fn pitch_owns_a_bare_separator_on_the_next_note_only() {
+        use crate::synthesis::stages::f0::{TimedPhone, partition::partition_coda};
+
+        let sil = "converted:3:silsil";
+        let notes = [
+            frontend_note(&["a", sil], 0.0, &[], 1),
+            frontend_note(&["i", sil, "k"], 0.075, &[sil], 2),
+            frontend_note(&["u"], 0.075, &[sil, "k"], 0),
+        ];
+        let phones: Vec<_> = notes.iter().enumerate().flat_map(|(note_index, note)| {
+            note.phones.iter().map(move |token| TimedPhone {
+                note_index,
+                token: token.clone(),
+                language: "japanese".into(),
+                xsampa: false,
+                frames: 10,
+            })
+        }).collect();
+        let result = partition_coda(&notes, &phones, &[false; 6]).unwrap();
+        let owners: Vec<_> = result.phones.iter().map(|p| p.note_index).collect();
+        assert_eq!(owners, [0, 1, 1, 1, 1, 2]);
+        assert_eq!(phones[1].note_index, 0);
+    }
+
+    #[test]
+    fn pitch_reseeds_at_the_cached_gap_boundary() {
+        let mut note = frontend_note(&["o"], 0.18, &["sil"], 0);
+        note.duration_seconds = 669.0 * 0.005 - 602.0 * 0.005;
+        let parts = prepare_pitch(&[note]).unwrap().unwrap();
+        // Native noise restarts at frame 539 in the note starting at 506.
+        assert_eq!((parts[0].frames, parts[1].frames), (33, 34));
     }
 
     #[test]

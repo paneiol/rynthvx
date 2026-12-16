@@ -20,7 +20,7 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
         t("Override Instrument Waveform Programs"),
         &mut settings.waveform_override_enabled,
     );
-    if settings.waveform_override_enabled {
+    if settings.waveform_override_enabled && super::search::last_visible(ui) {
         let id = ui.id().with("waveform-validation");
         let mode_id = id.with("instrument-source");
         let accept_any_v4_signature = settings.accept_any_v4_signature;

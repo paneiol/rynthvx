@@ -13,6 +13,7 @@ pub(super) fn predict(
     width: usize,
     phones: &[PhoneFeatures],
     seeds: Option<&[u32]>,
+    temperature: f32,
 ) -> Result<Vec<f32>> {
     let defaults = tree.execute_node(children[8], encoded)?;
     if defaults.len() != phones.len() {
@@ -32,7 +33,13 @@ pub(super) fn predict(
         return Ok(defaults);
     }
 
-    let noise = Sequence::new(phones.len(), 1, noise::generate(phones, seeds)?)?;
+    let mut samples = noise::generate(phones, seeds)?;
+    if temperature != 1.0 {
+        for sample in &mut samples {
+            *sample *= temperature;
+        }
+    }
+    let noise = Sequence::new(phones.len(), 1, samples)?;
     #[cfg(feature = "acoustic-diagnostic")]
     super::diagnostic::capture("sampler_noise", phones.len(), &noise.values)?;
     let context = Sequence::new(phones.len(), width, encoded.to_vec())?;

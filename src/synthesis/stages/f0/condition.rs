@@ -77,6 +77,24 @@ pub struct FrameModulation {
 }
 
 impl PitchSession {
+    pub(crate) fn configured(settings: &crate::synthesis::voice::r3_config::Settings) -> Self {
+        let defaults = PitchSession::default();
+        PitchSession {
+            // SV2 2.3.1 166630 only uses pitch_max for phrase transposition.
+            maximum_pitch: settings.f0_pitch_max.unwrap_or(defaults.maximum_pitch),
+            temperature: settings.f0_temperature.unwrap_or(defaults.temperature),
+            note_flag_temperature: settings.f0_rap_temperature_multiplier.unwrap_or(defaults.note_flag_temperature),
+            position_a: settings.f0_diffusion_temperature.unwrap_or(defaults.position_a),
+            position_b_scale: settings.f0_guidance.unwrap_or(defaults.position_b_scale),
+            expressiveness_offset: settings.f0_vibrato_modulation_offset.unwrap_or(defaults.expressiveness_offset),
+            expressiveness_scale: settings.f0_vibrato_guidance_multiplier.unwrap_or(defaults.expressiveness_scale),
+            strength: settings.f0_ornamentation_guidance.unwrap_or(defaults.strength),
+            style_weight: settings.f0_style_guidance.unwrap_or(defaults.style_weight),
+            control_weight: settings.f0_control_input_weight.unwrap_or(defaults.control_weight),
+            spread_note_seeds: settings.f0_enable_spread_seed.unwrap_or(defaults.spread_note_seeds),
+            ..defaults
+        }
+    }
 
     pub fn transposition(&self, pitches: impl IntoIterator<Item = f32>) -> Result<f32> {
         let mut maximum = 0_i32;

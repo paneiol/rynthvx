@@ -34,6 +34,13 @@ pub struct ScorePhone {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ScoreNote {
+    /// First vowel or diphthong in the editor alphabet, before model conversion.
+    /// The position excludes any synthetic rest separator.
+    #[serde(skip)]
+    pub(crate) gap_core: Option<usize>,
+    /// Original note length before model frame rounding and rest absorption.
+    #[serde(skip)]
+    pub(crate) written_duration_seconds: Option<f64>,
     #[serde(skip)]
     pub(crate) dictionary_fallback: bool,
     #[serde(default)]

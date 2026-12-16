@@ -27,6 +27,7 @@ pub(crate) fn conditioning(tree: &PreparedTree, node: usize, speaker: Option<usi
 }
 
 pub struct DurationStage<'a> {
+    pub(crate) temperature: f32,
     tree: &'a PreparedTree,
     children: [usize; 14],
     configuration: DurationConfiguration,
@@ -87,6 +88,7 @@ impl<'a> DurationStage<'a> {
             ));
         }
         Ok(Self {
+            temperature: tree.r3.duration_temperature.unwrap_or(1.0),
             tree,
             children,
             configuration,
@@ -177,7 +179,7 @@ impl<'a> DurationStage<'a> {
         #[cfg(feature = "acoustic-diagnostic")]
         diagnostic::capture("context_to_scalar_head", phones.len(), &encoded)?;
         let scalars =
-            sampling::predict(self.tree, &self.children, &encoded, width, &phones, seeds)?;
+            sampling::predict(self.tree, &self.children, &encoded, width, &phones, seeds, self.temperature)?;
         if scalars.len() != phones.len() || scalars.iter().any(|v| !v.is_finite()) {
             return Err(VoiceError::new(
                 "Duration prediction is not one finite scalar per phone",

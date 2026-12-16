@@ -98,7 +98,7 @@ pub(super) fn read_curves(part: &Value, group: &mut Group) -> Result<()> {
                     ))
                 })
                 .collect::<Result<Vec<_>>>()?;
-            if points.len() >= 2 {
+            if !points.is_empty() {
                 group.pitch_controls.push(PitchControl::Curve(PitchCurve {
                     pos: 0,
                     pitch: 0.,

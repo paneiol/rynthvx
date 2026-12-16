@@ -46,6 +46,7 @@ use super::{
 };
 
 pub struct PreparedTree {
+    pub(crate) r3: super::r3_config::Settings,
     phone_tables: OnceLock<Result<phones::PhoneTables>>,
     pub(crate) acoustic_signature: OnceLock<Result<[u8; 32]>>,
     pub(super) cache_fingerprint: OnceLock<Result<[u8; 32]>>,
@@ -226,6 +227,7 @@ impl PreparedTree {
             None
         };
         Ok(Self {
+            r3: Default::default(),
             phone_tables: OnceLock::new(),
             acoustic_signature: OnceLock::new(),
             cache_fingerprint: OnceLock::new(),

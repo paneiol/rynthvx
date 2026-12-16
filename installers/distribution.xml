@@ -1,0 +1,17 @@
+<installer-gui-script minSpecVersion="2">
+  <title>RynthVX</title>
+  <domains enable_anywhere="false" enable_currentUserHome="true" enable_localSystem="false"/>
+  <options customize="always" require-scripts="false"/>
+  <choices-outline>
+    <line choice="standalone"/>
+    <line choice="vst3"/>
+  </choices-outline>
+  <choice id="standalone" title="RynthVX standalone" start_selected="true">
+    <pkg-ref id="com.itspoofy.rynthvx.standalone"/>
+  </choice>
+  <choice id="vst3" title="VST3 instrument and ARA plug-ins" start_selected="true">
+    <pkg-ref id="com.itspoofy.rynthvx.vst3"/>
+  </choice>
+  <pkg-ref id="com.itspoofy.rynthvx.standalone">standalone.pkg</pkg-ref>
+  <pkg-ref id="com.itspoofy.rynthvx.vst3">vst3.pkg</pkg-ref>
+</installer-gui-script>

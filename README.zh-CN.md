@@ -8,6 +8,16 @@
 
 [发布版本](https://github.com/ItsPoofy/rynthvx/releases) · [配置指南](#资源与配置) · [构建指南](#编译与运行) · [English](README.md) · [问题反馈](https://github.com/ItsPoofy/rynthvx/issues)
 
+## 安装与更新
+
+从[最新发布版本](https://github.com/ItsPoofy/rynthvx/releases/latest)下载对应平台的安装程序，可选择独立编辑器、VST3 乐器和 ARA 插件，或同时安装两者。安装前请关闭宿主软件。
+
+- Windows x64 使用 .exe 安装程序，插件位于 `%LOCALAPPDATA%\Programs\Common\VST3`。
+- macOS 根据处理器选择 arm64 或 x86_64 的 .pkg，在“自定”中选择组件。插件位于 `~/Library/Audio/Plug-Ins/VST3`。
+- Linux x64 运行 `bash RynthVX-linux-x86_64.run`，使用 Zenity 或终端选择组件。插件位于 `~/.vst3`，需要支持 X11 的宿主。
+
+Windows 和 macOS 安装程序未签名。独立编辑器运行时每 24 小时检查一次 GitHub。选择“不再提醒”会跳过当前版本，仍可通过“帮助 → 检查更新”手动检查。保存工程后选择“更新并重启”，程序将通过系统 curl 下载并校验 SHA-256，安装后重新打开工程。在宿主中手动检查更新会提供下载链接，不会关闭宿主。
+
 ## 资源与配置
 
 首次启动时，设置向导会引导您将已有的声库、乐器库和配套资源迁移到 RynthVX。**您必须自行提供资源文件。** 编辑器本身不捆绑声库、乐器库、音素数据或可选模块。

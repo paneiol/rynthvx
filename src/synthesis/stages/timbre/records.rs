@@ -223,6 +223,9 @@ impl RecordsConfig {
             .iter()
             .map(|&i| self.ppg_intensity * factors[i])
             .collect();
+        // The 19-child path (1ff3d0) modulates both guidance lanes. Its
+        // sampler (2066d9..206756) reads PPG shape and both guidance values,
+        // but no TIM shape. The 16-child sampler only consumes the PPG pair.
         let timbre_intensity = low_rate_positions
             .iter()
             .map(|&i| self.timbre_intensity * factors[i])

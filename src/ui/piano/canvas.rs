@@ -133,8 +133,17 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         && app.group_gesture.is_none()
         && !app.view_pan.is_active()
     {
-        super::context_menu::prepare(app, ui, &response, canvas, &groups);
-        if app.piano_tool.is_pitch()
+        let instrument = app.editor.current_track().is_instrument();
+        let erase = instrument && app.piano_tool.erasing();
+        let pitch_pencil = instrument && app.piano_tool == super::Tool::PitchDraw;
+        if !erase && !pitch_pencil {
+            super::context_menu::prepare(app, ui, &response, canvas, &groups);
+        }
+        if erase && app.piano_tool == super::Tool::NoteErase {
+            super::eraser::interaction(app, ui, &response, canvas, &groups);
+        } else if erase || pitch_pencil {
+            super::pitch_edit::interaction(app, ui, &response, canvas);
+        } else if app.piano_tool.is_pitch()
             && super::context_menu::is_empty(ui)
             && (response.secondary_clicked() || response.context_menu_opened())
         {
@@ -146,7 +155,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         } else {
             interaction(app, ui, &response, canvas, &groups);
         }
-        if app.piano_tool.is_pitch() && app.preferences.graph_coordinate_entry {
+        if !app.piano_tool.erasing() && app.piano_tool.is_pitch() && app.preferences.graph_coordinate_entry {
             super::pitch_anchor::coordinates::show(app, ui, canvas);
         }
     }
@@ -164,7 +173,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     {
         use crate::ui::status_bar::{self, Target};
         let pointer = ui.input(|input| input.pointer.press_origin()).unwrap_or(pos);
-        let target = if !app.piano_tool.is_pitch()
+        let target = if !app.piano_tool.erasing() && !app.piano_tool.is_pitch()
             && let Some((reference, note)) = scene::hit_note(app, &groups, canvas, pointer)
         {
             let rect = note_rect(&note, reference.blick_offset, reference.pitch_offset, canvas, app);

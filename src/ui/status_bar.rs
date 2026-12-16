@@ -12,6 +12,7 @@ pub(super) enum Target {
     Phonemes,
     Group { resize: bool },
     Parameter { points: bool },
+    Dynamics { drawing: bool },
 }
 
 pub(crate) fn begin_frame(ui: &Ui) {
@@ -55,6 +56,7 @@ pub(crate) fn show(app: &App, ui: &mut Ui) {
             Target::Arrangement => "Arrangement",
             Target::Group { .. } => "Group",
             Target::Parameter { .. } => "Parameters",
+            Target::Dynamics { .. } => "Dynamics",
             Target::Phonemes => "Phoneme Timing",
         });
         let editor = &app.preferences.editor;
@@ -95,6 +97,8 @@ fn actions(bar: &mut paint::Bar, target: Target, app: &App) {
             bar.hint(&["Drag"], "Select Notes");
             bar.hint(&["Ctrl", "Drag"], "Draw Notes");
         }
+        Target::Piano(Tool::NoteErase) => bar.hint(&["Drag"], "Delete Note"),
+        Target::Piano(Tool::PitchErase) => bar.hint(&["Drag"], "Erase Freehand Pitch"),
         Target::Piano(Tool::NoteDraw) => {
             bar.hint(&["Drag"], "Draw Notes");
             bar.hint(&["Double Click"], "Create Notes");
@@ -125,6 +129,30 @@ fn actions(bar: &mut paint::Bar, target: Target, app: &App) {
             bar.hint(&["Double Click"], "Rename Note Group");
         }
         Target::Arrangement => bar.hint(&["Double Click"], "Insert New Group"),
+        Target::Dynamics { drawing: false } => {
+            bar.hint(&["Double Click"], "Add a control point");
+            bar.hint(&["Drag"], "Area-select notes and points");
+            bar.hint(&["Ctrl", "Drag"], "Draw the dynamics curve");
+        }
+        Target::Dynamics { drawing: true } if app.piano_tool.erasing() => {
+            bar.hint(&["Drag"], "Erase the dynamics curve");
+        }
+        Target::Dynamics { drawing: true } => {
+            bar.hint(&["Drag"], "Draw the dynamics curve");
+            if super::instruments::lanes::pencil_selected(app) {
+                bar.hint(&["Drag (right button)"], "Erase the dynamics curve");
+            }
+        }
+        Target::Parameter { points: false } if app.editor.current_track().is_instrument() => {
+            if app.piano_tool.erasing() {
+                bar.hint(&["Drag"], "Reset value to default");
+            } else {
+                bar.hint(&["Drag"], "Draw a curve");
+                if super::instruments::lanes::pencil_selected(app) {
+                    bar.hint(&["Drag (right button)"], "Reset value to default");
+                }
+            }
+        }
         Target::Parameter { points: true } => bar.hint(&["Click"], "Create a control point"),
         Target::Parameter { points: false } => bar.hint(&["Drag"], "Draw Parameter Curve"),
     }

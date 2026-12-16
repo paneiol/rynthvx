@@ -12,7 +12,7 @@ use eframe::egui::Ui;
 pub(super) fn show(app: &mut App, ui: &mut Ui, settings: &mut ExperimentalSettings) {
     section(ui, t("VOCODER_OVERRIDE"));
     toggle(ui, t("VOCODER_OVERRIDE_ENABLE"), &mut settings.r2_vocoder);
-    if !settings.r2_vocoder {
+    if !settings.r2_vocoder || !super::search::last_visible(ui) {
         return;
     }
     let id = ui.id().with("vocoder-validation");

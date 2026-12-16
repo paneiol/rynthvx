@@ -88,7 +88,7 @@ impl DynamicFilter {
     }
     pub(super) fn set_noise(&mut self) {self.noise=true;}
     pub(super) fn push_effects(&mut self,frames:&[Option<super::effects::FrameEffect>]) {
-        self.effects.extend(frames.iter().copied());
+        self.effects.extend(frames.iter().cloned());
     }
 
     pub fn process(

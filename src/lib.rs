@@ -24,3 +24,5 @@ pub mod style_presets;
 pub mod synthesis;
 pub mod trash;
 pub mod ui;
+
+mod update;

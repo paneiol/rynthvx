@@ -55,8 +55,7 @@ pub struct PluginSession {
 
 impl PluginSession {
     pub fn new(mode: HostMode) -> Arc<Self> {
-        #[cfg(windows)]
-        crate::view::pin_dll_for_worker_pools();
+        crate::module::initialize();
         let host = PluginHostBridge::new(mode);
         let headless = Arc::new(Mutex::new(None));
         let shared_app = Arc::new(Mutex::new(SharedAppContainer { app: None }));
@@ -364,6 +363,7 @@ impl Drop for PluginSession {
         self.command_pump_stop.store(true, Ordering::Release);
         if let Ok(mut slot) = self.command_pump.lock()
             && let Some(h) = slot.take()
+            && h.thread().id() != thread::current().id()
         {
             let _ = h.join();
         }
