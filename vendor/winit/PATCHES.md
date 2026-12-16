@@ -1,0 +1,37 @@
+# Vendored winit 0.30.13 (patched for the UIScene lifecycle)
+
+This directory is the published `winit` 0.30.13 crate from crates.io, patched
+for RynthVX so the iOS app can launch on iOS 27.
+
+## Why
+
+Apps built with the iOS 27 SDK must adopt UIKit's scene-based life cycle
+(`UIApplicationSceneManifest` in `Info.plist`); otherwise UIKit kills them at
+launch with `EXC_BREAKPOINT` in
+`UIApplicationEvaluateRuntimeIssueForNoSceneLifecycleAdoption`. Once a manifest
+is present, UIKit creates a window scene automatically, but a `UIWindow` is
+only shown after it is attached to that scene, which winit 0.30.13 does not do.
+
+## Patch
+
+The minimal backport from the second commit of
+<https://github.com/rust-windowing/winit/pull/4723> (branch
+`uiscene-minimal-v0.30`, author molenick), commit
+`94d6a23c425023810a0879aa7a03abb2e4f1decc`:
+
+- `Cargo.toml`: enable the `UIScene` and `UIWindowScene` features of
+  `objc2-ui-kit`.
+- `src/platform_impl/ios/app_state.rs`: add a `scenes` (iOS 13+) entry to
+  `os_capabilities!`.
+- `src/platform_impl/ios/window.rs`: when creating a `WinitUIWindow`, attach
+  it to the first connected `UIWindowScene` if it has no scene yet.
+
+It is paired with `UIApplicationSceneManifest` in `ios/RynthVX/Info.plist`.
+The alternative upstream PR #4888 is a larger rework of the iOS backend for
+the unreleased winit 0.31 and is not needed here.
+
+## Updating
+
+Delete this directory and the `[patch.crates-io]` entry in the root
+`Cargo.toml` once a winit 0.30.x release (used by eframe 0.36) includes the
+fix.

@@ -26,6 +26,25 @@
     </array>
     <key>UILaunchScreen</key>
     <dict/>
+    <!-- Apps built with the iOS 27 SDK must adopt the UIScene life cycle or
+         UIKit terminates them at launch (no scene lifecycle adoption). The
+         app has no scene delegate: UIKit connects a default window scene on
+         its own and winit attaches its window to it (see vendor/winit). -->
+    <key>UIApplicationSceneManifest</key>
+    <dict>
+        <key>UIApplicationSupportsMultipleScenes</key>
+        <false/>
+        <key>UISceneConfigurations</key>
+        <dict>
+            <key>UIWindowSceneSessionRoleApplication</key>
+            <array>
+                <dict>
+                    <key>UISceneConfigurationName</key>
+                    <string>Default Configuration</string>
+                </dict>
+            </array>
+        </dict>
+    </dict>
     <key>UIFileSharingEnabled</key>
     <true/>
     <key>LSSupportsOpeningDocumentsInPlace</key>

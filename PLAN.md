@@ -31,13 +31,13 @@ investing in polish.
 - Branch: `feat/ios-ci-spike` (from upstream `ada2679`, independent of desktop
   fixes on `fix/instrument-rev101-vocabulary`; synced with upstream
   **v1.2.2 / `8ac73ef`** in `abfd5bf`).
-- CI workflow: `.github/workflows/ios.yml` now runs on GitHub's standard
-  **`xcode-27`** Apple Silicon runner (M1, 3 CPU, 7 GB RAM, Xcode 27
-  preinstalled, free and unlimited for public repos) — switched from
-  `macos-26-intel` in `e884d71`. Simulator binaries and the app shell are
-  built and executed natively for `aarch64-apple-ios-sim`.
-- Optional fallback: `codemagic.yaml` (Codemagic free tier, now 250 Mac mini
-  M2 min/month, Xcode 27.0).
+- CI workflow: `.github/workflows/ios.yml` runs on **`macos-26-intel`** and
+  executes x86_64 simulator binaries while cross-building the arm64 device IPA.
+  The `xcode-27` and `macos-26` arm64 labels both failed to acquire hosted
+  runners, so the Intel pool is again the default. Repository variables can
+  override the runner, simulator Rust target, and architecture together.
+- Optional fallback/cross-check: `codemagic.yaml` (Codemagic free tier, 250 Mac
+  mini M2 min/month, Xcode 27.0, native arm64 simulator builds).
 - Phase 0 is **complete**: run **49565434792** (`972cdb6`) passed both the
   simulator check (`--lib --tests --bin rynthvx`, `aarch64-apple-ios-sim`)
   and the device library check (`--lib`, `aarch64-apple-ios`). Fixed in
@@ -79,18 +79,17 @@ investing in polish.
    render, not an audio difference between identities. (A bank with a
    non-zero identity projection would be needed to demonstrate that.)
 3. **Simulator smoke:** `scripts/ios-smoke.sh` runs on an iOS Simulator via
-   `xcrun simctl spawn`. (Runs 49582980435/49595312535 executed x86_64
-   simulator binaries on the `macos-26-intel` runner; since `e884d71` CI
-   builds and runs `aarch64-apple-ios-sim` on the arm64 `xcode-27` runner,
-   the same architecture as Codemagic and real devices.) It checks `--help`, runs the identity
-   selftest test binary, and, when a voicebank fixture is configured,
+   `xcrun simctl spawn`. GitHub Actions uses x86_64 binaries on
+   `macos-26-intel`; Codemagic explicitly overrides the script to use native
+   arm64 binaries on M2. It checks `--help`, runs the identity selftest test
+   binary, and, when a voicebank fixture is configured,
    imports a source context file and a manual `--identity`, verifies
    `$HOME/Library/Application Support/RynthV/context.json`, renders a
    1-note `ah l ow` phrase with `--duration-identity 0x1122334455667788`, and
    asserts the WAV is non-silent.
 4. `.github/workflows/ios.yml` builds `rynthvx-synth` and the lib test binary
-   for the simulator target (originally `x86_64-apple-ios`, now
-   `aarch64-apple-ios-sim`), boots a simulator, and runs the smoke script. Run
+   for the configured simulator target (`x86_64-apple-ios` by default), boots a
+   simulator, and runs the smoke script. Run
    **49582980435** passed the CLI/selftest (render skipped because the fixture
    was not configured when that job started). After configuring the fixture,
    run **49595312535** passed the complete gate:
@@ -177,11 +176,10 @@ Resolution notes:
 ### Phase 4 implementation (data layout, pickers, device IPA)
 
 Commits `8fd6d3e`, `d53a251`, `1202220` and `e884d71` implement the Phase 4
-pieces that can be built and reviewed off-device; CI run **49817529603**
-(`e884d71`, on the arm64 `xcode-27` runner) verifies them on both iOS
-targets, the simulator, and an unsigned arm64 Release device build.
-(`e884d71` also pumps the iOS dialog run loop in common modes and routes the
-recovery-folder action through `platform::open_in_file_manager`.)
+pieces that can be built and reviewed off-device. Codemagic build #9 produced an
+unsigned arm64 device IPA, but real-device launch exposed the iPadOS 27 UIScene
+issue below. (`e884d71` also pumps the iOS dialog run loop in common modes and
+routes the recovery-folder action through `platform::open_in_file_manager`.)
 
 - **Visible sandbox layout.** On iOS `install::root()` is the app's
   `Documents` folder, which `UIFileSharingEnabled` +
@@ -222,22 +220,36 @@ recovery-folder action through `platform::open_in_file_manager`.)
   `cargo test -p rynthvx --lib` passes (206). The iOS-only Rust modules were
   also compiled standalone with rustc.
 
+### iPadOS 27 launch crash and fix (awaiting device verification)
+
+- **Observed:** the Codemagic #9 IPA, loaded through LiveContainer on an
+  iPad16,1 / iPadOS 27.2.1, died with `EXC_BREAKPOINT` in
+  `UIApplicationEvaluateRuntimeIssueForNoSceneLifecycleAdoption`. The earlier
+  successful simulator app smoke ran iOS 26.5 and did not cover this assertion.
+- **Fix:** `ios/RynthVX/Info.plist` now opts into a single-scene
+  `UIApplicationSceneManifest`. A vendored winit 0.30.13, selected through root
+  `[patch.crates-io]`, carries only the minimal window-to-`UIWindowScene`
+  backport from winit PR #4723 commit `94d6a23c`; see `vendor/winit/PATCHES.md`.
+- **Validated off-device:** the plist parses, host check passes, all 206 library
+  tests pass, and CI verifies the built app's scene manifest before packaging.
+  Commit `b4ae1af` also writes `Documents/ios-startup.log` and mirrors Rust
+  panics to `Documents/crash.log` for another device attempt if needed.
+- **Not yet proven:** actual launch on the iPad requires a newly built IPA. Do
+  not reuse the older download with the same `1.2.2-1` filename.
+
 ### Next steps
 
-1. **Confirm CI run 49817529603** (`e884d71`, arm64 `xcode-27` runner): iOS
-   target checks, arm64 simulator smoke, audio/MIDI probe (`audio-probe.log`,
-   `summary.json`), simulator app smoke, and the unsigned device IPA build.
-   (Run 49811734542 on `d53a251` was superseded/cancelled by the runner
-   switch; its steps 1–10 had passed, including both iOS target checks with
-   the Phase 4 code, but its x86_64 simulator smoke step hung and was killed
-   by the push — smoke steps are now bounded by `timeout-minutes`.)
-2. **Sideload the Phase 4 IPA on the iPad** (AltStore/SideStore; steps in
-   `docs/IOS_PORT_PLAN.md`): copy a real voicebank into
+1. **Build the fixed commit on `macos-26-intel`:** both iOS target checks,
+   x86_64 simulator smoke, simulator app smoke, scene-manifest verification,
+   and the unsigned arm64 device IPA. The simulator audio/MIDI probe remains
+   informational because headless `AURemoteIO` initialization can time out.
+2. **Reinstall the new IPA through LiveContainer** and verify launch. If it
+   still crashes, collect the new `.ips`, `Documents/ios-startup.log`, and
+   `Documents/crash.log`. If it launches, copy a real voicebank into
    `Documents/Voicebanks`, phoneme data into `Documents/Phonemes`, duration
-   models into `Documents/Duration`, `rooms.drirpack` into `Documents`;
-   launch and verify the first-run Files page, voice rendering, audible
-   playback, background audio, WAV export via the save dialog, document
-   pickers, and a USB/BLE-MIDI keyboard.
+   models into `Documents/Duration`, and `rooms.drirpack` into `Documents`;
+   verify rendering, audible playback, background audio, WAV export, document
+   pickers, clipboard, and a USB/BLE-MIDI keyboard.
 3. Phase 5: touch ergonomics, safe areas, Apple Pencil double-tap/squeeze
    shortcuts, ARM performance tuning.
 
@@ -249,7 +261,7 @@ recovery-folder action through `platform::open_in_file_manager`.)
 | **1. Identity & render smoke spike** | Headless test/tool: load a test voicebank from a fixture directory with a context-file / manual identity, run the duration stage and render a short phrase to WAV; verify on an Apple target | Context persists in the iOS sandbox layout and a non-silent WAV is produced. **Go/no-go:** confirms the core works under an iOS-style identity. Automatic session import stays optional. (Identity-sensitivity is not observable on banks whose identity projection weights are zero.) |
 | **2. Bootable shell** | Xcode project (ObjC `main.m` launcher, Rust staticlib) with UIKit window, egui-winit + wgpu/Metal rendering; build with `CODE_SIGNING_ALLOWED=NO` for simulator, artifact uploaded | **Done** on arm64 simulator (Codemagic build #8): app launches, stays alive, renders the real editor UI. Safe-area/touch polish remains for Phase 5. |
 | **3. Audio** | `cpal` CoreAudio output, `AVAudioSession` category/interruptions/sample-rate glue, background audio (`UIBackgroundModes`), playback + WAV export; CoreMIDI input (USB-C class-compliant and Bluetooth LE-MIDI keyboards, hot-plug enumeration) | A project makes sound on a real device, exports a WAV, and a plugged-in keyboard can play/record notes. Simulator CI cannot validate physical MIDI/audio hardware — verified on a real iPad via sideload. |
-| **4. Data & import UX** | Sandbox layout `Documents/Voicebanks/` and `Documents/Instruments/`, Files app visibility (`UIFileSharingEnabled`), document-picker import (`UIDocumentPickerViewController`), pasteboard, context identity import; bundled phoneme/support resources | **Implemented** (`8fd6d3e`, `d53a251`): visible `Documents` layout, native pickers/alerts, UIPasteboard, unsigned device `.ipa` in CI. Pending: CI run 49817529603 (arm64 `xcode-27` runner) + real-device gate (a real voicebank loads from `Documents/Voicebanks` and renders on the iPad). Bundled Dreamtonics support data follows the provenance caveat below (release assets, not committed). |
+| **4. Data & import UX** | Sandbox layout `Documents/Voicebanks/` and `Documents/Instruments/`, Files app visibility (`UIFileSharingEnabled`), document-picker import (`UIDocumentPickerViewController`), pasteboard, context identity import; bundled phoneme/support resources | **Implemented** (`8fd6d3e`, `d53a251`): visible `Documents` layout, native pickers/alerts, UIPasteboard, unsigned device `.ipa` in CI. Pending: fixed-IPA launch and real-device gate (a real voicebank loads from `Documents/Voicebanks` and renders on the iPad). Bundled Dreamtonics support data follows the provenance caveat below (release assets, not committed). |
 | **5. Parity & polish** | Touch piano-roll ergonomics, gestures, safe-area/insets, ARM performance/memory/thermal tuning, file-size trimming; **Apple Pencil gestures**: double-tap (Pencil 2+) and squeeze (Pencil Pro) via `UIPencilInteraction`, each assignable to a user-chosen shortcut in settings (e.g. tool switch, erase, undo) through a small native shim forwarding events into the Rust app | Build is usable day-to-day on the user's iPad; pencil double-tap/squeeze trigger their configured shortcuts. |
 | **6. Distribution** | CI produces unsigned simulator/device build artifacts + GitHub Release packaging; sideload instructions (AltStore/SideStore re-sign with personal Apple ID) | Unsigned device `.ipa` is already produced by CI (added in Phase 4); remaining: GitHub Release packaging and verified sideload instructions. No signing secrets in CI. |
 
@@ -276,7 +288,7 @@ bundled (100 MB+ each) — users copy them into `Documents/Voicebanks/` and
 | Touch UX on a mouse-first piano roll | High effort, not technical blocker | Reuse egui input; add touch-specific gestures/zoom; iterate on device via sideload. |
 | ARM/device performance & memory limits (Jetsam) | Medium | Benchmark on device in Phase 5; wasmi is portable interpreter; R1 C is plain C11 with SSE disabled, portable but unoptimized for ARM — profile early. |
 | Automatic SynthV session import on iOS | Low for core rendering, medium for UX | Context-file/manual identity import already exists; provide a way to generate `context.json` on desktop/from key. |
-| GitHub macOS runner capacity / Xcode version | Medium for iteration speed | Switched (`e884d71`) to GitHub's standard `xcode-27` arm64 runner (Apple Silicon M1, 7 GB RAM, Xcode 27.1; free for public repos, no shared minute cap). Codemagic (free 250 min/month, M2, Xcode 27.0) is an optional fallback. |
+| GitHub macOS runner capacity / Xcode version | Medium for iteration speed | `macos-26-intel` is the default after both arm64 labels failed to acquire runners. The workflow selects Xcode 27 when available; Codemagic (free 250 min/month, M2, Xcode 27.0) is an optional native arm64 fallback/cross-check. |
 | Real-device testing impossible in CI | Medium | Simulator checks in CI; device tests are sideloaded builds from CI artifacts, re-signed by the user on their device. |
 | Free Apple ID provisioning expires (7 days) | Low/medium for use | Expected with sideloading (AltStore/SideStore refreshes); paid developer account not required for personal use. |
 

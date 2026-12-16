@@ -1,25 +1,26 @@
 #!/usr/bin/env bash
 # Build the unsigned native iOS app shell.
 #
-# Defaults produce an arm64 iOS Simulator Debug app that runs natively on
-# Apple Silicon Macs / GitHub's `xcode-27` runner. No signing identity or
-# provisioning profile is used.
+# Defaults produce an x86_64 iOS Simulator Debug app that runs natively on
+# Intel Macs / GitHub's `macos-26-intel` runner. No signing identity or
+# provisioning profile is used. Apple Silicon runners can override the target
+# and architecture with aarch64-apple-ios-sim and arm64.
 #
 # Environment overrides:
-#   RYNTHVX_IOS_TARGET         Rust target (default aarch64-apple-ios-sim)
+#   RYNTHVX_IOS_TARGET         Rust target (default x86_64-apple-ios)
 #   RYNTHVX_IOS_CONFIGURATION  Debug or Release (default Debug)
 #   RYNTHVX_IOS_SDK            iphonesimulator or iphoneos (default simulator)
-#   RYNTHVX_IOS_ARCH           arm64 or x86_64 (default arm64)
+#   RYNTHVX_IOS_ARCH           arm64 or x86_64 (default x86_64)
 #   RYNTHVX_IOS_CC             iOS clang wrapper (created when CC is unset)
 #   RYNTHVX_IOS_DESTINATION    xcodebuild destination override
 #   CARGO_JOBS                 Cargo parallelism (default 2)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-TARGET="${RYNTHVX_IOS_TARGET:-aarch64-apple-ios-sim}"
+TARGET="${RYNTHVX_IOS_TARGET:-x86_64-apple-ios}"
 CONFIGURATION="${RYNTHVX_IOS_CONFIGURATION:-Debug}"
 SDK="${RYNTHVX_IOS_SDK:-iphonesimulator}"
-ARCH="${RYNTHVX_IOS_ARCH:-arm64}"
+ARCH="${RYNTHVX_IOS_ARCH:-x86_64}"
 CARGO_JOBS="${CARGO_JOBS:-2}"
 
 [ "$(uname -s)" = "Darwin" ] || { echo "error: iOS app builds require macOS" >&2; exit 1; }

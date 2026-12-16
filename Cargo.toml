@@ -79,6 +79,15 @@ find-msvc-tools = "=0.1.15"
 lto = "thin"
 codegen-units = 1
 
+# iOS 27 refuses to launch apps built with its SDK unless they adopt UIKit's
+# scene-based life cycle, and a window is only shown once attached to a
+# UIScene. winit 0.30.13 creates its UIWindow without a scene, so this is a
+# patched vendored copy of winit 0.30.13 with the minimal UIScene backport
+# from winit PR #4723 (see vendor/winit/PATCHES.md). Revert to crates.io once
+# a winit 0.30.x release carries the fix.
+[patch.crates-io]
+winit = { path = "vendor/winit" }
+
 [workspace]
 members = [
     ".",
@@ -89,3 +98,5 @@ members = [
     "crates/rynthv_ara_vst3",
     "crates/rynthv_plugin_test",
 ]
+# Not a workspace member: it is only built as a patched path dependency.
+exclude = ["vendor/winit"]
