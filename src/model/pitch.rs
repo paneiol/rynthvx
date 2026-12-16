@@ -21,6 +21,7 @@ pub enum PitchControl {
 pub struct PitchCurve {
     pub pos: i64,
     pub pitch: f64,
+    #[serde(default = "fresh_id")]
     pub id: String,
     #[serde(with = "super::automation::flat_points")]
     pub points: Vec<(i64, f64)>,
@@ -77,6 +78,43 @@ impl PitchCurve {
         let fraction = ((time - left.0 as f64) / width).clamp(0.0, 1.0);
         Some(self.pitch + left.1 * (1.0 - fraction) + right.1 * fraction)
     }
+}
+
+/// Imported strokes may be recorded backwards or contain multiple samples
+/// at one tick. Keep the last written value, as in freehand drawing.
+pub(crate) fn normalize_curves(controls: &mut Vec<PitchControl>) {
+    controls.retain_mut(|control| {
+        let PitchControl::Curve(curve) = control else { return true };
+        if curve.points.is_empty() {
+            return false;
+        }
+        if !valid_id(&curve.id) {
+            curve.id = fresh_id();
+        }
+        if !curve.points.windows(2).all(|pair| pair[0].0 < pair[1].0) {
+            curve.points.sort_by_key(|point| point.0);
+            curve.points.dedup_by(|later, earlier| {
+                if later.0 != earlier.0 {
+                    return false;
+                }
+                earlier.1 = later.1;
+                true
+            });
+        }
+        if let &[(offset, delta)] = curve.points.as_slice() {
+            // A single sample has no span. Preserve its absolute coordinates
+            // as a pitch point instead of inventing a second sample.
+            if let Some(pos) = curve.pos.checked_add(offset) {
+                *control = PitchControl::Point(PitchPoint {
+                    pos,
+                    pitch: curve.pitch + delta,
+                    id: std::mem::take(&mut curve.id),
+                    extra: std::mem::take(&mut curve.extra),
+                });
+            }
+        }
+        true
+    });
 }
 
 fn fresh_id() -> String {

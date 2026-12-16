@@ -13,8 +13,36 @@ struct State {
     last_frame: u64,
 }
 
+fn action_name(app: &App, shortcut: &shortcuts::Shortcut) -> &'static str {
+    let label = if app.editor.current_track().is_instrument() {
+        match shortcut.id {
+            "select-tool" => "Notes Mode",
+            "draw-tool" => "Pitch Mode",
+            "anchor-tool" => "Edit Tool",
+            "pitch-tool" => "Pencil Tool",
+            _ => shortcut.label,
+        }
+    } else {
+        shortcut.label
+    };
+    crate::i18n::t(label)
+}
+
+fn state_id(global: bool) -> Id {
+    Id::new(("shortcut-settings", global))
+}
+
+pub(super) fn capturing(ctx: &Context) -> bool {
+    let frame = ctx.cumulative_frame_nr();
+    [false, true].into_iter().any(|global| {
+        ctx.data(|data| data.get_temp::<State>(state_id(global)))
+            .is_some_and(|state| state.last_frame + 1 == frame && state.capture.is_some())
+    })
+}
+
 pub(super) fn show(app: &mut App, ui: &mut Ui) {
-    let id = ui.make_persistent_id("shortcut-settings");
+    let global = super::search::active(ui);
+    let id = state_id(global);
     let mut state = ui
         .ctx()
         .data(|data| data.get_temp::<State>(id))
@@ -25,8 +53,12 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
     }
     state.last_frame = frame;
     layout::style(ui);
-    if layout::header(ui, &mut state.search) {
+    if !global && layout::header(ui, &mut state.search) {
         app.preferences.shortcuts = Default::default();
+        state.capture = None;
+        state.error = None;
+    }
+    if ui.input(|i| i.pointer.any_pressed()) {
         state.capture = None;
         state.error = None;
     }
@@ -40,8 +72,11 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
     for shortcut in shortcuts::ALL {
         let binding = app.preferences.shortcuts.binding(shortcut);
         let label = binding.map_or_else(|| crate::i18n::t("Unassigned").into(), Binding::label);
-        let name = crate::i18n::t(shortcut.label);
+        let name = action_name(app, shortcut);
         let group = crate::i18n::t(shortcut.category);
+        if global && !super::search::include(ui, &[name, group, &label]) {
+            continue;
+        }
         if !query.is_empty()
             && !format!("{group} {name} {label}")
                 .to_lowercase()
@@ -83,17 +118,29 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
     for (name, keys) in fixed {
         let name = crate::i18n::t(name);
         let keys = crate::ui::chrome::shortcut_text(keys);
+        if global
+            && !super::search::include(
+                ui,
+                &[name, &keys, crate::i18n::t("System Shortcuts and Gestures")],
+            )
+        {
+            continue;
+        }
         if !query.is_empty() && !format!("{name} {keys}").to_lowercase().contains(&query) {
             continue;
         }
         shown = true;
         if !heading {
-            layout::section(ui, crate::i18n::t("System Shortcuts and Gestures"), category.is_empty());
+            layout::section(
+                ui,
+                crate::i18n::t("System Shortcuts and Gestures"),
+                category.is_empty(),
+            );
             heading = true;
         }
         layout::row(ui, name, &keys, false);
     }
-    if !shown {
+    if !shown && !global {
         ui.weak(crate::i18n::t("No Matching Shortcuts"));
     }
     ui.ctx().data_mut(|data| data.insert_temp(id, state));
@@ -142,7 +189,7 @@ fn capture(app: &mut App, ui: &Ui, state: &mut State) {
         {
             state.error = Some(crate::lformat!(
                 "This shortcut is already assigned to {}.",
-                crate::i18n::t(conflict.label)
+                action_name(app, conflict)
             ));
             return;
         }

@@ -24,8 +24,53 @@ pub(super) fn merge_barriers(mut barriers: Vec<(f64, f64)>) -> Vec<(f64, f64)> {
     result
 }
 
+// SV2P 2.3.1, 0x9b4880 and 0x9b2960. The score clock is already
+// quantized, so compare whole frames at the strict 200 ms boundary.
+const MAX_GAP_SECONDS: f64 = 0.2;
+
+fn short_gap(seconds: f64) -> bool {
+    let frames = (seconds / super::FRAME_SECONDS).round();
+    frames > 0.0 && frames < MAX_GAP_SECONDS / super::FRAME_SECONDS
+}
+
+// 0x94df10 consults the editor's phoneme table. A converted model token
+// can have a different class, particularly for codas and glides.
+pub(super) fn mark_cores(notes: &mut [ScoreNote], lexicon: &super::LyricFrontend) {
+    use crate::model::Language;
+    for word in notes.chunk_by_mut(|a, b| {
+        a.source_note_id.is_some() && a.source_note_id == b.source_note_id
+    }) {
+        if word[0].kind != 0 {
+            continue;
+        }
+        let mut core = Some(0);
+        let phones = word.iter().flat_map(|n| &n.phones).filter(|p| !p.separator);
+        for (index, phone) in phones.enumerate() {
+            let entry = Language::parse(&phone.language).and_then(|language| {
+                if phone.xsampa {
+                    lexicon.catalog.xsampa(language, &phone.token)
+                } else {
+                    let token = crate::synthesis::voice::resource_phone_symbol(&phone.token)
+                        .unwrap_or(&phone.token);
+                    lexicon.catalog.system(language, token)
+                }
+            });
+            let Some(entry) = entry else {
+                // Explicit scores and unmapped phones still use the model table.
+                core = None;
+                break;
+            };
+            if matches!(entry.category.as_str(), "vowel" | "diphthong") {
+                core = Some(index);
+                break;
+            }
+        }
+        word[0].gap_core = core;
+    }
+}
+
 pub(super) fn absorb(notes: &mut [ScoreNote], seconds: f64) -> bool {
-    if !(seconds > 0.0 && seconds < 0.2) {
+    if !short_gap(seconds) {
         return false;
     }
     let Some(last) = notes.last() else {
@@ -52,5 +97,20 @@ pub(super) fn separator(language: &str) -> ScorePhone {
         display_token: None,
         vocoder_token: None,
         onset_offset_seconds: None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::short_gap;
+
+    #[test]
+    fn rest_threshold_is_independent_of_note_position() {
+        for start in [0.0, 1.0, 1.34, 100.005] {
+            assert!(!short_gap(0.0));
+            assert!(short_gap((start + 0.195) - start));
+            assert!(!short_gap((start + 0.2) - start));
+            assert!(!short_gap((start + 0.205) - start));
+        }
     }
 }

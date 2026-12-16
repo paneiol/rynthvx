@@ -68,6 +68,7 @@ impl PitchTrack {
             ));
         }
         let mut display_weights = vec![0.0_f32; prediction.pitch.len()];
+        let mut curve_weights = vec![0.0_f32; prediction.pitch.len()];
         let mut rap_controls = Vec::new();
         let mut cursor = 0_usize;
         for (index, (note, &count)) in phrase.notes.iter().zip(frames).enumerate() {
@@ -88,20 +89,50 @@ impl PitchTrack {
             let silent = note.kind == 1
                 || (!note.phones.is_empty()
                     && note.phones.iter().all(|phone| matches!(phone.as_str(), "sil" | "pau" | "br")));
-            if !silent && cursor < end {
-                let begin = cursor.saturating_sub(context_frames);
-                let stop = end.saturating_add(context_frames).min(prediction.pitch.len());
+            // R3 may hold the preceding model note across a rest. The SDK's
+            // pitch mask instead covers the written note once, across all
+            // syllables, on the first through last sampled frames.
+            let written = phrase.provider_source.get(index)
+                .and_then(|source| source.written_duration_seconds);
+            let body = match written {
+                Some(_) if note.part_index != 0 => None,
+                Some(seconds) => {
+                    let parts = note.parts as usize;
+                    let cached_frames = frames.get(index..index + parts)
+                        .ok_or_else(|| VoiceError::new("Incomplete pitch syllable group"))?
+                        .iter()
+                        .sum::<usize>();
+                    let length = ((seconds / prediction.frame_seconds).ceil() as usize)
+                        .min(cached_frames);
+                    let first = cursor.saturating_add(1);
+                    Some(first..first.saturating_add(length))
+                }
+                None => Some(cursor..end),
+            };
+            if !silent && let Some(body) = body && !body.is_empty() {
+                let begin = body.start.saturating_sub(context_frames);
+                let stop = body.end.saturating_add(context_frames).min(prediction.pitch.len());
                 for (frame, weight) in display_weights.iter_mut().enumerate().take(stop).skip(begin) {
-                    let distance = if frame < cursor {
-                        cursor - frame
-                    } else if frame >= end {
-                        frame - end + 1
+                    let distance = if frame < body.start {
+                        body.start - frame
+                    } else if frame >= body.end {
+                        frame - body.end + 1
                     } else {
                         0
                     };
                     // Computed-pitch view uses exponential note-context
                     // weights and publishes only frames with total weight >= .01.
                     *weight += (-0.5 * distance as f32).exp();
+                    if written.is_some() {
+                        // SV2 2.3.1, 0x970822. The curve has full weight
+                        // at both the onset and the release sample.
+                        let distance = cursor.saturating_sub(frame)
+                            .max(frame.saturating_sub(body.end - 1));
+                        let contribution = (-0.5 * distance as f32).exp();
+                        if contribution >= 1.0e-6 {
+                            curve_weights[frame] += contribution;
+                        }
+                    }
                 }
             }
             cursor = end;
@@ -117,6 +148,19 @@ impl PitchTrack {
             if weight < 0.01 {
                 values[frame] = f32::NAN;
                 continue;
+            }
+            let total = curve_weights[frame];
+            if total > 0.0 {
+                // 0x970b51..0x970b7c normalizes the accumulated note
+                // curves before adding the pitch deviation in semitones.
+                let deviation = phrase.automation.as_ref()
+                    .filter(|curves| curves.has("pitchDelta"))
+                    .map_or(0.0, |curves| {
+                        let seconds = phrase.start_seconds + frame as f64 * prediction.frame_seconds;
+                        curves.value("pitchDelta", seconds, 0.0) / 100.0
+                    });
+                let accumulated = (values[frame] - deviation) * total;
+                values[frame] = accumulated * (1.0 / (total + 1.0e-5)) + deviation;
             }
             if let Some(previous) = segments.last_mut()
                 && previous.end == frame

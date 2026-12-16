@@ -1,6 +1,6 @@
 [package]
 name = "rynthv_vst3_common"
-version = "1.1.0"
+version = "1.2.2"
 edition = "2024"
 publish = false
 
@@ -27,3 +27,7 @@ windows = { version = "0.62.2", features = [
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }
+
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+egui-baseview = "=0.8.0"
+libc = "0.2"

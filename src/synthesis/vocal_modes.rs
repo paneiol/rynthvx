@@ -8,6 +8,7 @@ struct ModeWeight { pitch: f32, primary_ppg: f32, secondary_timbre: f32 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct VocalModeCoefficients {
     values: BTreeMap<String, ModeWeight>,
+    overrides: BTreeMap<String, super::voice::r3_config::Mode>,
     automation: Option<crate::synthesis::score::PreparedAutomation>,
     origin_seconds: f64,
     normalization:Vec<(String,f32)>,
@@ -62,7 +63,11 @@ fn resolve_for_voice_with_range(voice:&PreparedVoice,controls:Option<&PublicMode
     {
         return Err(VoiceError::new("Selected choir member has no matching vocal-mode catalogue"));
     }
-    resolve_registered_with_range(controls, catalogue,range).map(Some)
+    let mut coefficients = resolve_registered_with_range(controls, catalogue, range)?;
+    if voice.family == VoiceFamily::Sv2 {
+        coefficients.overrides = voice.model("f0")?.r3.modes.clone();
+    }
+    Ok(Some(coefficients))
 }
 
 pub fn validate_for_voice(voice:&PreparedVoice,controls:Option<&PublicModeMap>) -> Result<()> {
@@ -97,7 +102,7 @@ fn resolve_registered_with_range(controls:&PublicModeMap,catalogue:&[String],ran
             secondary_timbre: percent(control.timbre),
         });
     }
-    Ok(VocalModeCoefficients { values, automation:None, origin_seconds:0.0,normalization:Vec::new(),experimental_range:range,sv1_style_shaping:false })
+    Ok(VocalModeCoefficients { overrides: BTreeMap::new(), values, automation:None, origin_seconds:0.0,normalization:Vec::new(),experimental_range:range,sv1_style_shaping:false })
 }
 
 pub fn for_phrase(voice:&PreparedVoice, phrase:&crate::synthesis::score::PreparedPhrase)
@@ -135,7 +140,7 @@ pub fn for_phrase(voice:&PreparedVoice, phrase:&crate::synthesis::score::Prepare
 impl VocalModeCoefficients {
     pub fn normalization_at(&self,frame:usize)->f32 {
         let mut weights:Vec<f32>=self.normalization.iter()
-            .map(|(name,_)|self.at(name,self.values.get(name).map_or(0.0,|v|v.secondary_timbre),frame,"timbre"))
+            .map(|(name,_)|self.weight(name,Some(frame),"timbre"))
             .collect();
         if self.sv1_style_shaping {
             shape_sv1_weights(&mut weights);
@@ -143,6 +148,13 @@ impl VocalModeCoefficients {
         let mut logarithm=0.0_f32;
         for (value,(_,coefficient)) in weights.into_iter().zip(&self.normalization) {
             logarithm+=value*coefficient;
+        }
+        for mode in self.overrides.values() {
+            if mode.gain != 0.0 {
+                let base = self.values.get(&mode.name).map_or(0.0, |v| v.secondary_timbre);
+                let amount = self.at(&mode.name, base, frame, "timbre");
+                logarithm -= amount * mode.gain * (std::f32::consts::LN_10 / 20.0);
+            }
         }
         logarithm.exp().max(0.000_01)
     }
@@ -163,35 +175,37 @@ impl VocalModeCoefficients {
             },
         }
     }
-    pub fn pitch_weights_at(&self,names:&[String],frame:usize)->Vec<f32> {
-        let mut out:Vec<f32>=names.iter().map(|name|self.at(name,self.values.get(name).map_or(0.0,|v|v.pitch),frame,"pitch")).collect();
+    fn weight(&self, original: &str, frame: Option<usize>, component: &str) -> f32 {
+        let mode = self.overrides.get(original);
+        let name = mode.map_or(original, |m| m.name.as_str());
+        let Some(value) = self.values.get(name) else { return 0.0 };
+        let (base, scale) = match component {
+            "pitch" => (value.pitch, mode.map_or(1.0, |m| m.scale_f0)),
+            "pronunciation" => (value.primary_ppg, mode.map_or(1.0, |m| m.scale_ppg)),
+            _ => (value.secondary_timbre, mode.map_or(1.0, |m| m.scale_tim)),
+        };
+        frame.map_or(base, |index| self.at(name, base, index, component)) * scale
+    }
+
+    fn collect_weights(&self, names: &[String], frame: Option<usize>, component: &str) -> Vec<f32> {
+        let mut out: Vec<_> = names.iter().map(|name| self.weight(name, frame, component)).collect();
         if self.sv1_style_shaping {
             shape_sv1_weights(&mut out);
         }
         out
     }
-    pub fn weights_at(&self,names:&[String],primary:bool,frame:usize)->Vec<f32> {
-        let mut out:Vec<f32>=names.iter().map(|name|self.at(name,self.values.get(name).map_or(0.0,|v|
-            if primary {v.primary_ppg}else{v.secondary_timbre}),frame,if primary {"pronunciation"}else{"timbre"})).collect();
-        if self.sv1_style_shaping {
-            shape_sv1_weights(&mut out);
-        }
-        out
+
+    pub fn pitch_weights_at(&self, names: &[String], frame: usize) -> Vec<f32> {
+        self.collect_weights(names, Some(frame), "pitch")
     }
-    pub fn pitch_weights(&self, model_names: &[String]) -> Vec<f32> {
-        let mut out:Vec<f32>=model_names.iter().map(|name| self.values.get(name).map_or(0.0, |v| v.pitch)).collect();
-        if self.sv1_style_shaping {
-            shape_sv1_weights(&mut out);
-        }
-        out
+    pub fn weights_at(&self, names: &[String], primary: bool, frame: usize) -> Vec<f32> {
+        self.collect_weights(names, Some(frame), if primary { "pronunciation" } else { "timbre" })
     }
-    pub fn weights(&self, model_names: &[String], primary: bool) -> Vec<f32> {
-        let mut out:Vec<f32>=model_names.iter().map(|name| self.values.get(name).map_or(0.0, |v|
-            if primary {v.primary_ppg} else {v.secondary_timbre})).collect();
-        if self.sv1_style_shaping {
-            shape_sv1_weights(&mut out);
-        }
-        out
+    pub fn pitch_weights(&self, names: &[String]) -> Vec<f32> {
+        self.collect_weights(names, None, "pitch")
+    }
+    pub fn weights(&self, names: &[String], primary: bool) -> Vec<f32> {
+        self.collect_weights(names, None, if primary { "pronunciation" } else { "timbre" })
     }
 }
 

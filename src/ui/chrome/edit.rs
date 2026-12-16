@@ -5,7 +5,7 @@ pub(super) use paste::clipboard_events;
 
 use crate::{
     app::App,
-    ui::{lanes, phonemes, piano},
+    ui::{instruments::dynamics, lanes, phonemes, piano},
 };
 use eframe::egui::{Context, Id, ViewportCommand};
 
@@ -14,6 +14,7 @@ fn anchors(app: &App) -> bool {
 }
 
 pub(super) fn selected(app: &App) -> bool {
+    if dynamics::active(app) { return !app.dynamics_selection.points.is_empty() || !app.editor.selected.is_empty(); }
     if app.editor.track_focus{return !app.editor.selected_tracks.is_empty();}
     if app.editor.group_focus{return !app.editor.selected_groups.is_empty();}
     if !app.editor.group_focus && phonemes::phoneme_active(app) {
@@ -43,6 +44,7 @@ pub(crate) fn can_paste(app: &App) -> bool {
 }
 
 pub(super) fn select_all(app: &mut App) {
+    if dynamics::active(app) { dynamics::select_all(app); return; }
     if app.editor.track_focus {app.editor.selected_tracks=app.editor.project.tracks.iter().map(|t|t.id).collect();return;}
     if app.editor.group_focus{app.editor.select_all_groups();return;}
     if !app.editor.group_focus && phonemes::phoneme_active(app) {
@@ -58,6 +60,10 @@ pub(super) fn select_all(app: &mut App) {
 }
 
 pub(super) fn clear(app: &mut App) {
+    if dynamics::active(app) {
+        dynamics::clear(app);
+        return;
+    }
     if app.editor.track_focus {app.editor.selected_tracks.clear();return;}
     if app.editor.group_focus{app.editor.selected_groups.clear();return;}
     if !app.editor.group_focus && phonemes::phoneme_active(app) {
@@ -72,6 +78,7 @@ pub(super) fn clear(app: &mut App) {
 }
 
 pub(crate) fn delete(app: &mut App) {
+    if dynamics::active(app) { dynamics::delete(app); return; }
     if app.editor.track_focus {app.editor.delete_tracks();return;}
     if app.editor.group_focus{app.editor.delete_clipboard_groups();return;}
     if !app.editor.group_focus && phonemes::phoneme_active(app) {

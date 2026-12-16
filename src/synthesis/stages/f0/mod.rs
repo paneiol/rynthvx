@@ -123,7 +123,7 @@ impl<'a> F0Stage<'a> {
             note_normalizer,
             pitch_normalizer,
             fixed_style,
-            session: PitchSession::default(),
+            session: PitchSession::configured(&tree.r3),
         })
     }
 

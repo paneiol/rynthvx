@@ -1,6 +1,6 @@
 [package]
 name = "rynthvx"
-version = "1.1.0"
+version = "1.2.2"
 edition = "2024"
 rust-version = "1.99"
 publish = false
@@ -16,6 +16,8 @@ name = "rynthvx-synth"
 path = "src/synthesis_cli.rs"
 
 [dependencies]
+semver = "1"
+tempfile = "3"
 whatlang = "=0.18.0"
 wasmi = { version = "=2.0.4", default-features = false, features = ["std", "validate", "stable", "portable-dispatch"] }
 librnni = { git = "https://github.com/aosumi-rena/librnni", rev = "50718ece39052f69d3fef268751ce5b41b2c8aaa" }

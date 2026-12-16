@@ -18,7 +18,8 @@ pub fn build() {
         }else{
             let mut command=Command::new(env::var_os("CC").unwrap_or_else(||"cc".into()));
             if target.contains("apple") {
-                command.env("MACOSX_DEPLOYMENT_TARGET",
+                let arch = if target.starts_with("aarch64") { "arm64" } else { "x86_64" };
+                command.args(["-arch", arch]).env("MACOSX_DEPLOYMENT_TARGET",
                     env::var_os("MACOSX_DEPLOYMENT_TARGET").unwrap_or_else(||"11.0".into()));
             }
             command.args(["-c","-O2","-std=c11","-fPIC","-D_GNU_SOURCE"]).arg("-o").arg(&object);command

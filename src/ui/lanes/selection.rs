@@ -13,8 +13,67 @@ pub struct ParameterSelection {
     pub(super) others:std::collections::BTreeMap<String,BTreeSet<i64>>,
     pub(super) anchor: Option<i64>,
     pub(super) focused: bool,
+    marquee: Option<Marquee>,
     pub(super) drag: Option<super::point_drag::PointDrag>,
 }
+struct Marquee {
+    origin: Pos2,
+}
+
+pub(super) fn begin_marquee(app: &mut App, lane: u64, origin: Pos2) {
+    if app.gesture.is_some() || app.editor.is_editing()
+        || !app.parameter_lane.owner.as_ref().is_some_and(|owner| owner.lane == lane)
+    {
+        return;
+    }
+    app.parameter_lane.marquee = Some(Marquee { origin });
+    app.gesture = Some(Gesture::Parameter { lane });
+}
+
+pub(super) fn update_marquee(
+    app: &mut App, ui: &Ui, lane: &Lane, canvas: Rect, pointer: Pos2, released: bool,
+) {
+    if !matches!(app.gesture, Some(Gesture::Parameter { lane: id }) if id == lane.id) {
+        return;
+    }
+    let Some(marquee) = &app.parameter_lane.marquee else { return };
+    let modifiers = ui.input(|i| i.modifiers);
+    let mut rect = Rect::from_two_pos(marquee.origin, pointer);
+    if modifiers.shift {
+        rect.min.y = canvas.top();
+        rect.max.y = canvas.bottom();
+    }
+    if !released {
+        let painter = ui.painter().with_clip_rect(canvas.intersect(ui.clip_rect()));
+        painter.rect_filled(rect, 0, Color32::from_white_alpha(24));
+        painter.rect_stroke(rect, 0, Stroke::new(1.0, Color32::from_white_alpha(130)), StrokeKind::Inside);
+        return;
+    }
+    if !ui.input(|i| i.focused) {
+        return;
+    }
+    let Some(reference) = app.editor.active_ref() else { return };
+    let local_time = |x| {
+        crate::model::ticks(crate::ui::timeline::beat_at(canvas, &app.view.piano, x))
+            .saturating_sub(reference.blick_offset)
+    };
+    let times = local_time(rect.left())..local_time(rect.right());
+    let (low, high) = super::geometry::lane_range(app, lane);
+    let value = |y| (low + f64::from(canvas.bottom() - y) / f64::from(canvas.height()) * (high - low)) as f32;
+    let values = value(rect.bottom())..value(rect.top());
+    // SV2 selects on release. Both axes include the lower bound only.
+    let hits: BTreeSet<_> = app.editor.automation(&lane.foreground)
+        .into_iter().flat_map(|curve| &curve.points)
+        .filter(|(t, v)| times.contains(t) && (modifiers.shift || values.contains(&(*v as f32))))
+        .map(|point| point.0)
+        .collect();
+    if !modifiers.command {
+        super::parameter_clear(app);
+    }
+    app.parameter_lane.anchor = hits.first().copied();
+    app.parameter_lane.selected.extend(hits);
+}
+
 pub(super) struct Owner {
     pub(super) lane: u64,
     pub(super) track: EntityId,
@@ -117,11 +176,19 @@ pub(super) fn contains(app: &App, lane: u64, time: i64) -> bool {
     let Some(owner)=&app.parameter_lane.owner else{return false};
     if owner.track!=app.editor.track||Some(owner.reference)!=app.editor.reference{return false;}
     let Some(lane)=app.view.lanes.iter().chain(std::iter::once(&app.view.instrument_lanes.curve)).find(|l|l.id==lane)else{return false};
-    if lane.foreground==owner.target{app.parameter_lane.selected.contains(&time)}else{
+    if lane.foreground == owner.target {
+        app.parameter_lane.selected.contains(&time)
+    } else {
         app.parameter_lane.others.get(&super::script_selection::key(&lane.foreground)).is_some_and(|times|times.contains(&time))
     }
 }
 pub(super) fn finish_drag(app: &mut App, commit: bool) {
+    if app.parameter_lane.marquee.take().is_some() {
+        if matches!(app.gesture, Some(Gesture::Parameter { .. })) {
+            app.gesture = None;
+        }
+        return;
+    }
     if app.parameter_lane.drag.take().is_some()
         && matches!(app.gesture, Some(Gesture::Parameter { .. }))
     {
@@ -134,10 +201,11 @@ pub(super) fn finish_drag(app: &mut App, commit: bool) {
     }
 }
 pub(super) fn end_frame(app: &mut App, ctx: &Context) {
-    if app.parameter_lane.drag.is_none() {
+    if app.parameter_lane.drag.is_none() && app.parameter_lane.marquee.is_none() {
         return;
     }
     if !matches!(app.gesture, Some(Gesture::Parameter { .. })) {
+        app.parameter_lane.marquee = None;
         app.parameter_lane.drag = None;
         return;
     }

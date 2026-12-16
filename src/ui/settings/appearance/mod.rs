@@ -72,11 +72,23 @@ impl Appearance {
 
 pub fn show(app: &mut App, ui: &mut Ui) {
     scan(app);
-    group::show(ui, crate::i18n::t("Presets"), |ui| presets::show(app, ui));
-    ui.add_space(14.0);
-    group::show(ui, crate::i18n::t("Colors"), |ui| swatches::show(app, ui));
-    ui.add_space(14.0);
-    save_row(app, ui);
+    use crate::i18n::t;
+    let mut presets = vec![t("Presets")];
+    presets.extend(library::builtins().iter().map(|item| item.name.as_str()));
+    presets.extend(app.appearance.custom.iter().map(|item| item.custom.theme.name.as_str()));
+    if super::search::include(ui, &presets) {
+        group::show(ui, t("Presets"), |ui| presets::show(app, ui));
+        ui.add_space(14.0);
+    }
+    let mut colors = vec![t("Colors"), t("Revert"), "palette"];
+    colors.extend(crate::ui::theme::Slot::ALL.map(|slot| slot.label()));
+    if super::search::include(ui, &colors) {
+        group::show(ui, t("Colors"), |ui| swatches::show(app, ui));
+        ui.add_space(14.0);
+    }
+    if super::search::include(ui, &[t("Theme Name"), t("Save Theme"), t("Import…"), t("Export…")]) {
+        save_row(app, ui);
+    }
 }
 
 /// The theme preset box on its own, as first-run setup shows it.

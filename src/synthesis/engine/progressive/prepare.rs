@@ -68,11 +68,27 @@ pub(super) fn single(
 ) -> Result<SingleRender> {
     let base = base.filter(|(_, state, _)| {
         phrase.f0_short_rests.is_empty()
+            && !phrase.notes.iter().any(|note| note.leading_gap_seconds > 0.0)
+            && !state.prepared.phrase.notes.iter().any(|note| note.leading_gap_seconds > 0.0)
             && phrase.f0_post_rest_splits.is_empty()
+            && state.prepared.phrase.f0_short_rests.is_empty()
+            && state.prepared.phrase.f0_post_rest_splits.is_empty()
+            && identity.is_some()
             && voice.family == VoiceFamily::Sv2
             && matches!(state.prepared.features, PreparedModelFeatures::Sv2 { ref pitch, .. }
                 if pitch.encoding.note_count == state.prepared.phrase.notes.len())
     });
+    // A changed phrase shift affects every encoded pitch row, including rows
+    // outside the local edit. Rebuild the entire owner and its PCM in that case.
+    let base = if let Some((_, state, _)) = base {
+        let tree = voice.model("f0")?;
+        let session = crate::synthesis::stages::f0::condition::PitchSession::configured(&tree.r3);
+        let shift = session.transposition(phrase.notes.iter().map(|n| n.pitch + n.pitch_offset))?;
+        let (saved, _) = state.prepared.sv2_features()?;
+        base.filter(|_| saved.transpose.iter().all(|&old| old == shift))
+    } else {
+        None
+    };
     let edit = base
         .map(|(previous_input, state, _)| {
             IncrementalEdit::between(previous_input, input, &state.prepared.phrase, phrase)

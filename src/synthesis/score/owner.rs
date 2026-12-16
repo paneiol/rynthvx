@@ -257,6 +257,8 @@ impl ExplicitScore {
             if gap_seconds > 0.0 && !absorbed {
 
                 score.notes.push(ScoreNote {
+                    gap_core: None,
+                    written_duration_seconds: None,
                     leading_gap_seconds: 0.0,
                     source_note_id: None,
                     dictionary_fallback: false,
@@ -316,6 +318,9 @@ impl ExplicitScore {
                     tokens.insert(0,separator);
                 }
                 score.notes.push(ScoreNote {
+                    gap_core: None,
+                    written_duration_seconds: (family == VoiceFamily::Sv2)
+                        .then_some(end_seconds - begin_seconds),
                     leading_gap_seconds: if absorbed && part_index==0 {gap_seconds}else{0.0},
                     source_note_id: Some(note.id),
                     dictionary_fallback: dictionary_fallback && error.is_none(),
@@ -374,6 +379,9 @@ impl ExplicitScore {
         }
 
         super::vietnamese::drop_stop_releases(&mut score.notes, duration_tree)?;
+        if family == VoiceFamily::Sv2 && score.notes.iter().any(|n| n.leading_gap_seconds > 0.0) {
+            super::gaps::mark_cores(&mut score.notes, lexicon);
+        }
         lexicon.convert_score(&mut score.notes,duration_tree)?;
         Ok(score)
     }

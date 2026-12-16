@@ -47,7 +47,18 @@ fn extract(path: &Path) -> Result<Vec<u8>> {
 }
 
 pub(super) fn request(path: &Path) -> Result<Vec<u8>> {
-    let executable = std::env::current_exe().map_err(|error| VoiceError::new(error.to_string()))?;
+    let executable = if crate::plugin::resource_directory().is_some() {
+        #[cfg(windows)]
+        {
+            let root = std::env::var_os("LOCALAPPDATA")
+                .ok_or_else(|| VoiceError::new("LOCALAPPDATA unavailable"))?;
+            Path::new(&root).join("Programs/RynthVX/rynthvx.exe")
+        }
+        #[cfg(unix)]
+        return Err(VoiceError::new("Installed conversion data is unavailable"));
+    } else {
+        std::env::current_exe().map_err(|error| VoiceError::new(error.to_string()))?
+    };
     let mut command = Command::new(executable);
     command
         .arg(ARGUMENT)

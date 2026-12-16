@@ -49,7 +49,7 @@ pub(crate) fn device_rows(app: &mut App, ui: &mut Ui) {
             app.synthesis.configure_output(&app.preferences.audio);
         }
     }
-    midi_input(app, ui);
+    super::search::group(ui, &[crate::i18n::t("MIDI Input Device"), crate::i18n::t("Refresh MIDI Devices"), "keyboard"], |ui| midi_input(app, ui));
 }
 
 pub(super) fn show(app: &mut App, ui: &mut Ui) {
@@ -114,7 +114,7 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
         }
         let sync_forced = app.host.is_tempo_sync_forced_by_link();
         let mut sync_tempo = app.host.effective_sync_tempo_with_host();
-        if ui
+        if super::search::include(ui, &[crate::i18n::t("Synchronize Tempo with Host")]) && ui
             .add_enabled(
                 !sync_forced,
                 Checkbox::new(
@@ -140,7 +140,7 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
                 .saved_state
                 .read()
                 .is_ok_and(|s| s.session_configuration.fl_link_enabled);
-            if ui
+            if super::search::include(ui, &[crate::i18n::t("FL Studio Link")]) && ui
                 .checkbox(&mut fl_enabled, crate::i18n::t("FL Studio Link"))
                 .changed()
             {
@@ -152,7 +152,7 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
                 .saved_state
                 .read()
                 .is_ok_and(|s| s.session_configuration.ara_bridge_enabled);
-            if ui
+            if super::search::include(ui, &[crate::i18n::t("Enable ARA Bridge Link")]) && ui
                 .checkbox(&mut ara_enabled, crate::i18n::t("Enable ARA Bridge Link"))
                 .changed()
             {
@@ -191,10 +191,10 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
         } else if audio.device != before.device {
             audio.sample_rate = 0;
         }
-        if let Err(error) = &devices.capabilities {
+        if !super::search::active(ui) && let Err(error) = &devices.capabilities {
             ui.colored_label(ERROR, crate::i18n::message(error));
         }
-        if let Some(error) = app.synthesis.playback_error() {
+        if !super::search::active(ui) && let Some(error) = app.synthesis.playback_error() {
             ui.colored_label(ERROR, crate::i18n::message(&error));
         }
         if app.preferences.audio != before {
@@ -203,7 +203,7 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
     }
 
     section(ui, crate::i18n::t("MIDI Input"));
-    midi_input(app, ui);
+    super::search::group(ui, &[crate::i18n::t("MIDI Input Device"), crate::i18n::t("Refresh MIDI Devices"), "keyboard"], |ui| midi_input(app, ui));
 }
 
 #[derive(Clone, Default)]

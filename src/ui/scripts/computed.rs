@@ -1,13 +1,21 @@
 use crate::{app::App,model::*,synthesis::{plan::OwnerId,rendered::PitchTrack}};
 use serde_json::{Value,json};
 use std::collections::BTreeMap;
-fn sample(track:&PitchTrack,seconds:f64)->Option<f64>{
-    let at=(seconds-track.start_seconds)/track.frame_seconds;
-    if !at.is_finite()||at<0.||at>track.values.len().saturating_sub(1)as f64{return None;}
-    let i=at.floor()as usize;let a=f64::from(*track.values.get(i)?);
-    if !a.is_finite(){return None;}
-    let b=f64::from(*track.values.get(i+1).unwrap_or(&track.values[i]));
-    if b.is_finite(){Some(a+(b-a)*at.fract())}else if at.fract()==0.{Some(a)}else{None}
+fn sample(track: &PitchTrack, seconds: f64) -> Option<f64> {
+    let at = (seconds - track.start_seconds) / track.frame_seconds;
+    if !at.is_finite() || at < 0.0 || at > track.values.len().saturating_sub(1) as f64 {
+        return None;
+    }
+    let index = at.floor() as usize;
+    let left = f64::from(*track.values.get(index)?);
+    let right = track.values.get(index + 1).copied().map(f64::from).unwrap_or(left);
+    if left.is_finite() && right.is_finite() {
+        return Some(left + (right - left) * at.fract());
+    }
+    // A step in integer blicks can drift across a frame boundary. Use the
+    // nearest frame's voicing when interpolation would cross silence.
+    let nearest = if at.fract() < 0.5 { left } else { right };
+    nearest.is_finite().then_some(nearest)
 }
 pub(super) fn request(app:&App,args:&[Value])->Result<Value,String>{
     let kind=args.first().and_then(Value::as_str).ok_or("Missing computed attribute kind")?;

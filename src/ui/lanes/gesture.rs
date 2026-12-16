@@ -11,6 +11,8 @@ use crate::{
 use eframe::egui::*;
 use std::collections::BTreeMap;
 
+mod freehand;
+
 pub struct CurveGesture {
     pub lane: u64,
     reference: GroupRef,
@@ -23,6 +25,7 @@ pub struct CurveGesture {
     points: BTreeMap<i64, f64>,
     first: (i64, f64),
     last: (i64, f64),
+    extent: (i64, i64),
     guard: i64,
     frame: u64,
 }
@@ -34,16 +37,26 @@ pub(super) fn interaction(
     lane: &Lane,
     clip: Rect,
 ) {
-    if super::parameter_unavailable(app,&lane.foreground).is_some() || lane.tool == CurveTool::Point {
+    if super::parameter_unavailable(app, &lane.foreground).is_some()
+        || lane.tool == CurveTool::Point
+    {
         return;
     }
-    let button = if response.drag_started_by(PointerButton::Secondary) { PointerButton::Secondary } else { PointerButton::Primary };
-    if response.drag_started_by(button)
+    let instrument = app.editor.current_track().is_instrument();
+    let press = if lane.tool == CurveTool::Pencil {
+        crate::ui::graph_surface::pencil_press(ui, response, clip)
+    } else {
+        [PointerButton::Primary, PointerButton::Secondary]
+            .into_iter()
+            .find(|&button| response.drag_started_by(button))
+            .zip(
+                ui.input(|i| i.pointer.press_origin())
+                    .filter(|p| clip.contains(*p)),
+            )
+    };
+    if let Some((button, p)) = press
         && app.gesture.is_none()
         && !app.editor.is_editing()
-        && let Some(p) = ui
-            .input(|i| i.pointer.press_origin())
-            .filter(|p| clip.contains(*p))
         && let Some(reference) = app.editor.active_ref().cloned()
     {
         let first = sample(app, canvas, lane, &reference, p);
@@ -62,11 +75,14 @@ pub(super) fn interaction(
             parameter: lane.foreground.clone(),
             tool: lane.tool,
             button,
-            erasing: button == PointerButton::Secondary,
+            erasing: (instrument && app.piano_tool.erasing())
+                || button == PointerButton::Secondary
+                    && (!instrument || crate::ui::instruments::lanes::pencil_selected(app)),
             original,
             points: BTreeMap::from([first]),
             first,
             last: first,
+            extent: (first.0, first.0),
             guard: if app.preferences.snap_graph_points {
                 ticks(app.view.step())
             } else if lane.tool == CurveTool::Line {
@@ -81,31 +97,35 @@ pub(super) fn interaction(
     if !active {
         return;
     }
-    if let Some(p) = response.interact_pointer_pos() {
-        let Some(Gesture::Curve(mut g)) = app.gesture.take() else {
-            unreachable!()
-        };
-        if g.track != app.editor.track || app.editor.active_ref() != Some(&g.reference) {
-            app.editor.cancel();
-            return;
-        }
-        let point = sample(app, canvas, lane, &g.reference, p);
-        if g.tool == CurveTool::Line {
-            g.points.clear();
-            g.points.insert(g.first.0, g.first.1);
-            g.points.insert(point.0, point.1);
-        } else {
-            let left = g.last.0.min(point.0);
-            let right = g.last.0.max(point.0);
-            g.points.retain(|t, _| *t < left || *t > right);
-            g.points.insert(g.last.0, g.last.1);
-            g.points.insert(point.0, point.1);
-        }
-        g.last = point;
-        g.frame = ui.ctx().cumulative_frame_nr();
-        apply(app, &g);
-        app.gesture = Some(Gesture::Curve(g));
+    let Some(Gesture::Curve(mut g)) = app.gesture.take() else {
+        unreachable!()
+    };
+    if g.parameter != lane.foreground
+        || g.track != app.editor.track
+        || app.editor.active_ref() != Some(&g.reference)
+    {
+        app.editor.cancel();
+        return;
     }
+    if g.tool == CurveTool::Pencil {
+        let positions = crate::ui::graph_surface::stroke_positions(ui, g.button);
+        if press.is_some() {
+            let first = g.first;
+            freehand::push(app, &mut g, first, true);
+        }
+        for pos in positions {
+            let point = sample(app, canvas, lane, &g.reference, pos);
+            freehand::push(app, &mut g, point, false);
+        }
+    } else if let Some(pos) = response.interact_pointer_pos() {
+        let point = sample(app, canvas, lane, &g.reference, pos);
+        g.points.clear();
+        g.points.insert(g.first.0, g.first.1);
+        g.points.insert(point.0, point.1);
+        apply(app, &g);
+    }
+    g.frame = ui.ctx().cumulative_frame_nr();
+    app.gesture = Some(Gesture::Curve(g));
     if matches!(&app.gesture, Some(Gesture::Curve(g)) if response.drag_stopped_by(g.button)) {
         complete(app);
         app.gesture = None;
@@ -115,18 +135,41 @@ fn sample(app: &App, canvas: Rect, lane: &Lane, reference: &GroupRef, p: Pos2) -
     let time = crate::ui::graph_points::time(app, beat_at(canvas, &app.view.piano, p.x))
         .max(0)
         .saturating_sub(reference.blick_offset);
-    let (lo, hi) = geometry::lane_range(app,lane);
-    let (allowed_lo, allowed_hi) = super::accepted_parameter_range(app,&lane.foreground);
+    let time = if lane.tool == CurveTool::Pencil
+        && reference.id != app.editor.current_track().main_ref.id
+    {
+        let begin = reference
+            .blick_absolute_begin
+            .saturating_sub(reference.blick_offset);
+        time.clamp(
+            begin,
+            reference
+                .visible_end()
+                .saturating_sub(reference.blick_offset)
+                .max(begin),
+        )
+    } else {
+        time
+    };
+    let (lo, hi) = geometry::lane_range(app, lane);
+    let (allowed_lo, allowed_hi) = super::accepted_parameter_range(app, &lane.foreground);
     let value = (lo + f64::from((canvas.bottom() - p.y) / canvas.height()) * (hi - lo))
         .clamp(allowed_lo, allowed_hi);
-    (time, f64::from(super::editing::snap_zero(app, value, lo, hi, canvas.height()) as f32))
+    (
+        time,
+        f64::from(super::editing::snap_zero(app, value, lo, hi, canvas.height()) as f32),
+    )
 }
 fn apply(app: &mut App, g: &CurveGesture) {
-    let bounded=super::standard_expression_limit(app,&g.parameter).is_some();
-    let (allowed_low,allowed_high)=super::accepted_parameter_range(app,&g.parameter);
-    let guard_value=|time| {
-        let value=f64::from(g.original.sample(time,g.parameter.default_value()as f32));
-        if bounded{value.clamp(allowed_low,allowed_high)}else{value}
+    let bounded = super::standard_expression_limit(app, &g.parameter).is_some();
+    let (allowed_low, allowed_high) = super::accepted_parameter_range(app, &g.parameter);
+    let guard_value = |time| {
+        let value = f64::from(g.original.sample(time, g.parameter.default_value() as f32));
+        if bounded {
+            value.clamp(allowed_low, allowed_high)
+        } else {
+            value
+        }
     };
     let left = *g.points.first_key_value().unwrap().0;
     let right = *g.points.last_key_value().unwrap().0;
@@ -135,8 +178,13 @@ fn apply(app: &mut App, g: &CurveGesture) {
     let low = left.saturating_sub(g.guard).max(begin);
     let high = right.saturating_add(g.guard).min(end);
     let mut curve = g.original.clone();
-    if g.erasing && app.preferences.editor.parameter_erase == crate::ui::settings::EraseBehavior::RemovePoints {
-        curve.points.retain(|point| point.0 < left || point.0 > right);
+    if g.erasing
+        && app.preferences.editor.parameter_erase
+            == crate::ui::settings::EraseBehavior::RemovePoints
+    {
+        curve
+            .points
+            .retain(|point| point.0 < left || point.0 > right);
         *app.editor.group_mut().unwrap().automation_mut(&g.parameter) = curve;
         return;
     }
@@ -151,20 +199,25 @@ fn apply(app: &mut App, g: &CurveGesture) {
         curve.points.retain(|p| p.0 < low || p.0 > high);
     }
     if low < left && add_left {
-        curve.insert(
-            low,
-            guard_value(low),
-        );
+        curve.insert(low, guard_value(low));
     }
     if high > right && add_right {
-        curve.insert(
-            high,
-            guard_value(high),
-        );
+        curve.insert(high, guard_value(high));
     }
     for (&time, &value) in &g.points {
-        let value = if g.erasing { 0.0_f64.clamp(allowed_low, allowed_high) } else { value };
-        curve.insert(time, if bounded{value.clamp(allowed_low,allowed_high)}else{value});
+        let value = if g.erasing {
+            g.parameter.default_value().clamp(allowed_low, allowed_high)
+        } else {
+            value
+        };
+        curve.insert(
+            time,
+            if bounded {
+                value.clamp(allowed_low, allowed_high)
+            } else {
+                value
+            },
+        );
     }
     *app.editor.group_mut().unwrap().automation_mut(&g.parameter) = curve;
 }
@@ -173,7 +226,7 @@ pub fn end_frame(app: &mut App, ctx: &Context) {
         return;
     };
     let cancel = g.frame != ctx.cumulative_frame_nr()
-        || super::parameter_unavailable(app,&g.parameter).is_some()
+        || super::parameter_unavailable(app, &g.parameter).is_some()
         || g.track != app.editor.track
         || app.editor.active_ref() != Some(&g.reference)
         || ctx.input(|i| !i.focused);
@@ -191,14 +244,17 @@ pub fn end_frame(app: &mut App, ctx: &Context) {
 fn complete(app: &mut App) {
     if app.preferences.editor.simplify_freehand_curves
         && let Some(Gesture::Curve(gesture)) = &app.gesture
-        && gesture.tool == CurveTool::Pencil && !gesture.erasing {
+        && gesture.tool == CurveTool::Pencil
+        && (!gesture.erasing
+            || app.preferences.editor.parameter_erase
+                != crate::ui::settings::EraseBehavior::RemovePoints)
+    {
         let parameter = gesture.parameter.clone();
-        let left = *gesture.points.first_key_value().unwrap().0;
-        let right = *gesture.points.last_key_value().unwrap().0;
-        let (low, high) = parameter.range();
+        let left = gesture.extent.0;
+        let right = gesture.extent.1;
         if let Some(group) = app.editor.group_mut() {
             let curve = group.automation_mut(&parameter);
-            curve.points = crate::editor::simplify_span(&curve.points, left, right, ((high - low) * 0.025).max(1e-4));
+            freehand::simplify(&mut curve.points, left, right, &parameter);
         }
     }
     app.editor.finish();

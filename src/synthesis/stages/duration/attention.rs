@@ -115,7 +115,8 @@ impl Window {
             )
         };
 
-        if word(0) != 1 {
+        // SV2 2.3.1 3aa4d0 tests bit zero of the first byte only.
+        if payload[0] & 1 == 0 {
             return Err(VoiceError::new("Unsupported attention window flags"));
         }
         let length = word(4) as usize;
@@ -146,5 +147,22 @@ impl Window {
         } else {
             1.0 - (frame - center) as f32 / self.hop as f32
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Window;
+
+    #[test]
+    fn window_requires_only_the_low_flag_bit() {
+        let mut payload = [1, 0, 0, 0, 32, 0, 0, 0, 8, 0, 0, 0];
+        for flags in [1u32, 3, 0x8000_0001, u32::MAX] {
+            payload[..4].copy_from_slice(&flags.to_le_bytes());
+            let window = Window::parse(&payload).unwrap();
+            assert_eq!((window.length, window.hop), (32, 8));
+        }
+        payload[0] = 2;
+        assert!(Window::parse(&payload).is_err());
     }
 }

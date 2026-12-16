@@ -18,6 +18,7 @@ pub(super) fn phones<'a>(
     let mut phones = track.0.to_vec();
     for phone in &mut phones {phone.start_seconds=phone.predicted_start_seconds;phone.end_seconds=phone.predicted_end_seconds;}
     let model_origin=phones.first().map_or(0.0,|p|p.start_seconds);
+    let mut offsets = vec![None; phones.len()];
     let strength_offset=input.voice.instance_options.get("voice")
         .and_then(|v|v.get("consonantStrength")).and_then(serde_json::Value::as_f64).unwrap_or(0.0) as f32;
     for index in 0..phones.len() {
@@ -50,18 +51,25 @@ pub(super) fn phones<'a>(
             phones[index].boundary_strength=if specified.is_none() && strength_offset==0.0 {predicted}
                 else {f64::from(((specified.unwrap_or(predicted)+f64::from(strength_offset)) as f32).clamp(0.0,1.0))};
         }
-        if index>0 && let Some(offset)=read("leftOffset") {
-            let origin=input.tempo.seconds_at(crate::synthesis::plan::GlobalBlick(current.onset+input.content_offset.0));
-            let frame=((origin+offset-model_origin)/0.005+f64::from_bits(0x3fdf_ffff_ffff_ffff)).trunc();
-            let onset=model_origin+frame*0.005;
-            phones[index].start_seconds=onset.max(phones[index-1].start_seconds+0.005);
-            phones[index-1].end_seconds=phones[index].start_seconds;
-            for right in index+1..phones.len() {
-                phones[right].start_seconds=phones[right].start_seconds.max(phones[right-1].start_seconds+0.005);
-                phones[right-1].end_seconds=phones[right].start_seconds;
+        if index > 0 && let Some(offset) = read("leftOffset") {
+            let origin = input.tempo.seconds_at(crate::synthesis::plan::GlobalBlick(
+                current.onset + input.content_offset.0,
+            ));
+            offsets[index] = Some(origin + f64::from(offset as f32));
+        }
+    }
+    if !r2_std && offsets.iter().any(Option::is_some) {
+        use crate::synthesis::score::{FRAME_SECONDS, phonemes::place_boundaries};
+        let mut boundaries = Vec::with_capacity(phones.len() + 1);
+        boundaries.push(0);
+        boundaries.extend(phones.iter().map(|phone| {
+            ((phone.predicted_end_seconds - model_origin) / FRAME_SECONDS).round() as usize
+        }));
+        if let Ok(true) = place_boundaries(&mut boundaries, model_origin, offsets.into_iter()) {
+            for (phone, pair) in phones.iter_mut().zip(boundaries.windows(2)) {
+                phone.start_seconds = model_origin + pair[0] as f64 * FRAME_SECONDS;
+                phone.end_seconds = model_origin + pair[1] as f64 * FRAME_SECONDS;
             }
-            let last=phones.len()-1;
-            phones[last].end_seconds=phones[last].end_seconds.max(phones[last].start_seconds+0.005);
         }
     }
     Cow::Owned(phones)

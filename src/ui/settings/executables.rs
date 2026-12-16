@@ -45,7 +45,7 @@ pub(super) fn rocoflex(app: &mut App, ui: &mut Ui) {
             None
         },
     );
-    if let Some(error) = crate::ui::rocoflex::diagnostic(app) {
+    if super::search::last_visible(ui) && let Some(error) = crate::ui::rocoflex::diagnostic(app) {
         ui.label(RichText::new(crate::i18n::message(error)).color(crate::ui::theme::MUTED()));
     }
 }
@@ -78,7 +78,7 @@ pub(super) fn audio_converter(app: &mut App, ui: &mut Ui) {
             None
         },
     );
-    if let Some(path) = &app.synthesis.library.settings.audio_converter {
+    if super::search::last_visible(ui) && let Some(path) = &app.synthesis.library.settings.audio_converter {
         ui.add(Label::new(path.display().to_string()).wrap());
     }
 }

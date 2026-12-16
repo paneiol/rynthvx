@@ -97,7 +97,12 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
             1 => &mut settings.horizontal_zoom_reversed,
             _ => &mut settings.vertical_navigation_reversed,
         };
-        toggle(ui, crate::i18n::t("Reversed"), reversed);
+        if super::search::active(ui) {
+            let title = format!("{} ({})", crate::i18n::t(label), crate::i18n::t("Reversed"));
+            toggle(ui, &title, reversed);
+        } else {
+            toggle(ui, crate::i18n::t("Reversed"), reversed);
+        }
     }
     toggle_hint(
         ui,

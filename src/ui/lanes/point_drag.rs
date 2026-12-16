@@ -1,4 +1,5 @@
 use crate::{app::App, model::Automation, ui::piano::Gesture};
+use eframe::egui::Modifiers;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) struct PointDrag {
@@ -6,12 +7,12 @@ pub(super) struct PointDrag {
     points: Vec<(i64, f64)>,
     origin: (i64, f64),
 }
-pub(super) fn begin(app: &mut App, lane: u64, time: i64) {
+pub(super) fn begin(app: &mut App, lane: u64, time: i64, modifiers: Modifiers) {
     if app.gesture.is_some() || app.editor.is_editing() {
         return;
     }
     if !app.parameter_lane.selected.contains(&time) {
-        super::selection::select(app, Some(time), false);
+        super::selection::select(app, Some(time), modifiers.command || modifiers.shift);
     }
     let Some(owner) = &app.parameter_lane.owner else {
         return;
@@ -36,7 +37,7 @@ pub(super) fn begin(app: &mut App, lane: u64, time: i64) {
     });
     app.gesture = Some(Gesture::Parameter { lane });
 }
-pub(super) fn update(app: &mut App, lane: u64, point: (i64, f64)) {
+pub(super) fn update(app: &mut App, lane: u64, point: (i64, f64), modifiers: Modifiers) {
     if !matches!(app.gesture,Some(Gesture::Parameter {lane:active,..}) if active==lane) {
         return;
     }
@@ -50,7 +51,18 @@ pub(super) fn update(app: &mut App, lane: u64, point: (i64, f64)) {
     let (Some(first), Some(last)) = (drag.points.first(), drag.points.last()) else {
         return;
     };
-    let delta = (i128::from(point.0) - i128::from(drag.origin.0)).clamp(
+    let mut horizontal = i128::from(point.0) - i128::from(drag.origin.0);
+    let mut vertical = point.1 - drag.origin.1;
+    match (modifiers.shift, modifiers.command) {
+        (true, true) => {
+            horizontal /= 4;
+            vertical *= 0.25;
+        }
+        (true, false) => horizontal = 0,
+        (false, true) => vertical = 0.0,
+        _ => {}
+    }
+    let delta = horizontal.clamp(
         i128::from(begin) - i128::from(first.0),
         i128::from(end) - i128::from(last.0),
     );
@@ -69,7 +81,7 @@ pub(super) fn update(app: &mut App, lane: u64, point: (i64, f64)) {
     if low - minimum > high - maximum {
         return;
     }
-    let value = (point.1 - drag.origin.1).clamp(low - minimum, high - maximum);
+    let value = vertical.clamp(low - minimum, high - maximum);
     let selected: BTreeSet<_> = drag.points.iter().map(|p| p.0).collect();
     let moved: Vec<_> = drag
         .points

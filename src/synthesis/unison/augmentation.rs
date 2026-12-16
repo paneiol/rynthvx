@@ -24,6 +24,8 @@ pub(crate) fn prepare_members(voice:&PreparedVoice,phrase:&PreparedPhrase,seatin
     if root.type_id!=TYPE || root.payload_bytes!=0 || root.children.is_empty() {
         return Err(VoiceError::new("Selected voice has no supported ensemble timing/pitch model"));
     }
+    let duration_temperature = f64::from(tree.r3.offset_predictor_duration_temperature.unwrap_or(1.0));
+    let pitch_temperature = f64::from(tree.r3.offset_predictor_pitch_temperature.unwrap_or(1.0));
     let notes=&phrase.unison_notes;
     let n=notes.len();
     if n!=phrase.notes.len() || n!=phrase.records.len() || n!=phrase.source_note_ids.len()
@@ -63,8 +65,8 @@ pub(crate) fn prepare_members(voice:&PreparedVoice,phrase:&PreparedPhrase,seatin
         for i in 0..n {
             if i%128==0 {crate::synthesis::execution::checkpoint()?;}
             let seeds=phrase.retake_seeds[i];
-            random[i]=[normal(hashes[i],member,central_duration_seed(&phrase.retake_seeds,i),0x3415_8ee8_41da_03f4),
-                normal(hashes[i],member,seeds.map(|s|s.pitch),0xb578_a886_de24_5e20)];
+            random[i]=[normal(hashes[i],member,central_duration_seed(&phrase.retake_seeds,i),0x3415_8ee8_41da_03f4) * duration_temperature,
+                normal(hashes[i],member,seeds.map(|s|s.pitch),0xb578_a886_de24_5e20) * pitch_temperature];
         }
         let variation = temporal(coefficients, &random)?;
         for (mean, value) in means.iter_mut().zip(&variation) {

@@ -13,8 +13,10 @@ pub(super) fn section(
     default_open: bool,
     actions: impl FnOnce(&mut Ui),
 ) -> bool {
+    let searching = super::super::search::active(ui);
     let key = Id::new(("resources-section", id));
-    let mut open = ui.ctx().data(|data| data.get_temp::<bool>(key)).unwrap_or(default_open);
+    let key = if searching { key.with("search") } else { key };
+    let mut open = ui.ctx().data(|data| data.get_temp::<bool>(key)).unwrap_or(searching || default_open);
     ui.add_space(10.0);
     ui.horizontal(|ui| {
         ui.set_min_height(30.0);

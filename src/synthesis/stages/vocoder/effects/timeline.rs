@@ -1,5 +1,13 @@
 use crate::synthesis::{parameters::{self,VoiceParameters,FrameParameters},score::{PreparedPhrase,PreparedAutomation,FRAME_SECONDS},voice::Result};
 use super::super::excitation::ExcitationFrame;
+use std::sync::Arc;
+use crate::synthesis::voice::r3_config::Settings;
+
+#[derive(Debug)]
+struct Equalizers {
+    harmonic: Vec<f32>,
+    residual_voiced: Vec<f32>,
+}
 
 #[derive(Clone,Debug)]
 pub struct EffectTimeline {
@@ -9,9 +17,13 @@ pub struct EffectTimeline {
     modes:Option<crate::synthesis::vocal_modes::VocalModeCoefficients>,
     first_frame:usize,
     sv1: bool,
+    formant_scale: f32,
+    eq: Option<Arc<Equalizers>>,
 }
-#[derive(Clone,Copy,Debug)]
+#[derive(Clone,Debug)]
 pub struct FrameEffect {
+    eq: Option<Arc<Equalizers>>,
+    voiced: bool,
     pub frame:usize,
     pub parameters:FrameParameters,
     pub f0:f32,
@@ -19,9 +31,20 @@ pub struct FrameEffect {
 }
 impl EffectTimeline {
     pub fn new(phrase:&PreparedPhrase,origin:f64)->Self {
-        Self{voice:phrase.voice_parameters,automation:phrase.automation.clone(),origin,sv1:phrase.sv1_controls.is_some(),
+        Self{formant_scale:1.0,eq:None,voice:phrase.voice_parameters,automation:phrase.automation.clone(),origin,sv1:phrase.sv1_controls.is_some(),
             modes:phrase.mode_coefficients.clone(),first_frame:((origin-phrase.start_seconds)/FRAME_SECONDS).round().max(0.0) as usize}
     }
+    pub(crate) fn configured(mut self, settings: &Settings) -> Self {
+        self.formant_scale = settings.vocoder_formant_scale.unwrap_or(1.0);
+        if settings.vocoder_eq_harmonic.is_some() || settings.vocoder_eq_residual_voiced.is_some() {
+            self.eq = Some(Arc::new(Equalizers {
+                harmonic: settings.vocoder_eq_harmonic.clone().unwrap_or_default(),
+                residual_voiced: settings.vocoder_eq_residual_voiced.clone().unwrap_or_default(),
+            }));
+        }
+        self
+    }
+
     pub fn frame(&self,index:usize,excitation:ExcitationFrame,reference_shape:f32)->FrameEffect {
         let sample = if self.sv1 { parameters::sample_sv1 } else { parameters::sample };
         let mut parameters=sample(self.voice,self.automation.as_ref(),self.origin+index as f64*FRAME_SECONDS);
@@ -29,7 +52,8 @@ impl EffectTimeline {
             let normalizer=modes.normalization_at(self.first_frame+index);
             parameters.primary_gain/=normalizer;parameters.secondary_gain/=normalizer;
         }
-        FrameEffect {frame:index,parameters,f0:excitation.f0_hz,shape:reference_shape}
+        parameters.gender_ratio *= self.formant_scale;
+        FrameEffect {eq:self.eq.clone(),voiced:excitation.voiced,frame:index,parameters,f0:excitation.f0_hz,shape:reference_shape}
     }
 }
 impl FrameEffect {
@@ -40,9 +64,14 @@ impl FrameEffect {
         let p=self.parameters;
         #[cfg(feature="acoustic-diagnostic")]
         let observed=super::diagnostic::selected(self.frame,noise).then(||packed.clone());
-        super::response(&mut packed,self.f0,p.gender_ratio,
+        let eq = match self.eq.as_deref() {
+            Some(eq) if !noise => eq.harmonic.as_slice(),
+            Some(eq) if self.voiced => eq.residual_voiced.as_slice(),
+            _ => &[],
+        };
+        super::response_with_eq(&mut packed,self.f0,p.gender_ratio,
             (!noise).then(||[self.shape,super::changed_shape(self.shape,p.shape_control)]),
-            noise.then(||[((f64::from(p.secondary_gain)+0.1)/(f64::from(p.primary_gain)+0.1)) as f32,p.secondary_gain]))?;
+            noise.then(||[((f64::from(p.secondary_gain)+0.1)/(f64::from(p.primary_gain)+0.1)) as f32,p.secondary_gain]),eq)?;
         #[cfg(feature="acoustic-diagnostic")]
         if let Some(input)=observed {super::diagnostic::capture(self,noise,input,&packed);}
         if !noise {for value in &mut packed {*value*=p.primary_gain;}}

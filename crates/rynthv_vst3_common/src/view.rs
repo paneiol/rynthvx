@@ -112,7 +112,7 @@ impl HasWindowHandle for Win32TargetHandle {
     }
 }
 
-fn current_module_hinstance() -> isize {
+pub(crate) fn current_module_hinstance() -> isize {
     let mut hmodule = HMODULE::default();
     let ok = unsafe {
         GetModuleHandleExW(

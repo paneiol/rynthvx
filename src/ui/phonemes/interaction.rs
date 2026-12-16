@@ -20,6 +20,7 @@ pub struct PhonemeGesture {
     source: PhoneSource,
     note_origin: f64,
     tempo: TempoMapping,
+    timing_bounds: Option<(f64, f64)>,
     initial_onset: f64,
     pointer_origin: f64,
     current: f64,
@@ -139,6 +140,7 @@ pub(super) fn show(app: &mut App, ui: &Ui, response: &Response, canvas: Rect, ce
             source,
             note_origin,
             tempo: cell.input.tempo.clone(),
+            timing_bounds: cell.timing_bounds,
             initial_onset: cell.phone.start_seconds,
             pointer_origin,
             current: cell.phone.start_seconds,
@@ -219,6 +221,9 @@ pub(super) fn show(app: &mut App, ui: &Ui, response: &Response, canvas: Rect, ce
                     p.x,
                 ))));
                 g.current = g.initial_onset + (now - g.pointer_origin);
+                if let Some((start, end)) = g.timing_bounds {
+                    g.current = g.current.clamp(start, end);
+                }
                 let value = (g.current - g.note_origin) as f32;
                 if let Err(error) = app.editor.set_phoneme_attribute(
                     &g.reference.group_id,

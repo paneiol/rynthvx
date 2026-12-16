@@ -106,9 +106,11 @@ pub(super) fn validate(value: &Value, family: VoiceFamily) -> Result<()> {
     validate_seeds(takes.active().seeds(), family)
 }
 
-pub(super) fn validate_instance(value: &Value) -> Result<()> {
+pub(super) fn validate_instance(value: &Value, family: VoiceFamily) -> Result<()> {
     let takes = TakeSet::from_value(value).map_err(VoiceError::new)?;
-    if takes.active().seeds() != RetakeSeeds::default() {
+    // SV2 2.3.1 builds the R3 record from the active note take (0x9b2d70).
+    // Keep the instance metadata without mixing it into the note seeds.
+    if family != VoiceFamily::Sv2 && takes.active().seeds() != RetakeSeeds::default() {
         return Err(VoiceError::new(
             "Note group instance retakes are unsupported; use note retakes.",
         ));
@@ -169,6 +171,34 @@ mod tests {
             attributes: Extra::new(),
             extensions,
         }
+    }
+
+    #[test]
+    fn r3_instance_retakes_preserve_active_note_seeds() {
+        let group = serde_json::json!({
+            "activeTakeId": 1,
+            "takes": [
+                crate::model::Take::default(),
+                {"id": 1, "liked": false, "seedDuration": 4, "seedPitch": 5, "seedTimbre": 6}
+            ]
+        });
+        validate_instance(&group, VoiceFamily::Sv2).unwrap();
+        assert!(validate_instance(&group, VoiceFamily::Sv1).is_err());
+        assert!(validate_instance(&Value::Null, VoiceFamily::Sv2).is_err());
+        let mut note = test_note(Extra::new());
+        let mut instance = Extra::new();
+        instance.insert("takes".into(), group);
+        note.extensions.insert("takes".into(), serde_json::json!({
+            "activeTakeId": 2,
+            "takes": [
+                crate::model::Take::default(),
+                {"id": 2, "liked": false, "seedDuration": 1, "seedPitch": 2, "seedTimbre": 3}
+            ]
+        }));
+        assert_eq!(
+            note_seeds(&note, &instance, VoiceFamily::Sv2).unwrap(),
+            RetakeSeeds { duration: 1, pitch: 2, timbre: 3 }
+        );
     }
 
     #[test]
