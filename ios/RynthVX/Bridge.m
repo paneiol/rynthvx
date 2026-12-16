@@ -47,7 +47,32 @@ static NSString *RynthvxDocumentsPath(void) {
 
 static UIViewController *RynthvxTopViewController(void) {
     UIWindow *window = nil;
+    // LiveContainer can expose more than one key window/scene to the guest
+    // process. Presenting on anything other than winit's own window can leave
+    // the picker invisible while Rust waits for its delegate callback.
+    Class winitWindowClass = NSClassFromString(@"WinitUIWindow");
+    if (winitWindowClass) {
+        for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+            if (![scene isKindOfClass:[UIWindowScene class]]) {
+                continue;
+            }
+            for (UIWindow *candidate in ((UIWindowScene *)scene).windows) {
+                if ([candidate isKindOfClass:winitWindowClass]) {
+                    window = candidate;
+                    if (candidate.isKeyWindow) {
+                        break;
+                    }
+                }
+            }
+            if (window.isKeyWindow) {
+                break;
+            }
+        }
+    }
     for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+        if (window) {
+            break;
+        }
         if (![scene isKindOfClass:[UIWindowScene class]]) {
             continue;
         }
@@ -56,9 +81,6 @@ static UIViewController *RynthvxTopViewController(void) {
                 window = candidate;
                 break;
             }
-        }
-        if (window) {
-            break;
         }
     }
 #pragma clang diagnostic push
@@ -86,9 +108,10 @@ static void RynthvxPumpRunLoop(BOOL (^isFinished)(void)) {
     NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:RynthvxDialogTimeout];
     while (!isFinished() && deadline.timeIntervalSinceNow > 0) {
         @autoreleasepool {
-            // Common modes include UITrackingRunLoopMode, so the presented
-            // picker/alert keeps scrolling smoothly while we wait.
-            [[NSRunLoop currentRunLoop] runMode:NSRunLoopCommonModes
+            // Drive a concrete run-loop mode. NSRunLoopCommonModes describes
+            // a set of modes and is not reliable for servicing UIKit's picker
+            // completion callbacks when passed to runMode:beforeDate:.
+            [[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode
                                      beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.02]];
         }
     }
