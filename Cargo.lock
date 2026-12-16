@@ -3469,7 +3469,7 @@ dependencies = [
 
 [[package]]
 name = "rynthvx-ios-shell"
-version = "1.1.0"
+version = "1.2.2"
 dependencies = [
  "log",
  "rynthvx",

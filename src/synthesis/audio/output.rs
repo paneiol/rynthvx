@@ -188,3 +188,102 @@ pub(crate) fn buffer_size(supported: &cpal::SupportedBufferSize, settings: &Outp
         }
     }
 }
+
+/// iOS smoke diagnostic: open the default output stream, let CoreAudio pull
+/// frames for a short period, and report the negotiated format and callback
+/// count. Driven by `RYNTHVX_IOS_AUDIO_PROBE=1` from the simulator smoke (the
+/// app's `AVAudioSession` is configured by the Objective-C launcher first).
+#[cfg(target_os = "ios")]
+pub fn probe_output(seconds: f32) -> Result<String, String> {
+    use cpal::traits::StreamTrait;
+    use std::sync::{
+        Arc, Mutex,
+        atomic::{AtomicU64, Ordering},
+    };
+
+    let settings = OutputSettings::default();
+    let device = device(&settings).map_err(|error| error.to_string())?;
+    let supported = stream_config(&device, &settings).map_err(|error| error.to_string())?;
+    let format = supported.sample_format();
+    let mut config = supported.config();
+    config.buffer_size = buffer_size(supported.buffer_size(), &settings);
+    let summary = format!(
+        "{} Hz, {} ch, {format:?}, {:?}",
+        config.sample_rate, config.channels, config.buffer_size
+    );
+    let frames = Arc::new(AtomicU64::new(0));
+    let callbacks = Arc::new(AtomicU64::new(0));
+    let errors = Arc::new(Mutex::new(Vec::<String>::new()));
+    let error_callback = {
+        let errors = Arc::clone(&errors);
+        move |error: cpal::Error| {
+            if let Ok(mut errors) = errors.lock() {
+                errors.push(error.to_string());
+            }
+        }
+    };
+    let stream = match format {
+        cpal::SampleFormat::F32 => {
+            probe_stream::<f32>(&device, config, &frames, &callbacks, error_callback)
+        }
+        cpal::SampleFormat::I16 => {
+            probe_stream::<i16>(&device, config, &frames, &callbacks, error_callback)
+        }
+        cpal::SampleFormat::U16 => {
+            probe_stream::<u16>(&device, config, &frames, &callbacks, error_callback)
+        }
+        other => return Err(format!("{summary}: unsupported sample format {other:?}")),
+    }
+    .map_err(|error| format!("{summary}: cannot create output stream: {error}"))?;
+    stream
+        .play()
+        .map_err(|error| format!("{summary}: cannot start output stream: {error}"))?;
+    let mut waited = 0.0_f32;
+    while waited < seconds && frames.load(Ordering::Acquire) == 0 {
+        std::thread::sleep(std::time::Duration::from_millis(25));
+        waited += 0.025;
+    }
+    let rendered = frames.load(Ordering::Acquire);
+    let callbacks = callbacks.load(Ordering::Acquire);
+    let errors = errors
+        .lock()
+        .map(|errors| errors.join("; "))
+        .unwrap_or_default();
+    if rendered == 0 {
+        return Err(format!(
+            "{summary}: no audio callbacks within {seconds:.1}s{}",
+            if errors.is_empty() {
+                String::new()
+            } else {
+                format!(" ({errors})")
+            }
+        ));
+    }
+    if !errors.is_empty() {
+        return Err(format!("{summary}: stream reported errors: {errors}"));
+    }
+    Ok(format!("{summary}: {rendered} frames in {callbacks} callbacks"))
+}
+
+#[cfg(target_os = "ios")]
+fn probe_stream<T: cpal::SizedSample>(
+    device: &cpal::Device,
+    config: cpal::StreamConfig,
+    frames: &std::sync::Arc<std::sync::atomic::AtomicU64>,
+    callbacks: &std::sync::Arc<std::sync::atomic::AtomicU64>,
+    error_callback: impl FnMut(cpal::Error) + Send + 'static,
+) -> Result<cpal::Stream, cpal::Error> {
+    use std::sync::atomic::Ordering;
+    let frames = std::sync::Arc::clone(frames);
+    let callbacks = std::sync::Arc::clone(callbacks);
+    device.build_output_stream(
+        config,
+        move |output: &mut [T], _| {
+            output.fill(T::EQUILIBRIUM);
+            frames.fetch_add(output.len() as u64, Ordering::AcqRel);
+            callbacks.fetch_add(1, Ordering::AcqRel);
+        },
+        error_callback,
+        Some(std::time::Duration::from_secs(3)),
+    )
+}

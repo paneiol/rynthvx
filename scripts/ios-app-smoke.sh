@@ -176,13 +176,43 @@ PY
 collect_logs
 xcrun simctl terminate "$SIM_UDID" "$BUNDLE_ID" >"$OUT_DIR/terminate.log" 2>&1 || true
 
-python3 - "$OUT_DIR/summary.json" "$SIM_UDID" "$APP_PATH" "$BUNDLE_ID" "$PID" "$OUT_DIR/app.png" <<'PY'
+# Headless Phase 3 probe: relaunch the same app with RYNTHVX_IOS_AUDIO_PROBE=1
+# (passed through simctl's SIMCTL_CHILD_ prefix). It configures the
+# AVAudioSession, opens the CoreAudio output stream and counts frames
+# rendered, and creates a CoreMIDI client, then exits on its own.
+echo "==> Running audio/MIDI probe (CoreAudio output + CoreMIDI client)"
+PROBE_LOG="$OUT_DIR/audio-probe.log"
+SIMCTL_CHILD_RYNTHVX_IOS_AUDIO_PROBE=1 \
+  xcrun simctl launch --console "$SIM_UDID" "$BUNDLE_ID" >"$PROBE_LOG" 2>&1 &
+PROBE_JOB=$!
+PROBE_WAITED=0
+while kill -0 "$PROBE_JOB" 2>/dev/null && [ "$PROBE_WAITED" -lt 60 ]; do
+  sleep 0.5
+  PROBE_WAITED=$((PROBE_WAITED + 1))
+done
+if kill -0 "$PROBE_JOB" 2>/dev/null; then
+  echo "audio/MIDI probe timed out; terminating"
+  xcrun simctl terminate "$SIM_UDID" "$BUNDLE_ID" >/dev/null 2>&1 || true
+fi
+wait "$PROBE_JOB" 2>/dev/null || true
+cat "$PROBE_LOG" || true
+AUDIO_PROBE="failed"
+if grep -q '\[rynthvx-ios-probe\] result=PASS' "$PROBE_LOG"; then
+  AUDIO_PROBE="passed"
+else
+  # Informational for now: CI simulators may lack a usable audio device.
+  # The result is recorded in summary.json and the full log is uploaded.
+  echo "::warning::audio/MIDI probe did not pass (see audio-probe.log)"
+fi
+echo "Audio/MIDI probe: $AUDIO_PROBE"
+
+python3 - "$OUT_DIR/summary.json" "$SIM_UDID" "$APP_PATH" "$BUNDLE_ID" "$PID" "$OUT_DIR/app.png" "$AUDIO_PROBE" <<'PY'
 import json
 import os
 import sys
 import time
 
-path, udid, app, bundle_id, pid, screenshot = sys.argv[1:7]
+path, udid, app, bundle_id, pid, screenshot, audio_probe = sys.argv[1:8]
 summary = {
     "schema": 1,
     "timestamp_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
@@ -192,6 +222,7 @@ summary = {
     "launched_pid": int(pid),
     "process_alive_after_startup": True,
     "screenshot_bytes": os.path.getsize(screenshot),
+    "audio_midi_probe": audio_probe,
     "status": "passed",
 }
 with open(path, "w", encoding="utf-8", newline="\n") as handle:

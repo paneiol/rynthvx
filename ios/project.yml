@@ -30,7 +30,7 @@ targets:
           -framework CoreGraphics -framework QuartzCore -framework Metal
           -framework MetalKit -framework CoreVideo -framework CoreMedia
           -framework AudioToolbox -framework CoreAudio -framework AVFoundation
-          -framework Security
+          -framework CoreMIDI -framework Security
 schemes:
   RynthVX:
     build:
