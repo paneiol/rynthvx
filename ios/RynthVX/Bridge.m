@@ -379,7 +379,7 @@ static int RynthvxMessageMain(const char *title,
             }]];
         }
         [presenter presentViewController:alert animated:NO completion:nil];
-        RynthvPumpRunLoop(^BOOL {
+        RynthvxPumpRunLoop(^BOOL {
             return done;
         });
         if (!done) {
