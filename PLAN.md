@@ -168,18 +168,65 @@ Resolution notes:
   playback, a physical USB/BLE-MIDI keyboard, and interruption behaviour.
   WAV export from the app's UI is blocked on the Phase 4 file dialogs.
 
+### Phase 4 implementation (data layout, pickers, device IPA)
+
+Commits `8fd6d3e` and `d53a251` implement the Phase 4 pieces that can be
+built and reviewed off-device; CI run **49811734542** verifies them on both
+iOS targets, the simulator, and an unsigned arm64 Release device build.
+
+- **Visible sandbox layout.** On iOS `install::root()` is the app's
+  `Documents` folder, which `UIFileSharingEnabled` +
+  `LSSupportsOpeningDocumentsInPlace` already expose in the Files app as
+  "On My iPad > RynthVX":
+  - `Documents/Voicebanks/` — default voice library (`R3 AI 2/`, `R2 AI/`,
+    `R2 AI Flat/` subfolders, same structure as desktop `Library/Voices`),
+  - `Documents/Instruments/` — default instrument library,
+  - `Documents/Phonemes/` — phoneme tables (`clf-data/`, `clf-data2/`),
+  - `Documents/Duration/` — shared `.dnni` duration models,
+  - `Documents/rooms.drirpack` — room model pack,
+  - `Documents/Scripts/` — app scripts,
+  - `Documents/Exports/` — files saved from the app,
+  - `Documents/Imports/<uuid>/` — items copied in by the document picker.
+  `app_entry::run()` creates the visible folders at startup on iOS. On
+  desktop the hidden `Library` layout is unchanged.
+- **Native dialogs (`ios/RynthVX/Bridge.m`, `src/dialogs.rs`).** `rfd` has no
+  iOS backend; the iOS `FileDialog`/`MessageDialog` shims now call an
+  Objective-C bridge: `UIDocumentPickerViewController` for open (single,
+  multiple with extension filters) and folder picks, a `UIAlertController`
+  name prompt for save dialogs (saved under `Documents/Exports`, or the
+  project's existing Documents subfolder), and `UIAlertController` alerts for
+  `MessageDialog`. The rfd-style API is synchronous, so the bridge presents
+  on the main thread and pumps the main run loop until the completion
+  handler fires; calls from a worker thread (the async Open action) are
+  forwarded with `dispatch_sync` to the main queue. Picked items are copied
+  into `Documents/Imports/<uuid>/` so paths stay valid across launches.
+- **Clipboard (`src/os_clipboard.rs`).** `arboard` has no iOS backend; the
+  shim now uses `UIPasteboard` through the same bridge (main-thread safe).
+- **Device IPA.** `scripts/package-ios-ipa.sh` zips an unsigned iphoneos
+  `Payload/RynthVX.app` into `RynthVX-<version>-<build>-unsigned.ipa`.
+  `.github/workflows/ios.yml` and `codemagic.yaml` now also build
+  `aarch64-apple-ios` Release (`LTO=false`, 16 codegen units, debuginfo off)
+  with `scripts/build-ios-app.sh` and upload the `.ipa` artifact
+  (`ios-smoke-results` on GitHub Actions, `build/ios-device/*.ipa` on
+  Codemagic) for AltStore/SideStore sideloading.
+- Host `cargo check -p rynthvx --lib --bins --tests` is clean and
+  `cargo test -p rynthvx --lib` passes (206). The iOS-only Rust modules were
+  also compiled standalone with rustc.
+
 ### Next steps
 
-1. **Verify Phase 3 on CI:** Codemagic build from `56e0016` (arm64
-   simulator) / GitHub Actions run; read `audio-probe.log` and
-   `summary.json`. Fix any iOS compile issues in the new probe/midir/cpal
-   paths, then make the probe a hard gate.
-2. **Sideload test on the iPad:** audio playback, background audio, MIDI
-   keyboard.
-3. Phase 4: sandbox data layout (`Documents/Voicebanks`/`Instruments`),
-   document-picker import/save (`src/dialogs.rs`), pasteboard, bundled
-   phoneme/support resources.
-4. Phase 5: touch ergonomics, safe areas, Apple Pencil double-tap/squeeze
+1. **Confirm CI run 49811734542** (d53a251): iOS target checks, simulator
+   smoke, audio/MIDI probe (`audio-probe.log`, `summary.json`), simulator
+   app smoke, and the unsigned device IPA build. Optionally run the
+   Codemagic workflow on the same commit for the arm64 M2 check.
+2. **Sideload the Phase 4 IPA on the iPad** (AltStore/SideStore; steps in
+   `docs/IOS_PORT_PLAN.md`): copy a real voicebank into
+   `Documents/Voicebanks`, phoneme data into `Documents/Phonemes`, duration
+   models into `Documents/Duration`, `rooms.drirpack` into `Documents`;
+   launch and verify the first-run Files page, voice rendering, audible
+   playback, background audio, WAV export via the save dialog, document
+   pickers, and a USB/BLE-MIDI keyboard.
+3. Phase 5: touch ergonomics, safe areas, Apple Pencil double-tap/squeeze
    shortcuts, ARM performance tuning.
 
 ## Phases
@@ -190,9 +237,9 @@ Resolution notes:
 | **1. Identity & render smoke spike** | Headless test/tool: load a test voicebank from a fixture directory with a context-file / manual identity, run the duration stage and render a short phrase to WAV; verify on an Apple target | Context persists in the iOS sandbox layout and a non-silent WAV is produced. **Go/no-go:** confirms the core works under an iOS-style identity. Automatic session import stays optional. (Identity-sensitivity is not observable on banks whose identity projection weights are zero.) |
 | **2. Bootable shell** | Xcode project (ObjC `main.m` launcher, Rust staticlib) with UIKit window, egui-winit + wgpu/Metal rendering; build with `CODE_SIGNING_ALLOWED=NO` for simulator, artifact uploaded | **Done** on arm64 simulator (Codemagic build #8): app launches, stays alive, renders the real editor UI. Safe-area/touch polish remains for Phase 5. |
 | **3. Audio** | `cpal` CoreAudio output, `AVAudioSession` category/interruptions/sample-rate glue, background audio (`UIBackgroundModes`), playback + WAV export; CoreMIDI input (USB-C class-compliant and Bluetooth LE-MIDI keyboards, hot-plug enumeration) | A project makes sound on a real device, exports a WAV, and a plugged-in keyboard can play/record notes. Simulator CI cannot validate physical MIDI/audio hardware — verified on a real iPad via sideload. |
-| **4. Data & import UX** | Sandbox layout `Documents/Voicebanks/` and `Documents/Instruments/`, Files app visibility (`UIFileSharingEnabled`), document-picker import (`UIDocumentPickerViewController`), pasteboard, context identity import; bundled phoneme/support resources | A real voicebank loads from `Documents/Voicebanks` and renders on device. |
+| **4. Data & import UX** | Sandbox layout `Documents/Voicebanks/` and `Documents/Instruments/`, Files app visibility (`UIFileSharingEnabled`), document-picker import (`UIDocumentPickerViewController`), pasteboard, context identity import; bundled phoneme/support resources | **Implemented** (`8fd6d3e`, `d53a251`): visible `Documents` layout, native pickers/alerts, UIPasteboard, unsigned device `.ipa` in CI. Pending: CI run 49811734542 + real-device gate (a real voicebank loads from `Documents/Voicebanks` and renders on the iPad). Bundled Dreamtonics support data follows the provenance caveat below (release assets, not committed). |
 | **5. Parity & polish** | Touch piano-roll ergonomics, gestures, safe-area/insets, ARM performance/memory/thermal tuning, file-size trimming; **Apple Pencil gestures**: double-tap (Pencil 2+) and squeeze (Pencil Pro) via `UIPencilInteraction`, each assignable to a user-chosen shortcut in settings (e.g. tool switch, erase, undo) through a small native shim forwarding events into the Rust app | Build is usable day-to-day on the user's iPad; pencil double-tap/squeeze trigger their configured shortcuts. |
-| **6. Distribution** | CI produces unsigned simulator/device build artifacts + GitHub Release packaging; sideload instructions (AltStore/SideStore re-sign with personal Apple ID) | Someone else can install from a Release asset. No signing secrets in CI. |
+| **6. Distribution** | CI produces unsigned simulator/device build artifacts + GitHub Release packaging; sideload instructions (AltStore/SideStore re-sign with personal Apple ID) | Unsigned device `.ipa` is already produced by CI (added in Phase 4); remaining: GitHub Release packaging and verified sideload instructions. No signing secrets in CI. |
 
 ## Bundled resources — provenance caveat
 

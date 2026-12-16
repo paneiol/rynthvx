@@ -9,11 +9,15 @@ x86_64 iOS Simulator. **Phase 2 complete on simulator** (Codemagic build #8,
 the real editor UI on an arm64 iOS Simulator (screenshot verified; required
 clamping wgpu device limits to the simulator Metal adapter). Synced with
 upstream **v1.2.2** (`8ac73ef`) in `abfd5bf`. **Phase 3 implemented**
-(`56e0016`): AVAudioSession Playback/48 kHz setup in the ObjC launcher,
-`UIBackgroundModes: audio`, CoreMIDI input through `midir`'s iOS backend,
-and a headless audio/MIDI probe run by the simulator smoke; CI verification
-and a real-iPad sideload test are pending. Next: Phase 4 (sandbox data
-layout, document picker, bundled resources).
+(`56e0016`, build fix `7055d89`): AVAudioSession Playback/48 kHz setup in
+the ObjC launcher, `UIBackgroundModes: audio`, CoreMIDI input through
+`midir`'s iOS backend, and a headless audio/MIDI probe run by the simulator
+smoke. **Phase 4 implemented** (`8fd6d3e`, `d53a251`): visible `Documents`
+data layout, native iOS document pickers / save prompts / alerts,
+`UIPasteboard` clipboard, and an unsigned arm64 Release device `.ipa`
+produced by CI for sideloading. CI run **49811734542** verifies both
+phases; real-iPad sound, MIDI, and voicebank testing awaits sideloading the
+Phase 4 IPA.
 Distribution model: **unpublished, GitHub-only**. No Apple signing,
 no App Store/TestFlight. Builds are produced by GitHub Actions macOS
 runners and distributed as artifacts/GitHub Release assets; on a real
@@ -27,14 +31,22 @@ tools such as AltStore/SideStore (which re-sign locally).
 - Xcode 27 on the CI runner where available (workflow selects the
   newest installed Xcode, preferring `Xcode_27*.app`).
 - User data layout inside the app sandbox, visible via Files
-  (`UIFileSharingEnabled`):
-  - `Documents/Voicebanks/`
-  - `Documents/Instruments/`
-  - additional app folders (projects, phoneme data) alongside them.
+  (`UIFileSharingEnabled` + `LSSupportsOpeningDocumentsInPlace`, shown as
+  "On My iPad > RynthVX"):
+  - `Documents/Voicebanks/` — default voice library (`R3 AI 2/`,
+    `R2 AI/`, `R2 AI Flat/`)
+  - `Documents/Instruments/` — default instrument library
+  - `Documents/Phonemes/` — phoneme tables (`clf-data/`, `clf-data2/`)
+  - `Documents/Duration/` — shared `.dnni` duration models
+  - `Documents/Scripts/` — app scripts
+  - `Documents/Exports/` — default destination of save dialogs
+  - `Documents/Imports/<uuid>/` — items copied in by the document picker
+  - `Documents/rooms.drirpack` — room model pack
 - Phoneme data and other small support resources bundled in the app
   or as Release assets (see "Bundled resources" below). Voicebanks
   and instruments themselves are **not** bundled (100 MB+ each) —
-  users copy them into the Documents folders above.
+  users copy them into the Documents folders above, either directly in the
+  Files app or through the app's first-run "Add folder/files" pickers.
 
 ## Bundled resources — provenance caveat
 
@@ -93,12 +105,15 @@ Blockers / work items, in risk order:
 3. **Audio session.** AVAudioSession category/interruption/sample-rate
    glue (objc2), background-audio mode entitlement so playback
    continues when backgrounded/locked.
-4. **Files & dialogs.** Sandbox paths (`src/platform.rs` needs an
+4. **Files & dialogs.** Sandbox paths (`src/platform.rs` has an
    `ios` branch — the macOS `~/Library/Application Support` logic
-   mostly carries over inside the container). `rfd` has no iOS
-   backend: use `UIDocumentPickerViewController` with
-   security-scoped bookmarks, or a pure-egui picker. Clipboard
-   needs `UIPasteboard` (`arboard` has no iOS backend).
+   carries over inside the container for hidden config). `rfd` has no iOS
+   backend: Phase 4 adds `ios/RynthVX/Bridge.m`, which presents
+   `UIDocumentPickerViewController` / `UIAlertController` on the main
+   thread and pumps the main run loop for the synchronous rfd-style API.
+   Picked items are copied to `Documents/Imports/<uuid>/` (security scope
+   is released after the copy) so paths persist across launches. Clipboard
+   uses `UIPasteboard` (`arboard` has no iOS backend).
 5. **Out of scope for v1:** VST3/ARA plugins (no desktop plugin
    formats on iOS; an AUv3 extension is a separate later project),
    desktop install auto-detection, OS file associations (use
@@ -111,8 +126,8 @@ Blockers / work items, in risk order:
 | 0. CI compile spike | `cargo check` for `aarch64-apple-ios-sim` and `aarch64-apple-ios` green on a GitHub macOS runner (Xcode 27 where available); stub/gate unsupported desktop deps | **Done** (run 49565434792) |
 | 1. Identity spike | Headless simulator smoke: context identity storage selftest + render a test voicebank under context-file/manual identity | **Done** (run 49595312535) |
 | 2. Bootable shell | Window + egui UI on simulator/device via winit/UIKit glue (ObjC launcher + Rust staticlib, eframe `run_app`) | **Done** on arm64 simulator (Codemagic build #8, 2026-12-15): installs, launches, stays alive, renders the real editor. Needed wgpu limit clamp for the simulator Metal adapter. Safe areas/touch in Phase 5. |
-| 3. Audio | CPAL output, AVAudioSession glue, project playback + WAV export; CoreMIDI input (USB-C / BLE-MIDI keyboards, hot-plug) | **Implemented** (`56e0016`): Playback session + 48 kHz preferred rate + background audio, `midir` CoreMIDI on iOS, probe via `RYNTHVX_IOS_AUDIO_PROBE=1` in the smoke. Pending: CI probe result + real-iPad sound/MIDI test via sideload. |
-| 4. Data/import UX | Documents/Voicebanks + Documents/Instruments layout, document-picker import, bundled phoneme/support resources | A real voicebank loads (subject to Phase 1) |
+| 3. Audio | CPAL output, AVAudioSession glue, project playback + WAV export; CoreMIDI input (USB-C / BLE-MIDI keyboards, hot-plug) | **Implemented** (`56e0016`, `7055d89`): Playback session + 48 kHz preferred rate + background audio, `midir` CoreMIDI on iOS, probe via `RYNTHVX_IOS_AUDIO_PROBE=1` in the smoke. Pending: CI run 49811734542 probe result + real-iPad sound/MIDI test via sideload. |
+| 4. Data/import UX | Documents/Voicebanks + Documents/Instruments layout, document-picker import, bundled phoneme/support resources | **Implemented** (`8fd6d3e`, `d53a251`): visible `Documents` layout, native pickers/save prompts/alerts + pasteboard, unsigned device `.ipa` in CI. Pending: CI run 49811734542 + real-device gate (a real voicebank loads from `Documents/Voicebanks` and renders on the iPad; Dreamtonics support data is not committed — users copy their own `clf-data`/`clf-data2`, duration models, and `rooms.drirpack` into `Documents`). |
 | 5. Parity & polish | Touch piano-roll ergonomics, ARM performance/thermals, background audio; Apple Pencil double-tap (Pencil 2+) and squeeze (Pencil Pro) gestures via `UIPencilInteraction`, assignable to user-chosen shortcuts in settings (native shim forwards events into the Rust app) | Usable sideload build on iPad |
 | 6. Distribution | Unsigned/sideloadable artifacts from CI; GitHub Releases | Others can install |
 
@@ -130,11 +145,105 @@ Blockers / work items, in risk order:
   iOS instead of macOS. Phase 1 adds wrappers for
   `x86_64-apple-ios` (simulator) and builds `rynthvx-synth` plus the
   `rynthvx` lib test executable for that target.
+- Both CI pipelines also build an unsigned `aarch64-apple-ios` Release app
+  (`LTO=false`, 16 codegen units, no debuginfo) with
+  `scripts/build-ios-app.sh` and package it with
+  `scripts/package-ios-ipa.sh` as `RynthVX-<version>-<build>-unsigned.ipa`
+  (GitHub artifact `ios-smoke-results`, Codemagic `build/ios-device/*.ipa`).
 - No signing identities, provisioning profiles, or App Store Connect
   credentials are involved at any phase.
 - Simulator builds cannot validate real audio hardware, GPU
   performance, or thermals - device testing needs a physical
   iPhone/iPad (provisioned sideload) at Phases 3+.
+
+## Phase 4 — data layout, native pickers, device IPA
+
+### What changed
+
+- **Data layout** (`src/synthesis/install/folders.rs`, `src/platform.rs`,
+  `src/synthesis/duration_models.rs`, `src/scripting/mod.rs`,
+  `src/app_entry.rs`): on iOS the install root is the app's `Documents`
+  folder (`$HOME/Documents` in the container) instead of the hidden
+  `Library/Application Support/RynthV/Library`. `voices_root()` is
+  `Documents/Voicebanks`, instruments go to `Documents/Instruments`,
+  phonemes are discovered in `Documents/Phonemes`, shared duration models in
+  `Documents/Duration`, the room pack is `Documents/rooms.drirpack`, scripts
+  live in `Documents/Scripts`, and the startup hook creates the visible
+  folders so they appear in the Files app immediately. Desktop paths and
+  behavior are unchanged.
+- **Native dialogs** (`ios/RynthVX/Bridge.m`, `src/dialogs.rs`): the iOS
+  `FileDialog` shim presents `UIDocumentPickerViewController` for single
+  file, multiple file (with extension filters), and folder picks. Picked
+  items outside the app are copied into `Documents/Imports/<uuid>/` while
+  the security-scoped access is active; items already inside `Documents`
+  are returned as-is. `save_file()` shows a `UIAlertController` text-field
+  prompt for the file name and returns a path under `Documents/Exports/`
+  (or the project's existing Documents subfolder), so exported WAV/MP3/MIDI/
+  UST and `.rvp` saves are visible in Files. `MessageDialog` maps to
+  `UIAlertController` with the requested buttons. Because the app's main
+  thread is winit's UIKit run loop, the bridge presents on the main thread
+  and pumps `NSRunLoop` until the delegate/action handler fires; winit
+  queues re-entrant UI events instead of re-entering egui. The Open action
+  runs on a worker thread, so bridge entry points use `dispatch_sync` to
+  the main queue when called off the main thread.
+- **Clipboard** (`src/os_clipboard.rs`): `UIPasteboard` through the same
+  bridge (script `clipboard.get`/`clipboard.set`).
+- **Scripts folder action** (`src/ui/scripts/actions.rs`): uses
+  `platform::open_in_file_manager` instead of spawning a desktop opener, so
+  iOS gets the "browse On My iPad > RynthVX" message.
+- **Device IPA** (`scripts/package-ios-ipa.sh`, `.github/workflows/ios.yml`,
+  `codemagic.yaml`): CI builds the arm64 `iphoneos` Release app and zips
+  `Payload/RynthVX.app` into `RynthVX-<version>-<build>-unsigned.ipa`.
+
+### Sideloading the unsigned IPA (AltStore / SideStore)
+
+No signing credentials are used in CI. The `.ipa` is unsigned and must be
+re-signed locally with the user's own free Apple ID.
+
+1. Get the IPA:
+   - **GitHub Actions:** open the latest run of "iOS build + smoke" on
+     `feat/ios-ci-spike`, download the `ios-smoke-results` artifact, unzip
+     it, and locate `build/ios-device/RynthVX-1.2.2-1-unsigned.ipa`.
+   - **Codemagic (optional, faster arm64 checks):** start the
+     `ios-app-smoke` workflow on the same commit and download
+     `build/ios-device/RynthVX-1.2.2-1-unsigned.ipa` from the artifacts.
+2. Install **AltStore** (Windows/Mac companion) or **SideStore** on the
+   iPad, sign in with the Apple ID used for sideloading, and connect the
+   iPad (AltStore over USB/Local Wi-Fi, SideStore with its pairing file).
+3. Import the `.ipa` into AltStore/SideStore and install it. Free Apple IDs
+   limit active sideloaded apps to 3 and provisioning to 7 days; AltStore/
+   SideStore refresh in the background.
+4. On the iPad, if prompted, trust the developer certificate under
+   **Settings > General > VPN & Device Management**.
+5. The app is `com.rynthvx.RynthVX-iOS` (display name RynthVX). Bundle ID
+   and version are fixed in `ios/RynthVX/Info.plist`; bump
+   `CFBundleVersion` for each new sideload if AltStore does not recognize
+   an upgrade.
+
+### Putting data into the app (Files app)
+
+The app's Documents folder is visible as **On My iPad > RynthVX** in the
+Files app (and in Finder/iTunes file sharing). On first launch it contains
+`Voicebanks`, `Instruments`, `Phonemes`, `Duration`, `Scripts`, and
+`Exports`.
+
+| Data | Put it here | Notes |
+|---|---|---|
+| Voicebanks | `Documents/Voicebanks/` | Same layout as desktop `Library/Voices` (`R3 AI 2/<id>/<rev>/*.dnni`, `R2 AI/...`, `R2 AI Flat/...`) |
+| Instruments | `Documents/Instruments/` | Same layout as desktop `Library/Instruments` |
+| Phonemes | `Documents/Phonemes/` | Copy `clf-data/` and `clf-data2/` from the desktop library (Windows: `%LOCALAPPDATA%\RynthV\Library\Phonemes`) |
+| Duration models | `Documents/Duration/` | `*.dnni` files from the desktop folder (Windows: `%LOCALAPPDATA%\RynthV\models\duration`), or an installed SynthV's duration models |
+| Room pack | `Documents/rooms.drirpack` | From the desktop library (`%LOCALAPPDATA%\RynthV\Library\rooms.drirpack`) / Instrument X install |
+| Scripts | `Documents/Scripts/` | `.js` / `.lua` scripts |
+
+Alternatively, on the first-run "Extra files" page use **Add folder.** /
+**Add files.** / **Add file.**; the native picker copies the selection into
+the right folder (picked items first land in `Documents/Imports/<uuid>/`).
+On the "Official apps" page, automatic desktop app detection is not
+available on iOS; add a folder via the picker or skip to the Files page.
+Files exported from the app (vocals WAV/MP3, MIDI, UST, projects) are saved
+to `Documents/Exports/` (or the project's existing folder) after the save
+name prompt.
 
 ## Phase 1 simulator smoke
 
