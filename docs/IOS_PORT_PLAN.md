@@ -15,9 +15,12 @@ the ObjC launcher, `UIBackgroundModes: audio`, CoreMIDI input through
 smoke. **Phase 4 implemented** (`8fd6d3e`, `d53a251`): visible `Documents`
 data layout, native iOS document pickers / save prompts / alerts,
 `UIPasteboard` clipboard, and an unsigned arm64 Release device `.ipa`
-produced by CI for sideloading. CI run **49811734542** verifies both
-phases; real-iPad sound, MIDI, and voicebank testing awaits sideloading the
-Phase 4 IPA.
+produced by CI for sideloading. **GitHub Actions switched to the standard
+arm64 `xcode-27` runner** in `e884d71` (Apple Silicon, free for public
+repos), so simulator binaries and the app shell now build and run natively
+as `aarch64-apple-ios-sim`. CI run **49817529603** (`e884d71`) verifies
+Phases 3–4; real-iPad sound, MIDI, and voicebank testing awaits sideloading
+the Phase 4 IPA.
 Distribution model: **unpublished, GitHub-only**. No Apple signing,
 no App Store/TestFlight. Builds are produced by GitHub Actions macOS
 runners and distributed as artifacts/GitHub Release assets; on a real
@@ -126,25 +129,32 @@ Blockers / work items, in risk order:
 | 0. CI compile spike | `cargo check` for `aarch64-apple-ios-sim` and `aarch64-apple-ios` green on a GitHub macOS runner (Xcode 27 where available); stub/gate unsupported desktop deps | **Done** (run 49565434792) |
 | 1. Identity spike | Headless simulator smoke: context identity storage selftest + render a test voicebank under context-file/manual identity | **Done** (run 49595312535) |
 | 2. Bootable shell | Window + egui UI on simulator/device via winit/UIKit glue (ObjC launcher + Rust staticlib, eframe `run_app`) | **Done** on arm64 simulator (Codemagic build #8, 2026-12-15): installs, launches, stays alive, renders the real editor. Needed wgpu limit clamp for the simulator Metal adapter. Safe areas/touch in Phase 5. |
-| 3. Audio | CPAL output, AVAudioSession glue, project playback + WAV export; CoreMIDI input (USB-C / BLE-MIDI keyboards, hot-plug) | **Implemented** (`56e0016`, `7055d89`): Playback session + 48 kHz preferred rate + background audio, `midir` CoreMIDI on iOS, probe via `RYNTHVX_IOS_AUDIO_PROBE=1` in the smoke. Pending: CI run 49811734542 probe result + real-iPad sound/MIDI test via sideload. |
-| 4. Data/import UX | Documents/Voicebanks + Documents/Instruments layout, document-picker import, bundled phoneme/support resources | **Implemented** (`8fd6d3e`, `d53a251`): visible `Documents` layout, native pickers/save prompts/alerts + pasteboard, unsigned device `.ipa` in CI. Pending: CI run 49811734542 + real-device gate (a real voicebank loads from `Documents/Voicebanks` and renders on the iPad; Dreamtonics support data is not committed — users copy their own `clf-data`/`clf-data2`, duration models, and `rooms.drirpack` into `Documents`). |
+| 3. Audio | CPAL output, AVAudioSession glue, project playback + WAV export; CoreMIDI input (USB-C / BLE-MIDI keyboards, hot-plug) | **Implemented** (`56e0016`, `7055d89`): Playback session + 48 kHz preferred rate + background audio, `midir` CoreMIDI on iOS, probe via `RYNTHVX_IOS_AUDIO_PROBE=1` in the smoke. Pending: CI run 49817529603 probe result + real-iPad sound/MIDI test via sideload. |
+| 4. Data/import UX | Documents/Voicebanks + Documents/Instruments layout, document-picker import, bundled phoneme/support resources | **Implemented** (`8fd6d3e`, `d53a251`): visible `Documents` layout, native pickers/save prompts/alerts + pasteboard, unsigned device `.ipa` in CI. Pending: CI run 49817529603 (arm64 `xcode-27` runner) + real-device gate (a real voicebank loads from `Documents/Voicebanks` and renders on the iPad; Dreamtonics support data is not committed — users copy their own `clf-data`/`clf-data2`, duration models, and `rooms.drirpack` into `Documents`). |
 | 5. Parity & polish | Touch piano-roll ergonomics, ARM performance/thermals, background audio; Apple Pencil double-tap (Pencil 2+) and squeeze (Pencil Pro) gestures via `UIPencilInteraction`, assignable to user-chosen shortcuts in settings (native shim forwards events into the Rust app) | Usable sideload build on iPad |
 | 6. Distribution | Unsigned/sideloadable artifacts from CI; GitHub Releases | Others can install |
 
 ## CI notes
 
-- Runner: `macos-26-intel` on GitHub-hosted runners (14 GB Intel pool;
-  the `xcode-27` arm64 pool left jobs queued unassigned). The workflow
-  selects `Xcode_27*.app` if present, otherwise the newest installed
-  Xcode (currently 26.6 on the Intel image), and logs
-  `xcodebuild -version`. A free-tier Codemagic config (`codemagic.yaml`,
-  Xcode 27.0) is the fallback. Current fix queue and odds are tracked in
-  the root [`PLAN.md`](../PLAN.md).
+- Runner (since `e884d71`): GitHub's standard **`xcode-27`** runner —
+  Apple Silicon (M1, 3 CPU, 7 GB RAM) with Xcode 27 preinstalled as the
+  default `Xcode.app` (27.1), and iOS 27.x simulator runtimes. It is one of
+  the standard runners that is free and unlimited for public repositories
+  (no shared minute cap like Codemagic's free tier). Earlier runs used
+  `macos-26-intel` (14 GB Intel pool, Xcode 26.6) and executed x86_64
+  simulator binaries. The workflow logs `xcodebuild -version` and available
+  runtimes. A free-tier Codemagic config (`codemagic.yaml`, M2, Xcode 27.0,
+  250 min/month) remains as an optional manual fallback/cross-check.
+  Current fix queue and odds are tracked in the root
+  [`PLAN.md`](../PLAN.md).
 - A clang wrapper (`-arch arm64 -isysroot <sdk> -mios-*-version-min`)
   is exported as `CC` so the hand-rolled C builds in `native/` target
-  iOS instead of macOS. Phase 1 adds wrappers for
-  `x86_64-apple-ios` (simulator) and builds `rynthvx-synth` plus the
-  `rynthvx` lib test executable for that target.
+  iOS instead of macOS. The workflow builds `rynthvx-synth` plus the
+  `rynthvx` lib test executable for `aarch64-apple-ios-sim`, and builds
+  the simulator app shell for the same target/arch; the device target is
+  `aarch64-apple-ios`. (Before the runner switch these simulator builds
+  were `x86_64-apple-ios`.) The Cargo cache key includes the runner
+  architecture so Intel and arm64 host artifacts never mix.
 - Both CI pipelines also build an unsigned `aarch64-apple-ios` Release app
   (`LTO=false`, 16 codegen units, no debuginfo) with
   `scripts/build-ios-app.sh` and package it with
@@ -201,10 +211,11 @@ No signing credentials are used in CI. The `.ipa` is unsigned and must be
 re-signed locally with the user's own free Apple ID.
 
 1. Get the IPA:
-   - **GitHub Actions:** open the latest run of "iOS build + smoke" on
-     `feat/ios-ci-spike`, download the `ios-smoke-results` artifact, unzip
+   - **GitHub Actions (primary, free for public repos):** open the latest
+     run of "iOS build + smoke" on `feat/ios-ci-spike` (runs on the arm64
+     `xcode-27` runner), download the `ios-smoke-results` artifact, unzip
      it, and locate `build/ios-device/RynthVX-1.2.2-1-unsigned.ipa`.
-   - **Codemagic (optional, faster arm64 checks):** start the
+   - **Codemagic (optional fallback, 250 free M2 min/month):** start the
      `ios-app-smoke` workflow on the same commit and download
      `build/ios-device/RynthVX-1.2.2-1-unsigned.ipa` from the artifacts.
 2. Install **AltStore** (Windows/Mac companion) or **SideStore** on the
@@ -247,8 +258,10 @@ name prompt.
 
 ## Phase 1 simulator smoke
 
-`scripts/ios-smoke.sh` runs inside an x86_64 iOS Simulator booted with
-`xcrun simctl` on the Intel GitHub runner. **Verified result:** run
+`scripts/ios-smoke.sh` runs inside an iOS Simulator booted with
+`xcrun simctl` (currently an arm64 simulator on the `xcode-27` GitHub
+runner; the verified runs below ran on an x86_64 simulator on the former
+`macos-26-intel` runner). **Verified result:** run
 **49595312535** passed all steps: selftest; context-file identity
 `0x1122334455667788`; manual identity `0x0f1e2d3c4b5a6978`; restore; and a
 `Kasane Teto` SV2-compatible render producing 48 kHz mono, 72,000 frames /
