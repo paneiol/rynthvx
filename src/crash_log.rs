@@ -17,11 +17,22 @@ pub fn install() {
             info.payload_as_str().unwrap_or("non-text panic payload"),
             std::backtrace::Backtrace::force_capture(),
         );
-        if let Ok(directory) = rynthvx::platform::config_directory()
-            && std::fs::create_dir_all(&directory).is_ok()
-            && let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(directory.join("crash.log"))
-        {
-            let _ = file.write_all(entry.as_bytes());
+        let mut directories = Vec::new();
+        if let Ok(directory) = rynthvx::platform::config_directory() {
+            directories.push(directory);
+        }
+        // On iOS the config folder lives in the hidden Library directory, so
+        // also write to Documents where the Files app can reach it.
+        #[cfg(target_os = "ios")]
+        if let Some(documents) = rynthvx::platform::documents_directory() {
+            directories.push(documents);
+        }
+        for directory in directories {
+            if std::fs::create_dir_all(&directory).is_ok()
+                && let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(directory.join("crash.log"))
+            {
+                let _ = file.write_all(entry.as_bytes());
+            }
         }
         previous(info);
     }));

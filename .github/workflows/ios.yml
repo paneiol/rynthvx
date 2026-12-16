@@ -4,7 +4,7 @@ name: iOS build + smoke
 # smoke test (identity context selftest + optional real-voicebank render),
 # build/launch the native app shell (audio/MIDI probe), and produce an
 # unsigned arm64 Release .ipa for sideloading. Runs on GitHub's standard
-# `xcode-27` arm64 runner (Apple Silicon, free for public repositories).
+# Apple Silicon `macos-26` runner (free for public repositories).
 # No signing, no publication - artifacts are logs, reports, a short WAV and
 # an unsigned .ipa. See docs/IOS_PORT_PLAN.md.
 
@@ -32,11 +32,18 @@ concurrency:
 jobs:
   ios-check:
     # Standard GitHub-hosted Apple Silicon runner (M1, 3 CPU, 7 GB RAM),
-    # free and unlimited for public repositories. Ships Xcode 27 as the
-    # default (Xcode.app), so simulator binaries are built and executed
-    # natively for aarch64-apple-ios-sim - the same architecture as
-    # Codemagic's M2 runner and real iPads.
-    runs-on: xcode-27
+    # free and unlimited for public repositories. Simulator binaries are
+    # built and executed natively for aarch64-apple-ios-sim - the same
+    # architecture as Codemagic's M2 runner and real iPads.
+    #
+    # The dedicated `xcode-27` label (Xcode 27.1 default / iOS 27.x
+    # simulators) repeatedly failed to acquire a hosted runner ("not
+    # acquired by Runner of type hosted even after multiple attempts", 15
+    # min queue each time), so the default is the mainstream Apple Silicon
+    # `macos-26` image (Xcode 26.6, iOS 26.x simulators). To try the Xcode 27
+    # image without editing this file, set the repository variable
+    # RYNTHVX_IOS_RUNNER=xcode-27 (plain `xcode-27` is image Xcode 27.1).
+    runs-on: ${{ vars.RYNTHVX_IOS_RUNNER || 'macos-26' }}
     timeout-minutes: 300
     steps:
       - name: Show Xcode version

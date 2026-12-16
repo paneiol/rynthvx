@@ -4,10 +4,12 @@ use crate::{app, crash_log, synthesis, ui};
 /// staticlib shell. On iOS, winit creates `UIApplicationMain` from its event
 /// loop, so the shell only has to call this function on the main thread.
 pub fn run() -> eframe::Result {
+    crate::platform::ios_trace("app_entry::run entered");
     if synthesis::phone_conversion::run_extraction_helper() {
         return Ok(());
     }
     crash_log::install();
+    crate::platform::ios_trace("panic hook installed");
     if std::env::args_os().nth(1).is_some_and(|arg| arg == "--register-rvp") {
         let result = std::env::current_exe()
             .map_err(|error| error.to_string())
@@ -21,8 +23,12 @@ pub fn run() -> eframe::Result {
     #[cfg(not(target_os = "ios"))]
     crate::platform::file_association::register_in_background();
     #[cfg(target_os = "ios")]
-    if let Err(error) = synthesis::install::prepare_user_folders() {
-        eprintln!("[rynthvx-ios] cannot prepare Documents folders: {error}");
+    match synthesis::install::prepare_user_folders() {
+        Ok(()) => crate::platform::ios_trace("Documents folders prepared"),
+        Err(error) => {
+            eprintln!("[rynthvx-ios] cannot prepare Documents folders: {error}");
+            crate::platform::ios_trace(&format!("prepare_user_folders failed: {error}"));
+        }
     }
     let (preferences, preferences_error) = match crate::settings_store::path("preferences.json")
         .and_then(|path| ui::settings::Preferences::load(&path))
@@ -30,6 +36,11 @@ pub fn run() -> eframe::Result {
         Ok(preferences) => (preferences, None),
         Err(error) => (ui::settings::Preferences::default(), Some(error)),
     };
+    let preferences_trace = match &preferences_error {
+        Some(error) => format!("preferences failed ({error}); using defaults"),
+        None => "preferences loaded".to_string(),
+    };
+    crate::platform::ios_trace(&preferences_trace);
     let mut path = None;
     let mut graphics_backend = preferences.graphics_backend;
     for argument in std::env::args_os().skip(1) {
@@ -102,13 +113,23 @@ pub fn run() -> eframe::Result {
         },
         ..Default::default()
     };
-    eframe::run_native(
+    crate::platform::ios_trace(&format!(
+        "calling eframe::run_native (graphics backend {graphics_backend:?})"
+    ));
+    let result = eframe::run_native(
         "RynthVX",
         options,
         Box::new(move |cc| {
-            Ok(Box::new(app::App::new(
-                cc, path, preferences, preferences_error, graphics_backend,
-            )))
+            crate::platform::ios_trace("App::new begin");
+            let app = app::App::new(cc, path, preferences, preferences_error, graphics_backend);
+            crate::platform::ios_trace("App::new done");
+            Ok(Box::new(app))
         }),
-    )
+    );
+    let result_trace = match &result {
+        Ok(()) => "eframe::run_native returned Ok".to_string(),
+        Err(error) => format!("eframe::run_native returned Err: {error}"),
+    };
+    crate::platform::ios_trace(&result_trace);
+    result
 }

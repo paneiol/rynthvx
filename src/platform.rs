@@ -40,6 +40,38 @@ pub fn documents_directory() -> Option<PathBuf> {
         .map(|home| home.join("Documents"))
 }
 
+/// Appends a timestamped startup breadcrumb to `Documents/ios-startup.log` on
+/// iOS (visible in the Files app as "On My iPad > RynthVX > ios-startup.log").
+/// The file is truncated on the first trace of each process. No-op elsewhere.
+pub fn ios_trace(message: &str) {
+    #[cfg(target_os = "ios")]
+    {
+        use std::io::Write;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        static FIRST: AtomicBool = AtomicBool::new(true);
+        let Some(documents) = documents_directory() else {
+            return;
+        };
+        let _ = std::fs::create_dir_all(&documents);
+        let mut options = std::fs::OpenOptions::new();
+        if FIRST.swap(false, Ordering::AcqRel) {
+            options.create(true).truncate(true).write(true);
+        } else {
+            options.create(true).append(true);
+        }
+        if let Ok(mut file) = options.open(documents.join("ios-startup.log")) {
+            let millis = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |elapsed| elapsed.as_millis());
+            let _ = writeln!(file, "[{millis}] {message}");
+        }
+    }
+    #[cfg(not(target_os = "ios"))]
+    {
+        let _ = message;
+    }
+}
+
 pub fn open_in_file_manager(path: &Path) -> Result<(), String> {
     #[cfg(target_os = "ios")]
     {

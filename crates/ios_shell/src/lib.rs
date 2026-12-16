@@ -80,18 +80,22 @@ fn audio_probe() -> bool {
 #[unsafe(no_mangle)]
 pub extern "C" fn rynthvx_ios_main() -> i32 {
     install_logger();
+    rynthvx::platform::ios_trace("rynthvx_ios_main entered");
     if std::env::var_os("RYNTHVX_IOS_AUDIO_PROBE").is_some() {
         eprintln!("[rynthvx-ios] audio/MIDI probe mode");
+        rynthvx::platform::ios_trace("audio/MIDI probe mode");
         return if audio_probe() { 0 } else { 2 };
     }
     eprintln!("[rynthvx-ios] starting app_entry::run");
     match rynthvx::app_entry::run() {
         Ok(()) => {
             eprintln!("[rynthvx-ios] app_entry::run returned Ok");
+            rynthvx::platform::ios_trace("rynthvx_ios_main returning Ok");
             0
         }
         Err(error) => {
             eprintln!("RynthVX iOS app failed: {error}");
+            rynthvx::platform::ios_trace(&format!("rynthvx_ios_main returning Err: {error}"));
             1
         }
     }
