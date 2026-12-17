@@ -281,9 +281,18 @@ routes the recovery-folder action through `platform::open_in_file_manager`.)
    in `Documents/Phonemes`, `Documents/Duration`, and
    `Documents/rooms.drirpack`; `Documents/Pronunciation Models` is now also
    created for R2 STD pitch models and pronunciation models.
-3. **Phase 7 next:** add the explicit dry-run canonical install planner shared
-   by imports and the future PC companion, then the companion server and iOS
-   product-manager download queue.
+3. **Phase 7 status:** display-name scanner (`a1619ec`), dry-run canonical
+   install planner, verified atomic staged installer, PC companion server/client
+   and batch download queue (`def3f4f`), and the iOS "Library Sources" dialog
+   (Settings > Resources > Browse PC Library…, plus `rynthvx-companion` CLI) are
+   implemented. The dialog supports address/port/pairing-code connection,
+   catalog search, installed-state display, per-revision download and
+   multi-select batch queue with progress/cancel/retry. Still to do: Bonjour/QR
+   pairing and automatic discovery (manual address entry now), rendering product
+   icons in the dialog (protocol endpoint exists), an Internet Archive source
+   adapter, and integrating the companion source directly into the Product
+   Manager source switch. On first connection iOS asks for local-network
+   permission (`NSLocalNetworkUsageDescription`).
 4. Phase 5: touch ergonomics, safe areas, native iPadOS menu-bar integration,
    Apple Pencil double-tap/squeeze shortcuts, ARM performance tuning.
 
@@ -298,7 +307,7 @@ routes the recovery-folder action through `platform::open_in_file_manager`.)
 | **4. Data & import UX** | Sandbox layout `Documents/Voicebanks/` and `Documents/Instruments/`, Files app visibility (`UIFileSharingEnabled`), document-picker import (`UIDocumentPickerViewController`), pasteboard, context identity import; bundled phoneme/support resources | **Implemented** (`8fd6d3e`, `d53a251`): visible `Documents` layout, native pickers/alerts, UIPasteboard, unsigned device `.ipa` in CI. Launch and audible output are confirmed on iPad, and the corrected Teto bank works. Native-picker crash fix `3d226b8` (pause winit loop observers during nested UIKit run-loop pump) is pending device confirmation. Display-name scanning/import implemented (`a1619ec`): voicebank and instrument folders named by display name recover stable identities from `meta.json` or the DNNI configuration (otherwise a deterministic name-derived id) and install into the canonical `<id>/<revision>` layout; verified against the original `Kasane Teto AI 2/{201,205}` folder (both revisions scanned as `7618226c-...`, 0 warnings). Upstream v1.2.4 merged in `e4240a1`. Bundled Dreamtonics support data follows the provenance caveat below (release assets, not committed). |
 | **5. Parity & polish** | Touch piano-roll ergonomics, gestures, safe-area/insets, ARM performance/memory/thermal tuning, file-size trimming; **native iPadOS menu bar**: use UIKit `UIMenuBuilder`, `UICommand`, and `UIKeyCommand` to mirror RynthVX's menus, forward commands into the same Rust action dispatcher as the egui menu, and keep keyboard shortcuts plus enabled/checked state synchronized. On iPad, hide the egui menu bar whenever the native menu is active; retain egui only as a fallback where native menus are unavailable, never showing both; **note eraser**: an eraser mode where tapping/clicking a note deletes it with normal undo history, optionally activated by an Apple Pencil double-tap assignment; **Apple Pencil gestures**: double-tap (Pencil 2+) and squeeze (Pencil Pro) via `UIPencilInteraction`, each assignable to a user-chosen shortcut in settings (e.g. tool switch, erase, undo) through a small native shim forwarding events into the Rust app | Build is usable day-to-day on the user's iPad; the native menu replaces the egui bar without duplication, its actions/state match the shared Rust commands, and pencil double-tap/squeeze trigger their configured shortcuts. |
 | **6. Distribution** | CI produces unsigned simulator/device build artifacts + GitHub Release packaging; sideload instructions (AltStore/SideStore re-sign with personal Apple ID) | Unsigned device `.ipa` is already produced by CI (added in Phase 4); remaining: GitHub Release packaging and verified sideload instructions. No signing secrets in CI. |
-| **7. Library sources & companion downloads** | Small PC companion library server plus an iOS product manager with icons, names, installed state, revision selection, multi-select and batch download queues; selectable local-PC and user-configured Internet Archive sources; verified atomic installation into the app's Documents layout | Browse a PC library on the iPad, select several products/revisions, download them with progress/error recovery, and use them without manual folder repair or a desktop file picker. No third-party library content is bundled or republished by RynthVX. |
+| **7. Library sources & companion downloads** | Small PC companion library server plus an iOS product manager with icons, names, installed state, revision selection, multi-select and batch download queues; selectable local-PC and user-configured Internet Archive sources; verified atomic installation into the app's Documents layout | **In progress:** PC companion server + `rynthvx-companion` CLI, HTTP catalog/file protocol with bearer pairing token, resumable BLAKE3-verified client, background batch queue staging in `Imports/` then atomic canonical install, and the Library Sources dialog (manual address/port/pairing code, search, installed state, per-revision and multi-select download, progress/cancel/retry) are implemented and unit/integration tested (`def3f4f`). Remaining: Bonjour/QR pairing, icon rendering in the dialog, Product Manager source switch, Internet Archive adapter. No third-party library content is bundled or republished by RynthVX. |
 | **8. Optional cloud project handoff** | Native Google Drive save/open with least-privilege OAuth, local-first cached projects, resumable sync, revision/conflict detection, and portable project/dependency manifests | Start on desktop, edit on iPad, and reopen on desktop with project data intact; offline and concurrent-edit conflicts never silently overwrite work. |
 
 ## Planned library sources, product manager, and PC companion
@@ -332,9 +341,21 @@ URL and metadata mapping**, not a hardcoded third-party library. Voicebanks,
 instruments, and Dreamtonics support data remain user-supplied; neither the
 companion defaults nor the public RynthVX repository will republish them.
 
-Implementation order: (1) display-name metadata scanning and a canonical install
-planner shared with desktop, (2) PC companion + local iOS browser and batch
-queue, (3) Internet Archive source adapter using the same catalog/install APIs.
+Implementation status: (1) display-name metadata scanning and a canonical
+install planner shared with desktop are done (`a1619ec`, `def3f4f`),
+including the dry-run plan and verified atomic staged installer. (2) First
+version of PC companion + local iOS browser and batch queue is done
+(`def3f4f` + Library Sources dialog): run
+`rynthvx-companion --share <Voices folder> [--share <Instruments folder>]` on
+the PC, then on the iPad open Settings > Resources > Library Sources > Browse PC
+Library…, enter the printed LAN address/port and pairing code. The server
+serves only catalog-listed files and supports byte ranges; the client resumes
+partial downloads, verifies size + BLAKE3, and installs atomically from
+`Imports/`. Still open for this step: Bonjour/mDNS discovery and QR pairing
+(manual address entry for now), displaying product icons in the dialog (the
+`/icon` endpoint and catalog `has_icon` are implemented), and moving the
+browser into the Product Manager as a source switch. (3) Internet Archive
+source adapter using the same catalog/install APIs remains to be implemented.
 
 ## Planned Google Drive project handoff (desktop ↔ iPad ↔ desktop)
 

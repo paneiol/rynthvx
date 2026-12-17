@@ -21,11 +21,16 @@ not adopt the UIScene lifecycle. A minimal winit 0.30.13 backport plus an
 `UIApplicationSceneManifest` fixed that crash: the Codemagic #11 IPA opens on
 the iPad and audible output is confirmed. Native file/folder picker crashes
 were diagnosed as winit run-loop observer re-entry during the synchronous
-UIKit run-loop pump; `3d226b8` pauses the observers while pumping (pending
-device confirmation). Synced with upstream **v1.2.4** in `e4240a1`. Phase 7
-step 1 (`a1619ec`) adds display-name voice/instrument folder scanning and
-canonical import; the original `Kasane Teto AI 2/{201,205}` folder scans both
-revisions under `7618226c-...` with 0 warnings, and all 217 library tests pass.
+UIKit run-loop pump; `3d226b8` pauses the observers while pumping (device
+confirmation pending a freshly sideloaded CI run `50060743508`, whose arm64
+Release device build and IPA packaging succeeded on 2026-12-17). Synced with
+upstream **v1.2.4** in `e4240a1`. Phase 7 step 1 (`a1619ec`) adds display-name
+voice/instrument folder scanning and canonical import; the original
+`Kasane Teto AI 2/{201,205}` folder scans both revisions under
+`7618226c-...` with 0 warnings, and all 217 library tests pass. Phase 7 step 2:
+dry-run install planner, verified atomic staged install, PC companion
+server/client (`rynthvx-companion` CLI) and batch download queue are in
+`def3f4f`; the iOS **Library Sources** dialog follows on top of them.
 **GitHub Actions is back on `macos-26-intel`**
 with x86_64 simulator builds because neither arm64 runner label acquired a
 hosted runner. Codemagic remains the optional arm64/Xcode 27 cross-check.
@@ -169,8 +174,11 @@ item URL and metadata mapping, not a hardcoded third-party catalogue. Voicebanks
 instruments, and Dreamtonics data remain user-supplied and are never republished
 by the public repo. Implementation order: shared display-name scanner/canonical
 install planner (display-name scanning and canonical `<id>/<revision>` installs
-done in `a1619ec`; explicit dry-run install planner next), then PC companion +
-iOS batch downloads, then Internet Archive.
+done in `a1619ec`; explicit dry-run install planner, atomic staged installer,
+PC companion server/client and batch queue done in `def3f4f`), then PC companion
++ iOS batch downloads UI (first version: Settings > Resources > Library
+Sources, manual LAN address/port + pairing code; Bonjour/QR discovery and the
+Product Manager source switch remain), then Internet Archive.
 
 ## Planned Google Drive project handoff
 

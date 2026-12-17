@@ -47,6 +47,16 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
     }
     let add = t("+ Add Folder");
     let rescan = t("Rescan");
+    group(
+        ui,
+        &[
+            t("Library Sources"),
+            t("PC Companion"),
+            t("Browse PC Library…"),
+            t("Pairing code"),
+        ],
+        |ui| crate::ui::library_sources::settings_section(app, ui),
+    );
     group(ui, &[t("Voices"), add, rescan, "voicebank"], |ui| {
         voices::show(app, ui)
     });

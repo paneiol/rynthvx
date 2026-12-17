@@ -55,6 +55,7 @@ pub mod scrollbars;
 pub(crate) mod shortcuts;
 pub mod settings;
 pub mod library_install;
+pub mod library_sources;
 pub mod missing_voices;
 pub mod sv1_migration;
 pub mod state;

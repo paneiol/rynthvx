@@ -47,6 +47,8 @@
     </dict>
     <key>UIFileSharingEnabled</key>
     <true/>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>RynthVX connects to the RynthVX companion on your own PC to download the voicebanks and instruments you choose.</string>
     <key>LSSupportsOpeningDocumentsInPlace</key>
     <true/>
     <key>UISupportedInterfaceOrientations</key>

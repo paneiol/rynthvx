@@ -6,7 +6,7 @@
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::TcpStream;
+use std::net::{TcpStream, ToSocketAddrs};
 use std::time::Duration;
 
 const MAX_HEADER_BYTES: usize = 32 * 1024;
@@ -208,7 +208,28 @@ pub fn get(
     extra: &[(&str, &str)],
     timeout: Duration,
 ) -> Result<Response, String> {
-    let mut stream = TcpStream::connect((host, port)).map_err(|error| error.to_string())?;
+    let connect_timeout = timeout.min(Duration::from_secs(6));
+    let mut last_error = None;
+    let mut connected = None;
+    match (host, port).to_socket_addrs() {
+        Ok(addresses) => {
+            for address in addresses {
+                match TcpStream::connect_timeout(&address, connect_timeout) {
+                    Ok(stream) => {
+                        connected = Some(stream);
+                        break;
+                    }
+                    Err(error) => last_error = Some(error),
+                }
+            }
+        }
+        Err(error) => last_error = Some(error),
+    }
+    let mut stream = connected.ok_or_else(|| {
+        last_error
+            .map(|error| error.to_string())
+            .unwrap_or_else(|| format!("Cannot resolve {host}"))
+    })?;
     let _ = stream.set_read_timeout(Some(timeout));
     let _ = stream.set_write_timeout(Some(timeout));
     let mut request = format!(

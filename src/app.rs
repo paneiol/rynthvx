@@ -76,6 +76,7 @@ pub struct App {
     pub voice_manager: bool,
     pub instrument_manager: bool,
     pub library_install: library_install::LibraryInstall,
+    pub library_sources: ui::library_sources::State,
     pub first_run: Option<FirstRun>,
     pub instrument_mixer:bool,
     pub resource_picker_requested: bool,
@@ -151,6 +152,7 @@ impl App {
                 || self.audio_drag.is_some() || self.audio_import.is_some() || self.dropped_project.is_some()
                 || self.bpm_edit.is_some() || self.time_edit.is_some() || self.settings || self.about || self.updater.visible()
                 || self.voice_manager || self.instrument_manager || self.instrument_mixer || self.unison_split.is_some() || self.modify_dialog.is_some()
+                || self.library_sources.open
                 || self.control_presets.is_naming() || self.preset_library.is_naming()
                 || self.synthesis.context_import.dialog.is_some() || self.rocoflex.owns_keyboard(ctx)
                 || self.error.is_some() || self.scripts.has_dialog() || Popup::is_any_open(ctx);
@@ -281,6 +283,7 @@ impl App {
             voice_manager: false,
             instrument_manager: false,
             library_install: Default::default(),
+            library_sources: Default::default(),
             first_run: None,
             instrument_mixer:false,
             resource_picker_requested: false,
@@ -606,6 +609,7 @@ impl App {
             ui::settings::show(self, ctx);
         }
         ui::resource_manager::dialogs(self, ctx);
+        ui::library_sources::dialogs(self, ctx);
         ui::instruments::mixer_dialog(self,ctx);
         ui::presets::dialog(self,ctx);
     }
@@ -720,6 +724,7 @@ impl App {
             && !self.settings
             && !self.voice_manager
             && !self.instrument_manager
+            && !self.library_sources.open
             && !self.instrument_mixer
             && self.first_run.is_none()
             && self.unison_split.is_none()
