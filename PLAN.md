@@ -298,10 +298,13 @@ routes the recovery-folder action through `platform::open_in_file_manager`.)
    models add/change, conversion BIN, first-run setup, render destination,
    overwrite alert, MIDI/UST/vocal export, project Save/Save As (including
    save-then-continue), project import destination, audio/MIDI import, theme
-   import/export, cache location, pipeline snapshot. Still synchronous (and
-   therefore cancelled immediately on iOS): VST/FFmpeg/rocoflex executable
-   picks, ornament model, voice-lab artwork, context import session/file,
-   folder Change rows, advanced DNNI overrides.
+   import/export, cache location, pipeline snapshot. Ornament model, voice-lab
+   avatar/background, context-import session/JSON, folder Change rows and the
+   vocoder/waveform DNNI overrides are converted too, using a global pending
+   registry so dialogs can start from UI code that only has a `&mut Ui`. Still
+   synchronous (desktop-only features, rejected with a log line on iOS):
+   VST/ARA project paths, FFmpeg and rocoflex executables, dev-tool paths in
+   Settings > Experiments.
 2. **Retest on the iPad through LiveContainer:** native file/folder pickers,
    rendering and audible voice playback, background audio, WAV export,
    clipboard, and a USB/BLE-MIDI keyboard. Keep using the local support files
