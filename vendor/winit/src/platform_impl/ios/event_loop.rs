@@ -411,6 +411,9 @@ fn setup_control_flow_observers() {
             activity: CFRunLoopActivity,
             _: *mut c_void,
         ) {
+            if app_state::is_nested_run_loop_pumping() {
+                return;
+            }
             let mtm = MainThreadMarker::new().unwrap();
             #[allow(non_upper_case_globals)]
             match activity {
@@ -435,6 +438,9 @@ fn setup_control_flow_observers() {
             activity: CFRunLoopActivity,
             _: *mut c_void,
         ) {
+            if app_state::is_nested_run_loop_pumping() {
+                return;
+            }
             let mtm = MainThreadMarker::new().unwrap();
             #[allow(non_upper_case_globals)]
             match activity {
@@ -450,6 +456,9 @@ fn setup_control_flow_observers() {
             activity: CFRunLoopActivity,
             _: *mut c_void,
         ) {
+            if app_state::is_nested_run_loop_pumping() {
+                return;
+            }
             let mtm = MainThreadMarker::new().unwrap();
             #[allow(non_upper_case_globals)]
             match activity {

@@ -3,6 +3,7 @@
 use std::cell::{RefCell, RefMut};
 use std::collections::HashSet;
 use std::os::raw::c_void;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 use std::{fmt, mem, ptr};
@@ -38,6 +39,23 @@ macro_rules! bug_assert {
     ($test:expr, $($msg:tt)*) => {
         assert!($test, "winit iOS bug, file an issue: {}", format!($($msg)*))
     };
+}
+
+// RynthVX patch: native dialogs (UIDocumentPickerViewController and
+// UIAlertController) are synchronous in the Rust UI and pump a nested run
+// loop while winit is inside a user callback (typically `drawRect:` /
+// `RedrawRequested`). While that pump runs, the run-loop observers must not
+// advance winit's state machine: its state is `InUserCallback` and every
+// transition from there is a fatal error.
+static NESTED_RUN_LOOP_PUMPING: AtomicBool = AtomicBool::new(false);
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rynthvx_winit_ios_set_nested_run_loop_pump(active: bool) {
+    NESTED_RUN_LOOP_PUMPING.store(active, Ordering::Release);
+}
+
+pub(crate) fn is_nested_run_loop_pumping() -> bool {
+    NESTED_RUN_LOOP_PUMPING.load(Ordering::Acquire)
 }
 
 #[derive(Debug)]

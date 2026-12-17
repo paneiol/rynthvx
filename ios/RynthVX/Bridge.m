@@ -26,9 +26,18 @@
 
 #import <UIKit/UIKit.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+#import <CoreFoundation/CoreFoundation.h>
 #import <dispatch/dispatch.h>
+#import <stdbool.h>
 #import <stdlib.h>
 #import <string.h>
+
+// Implemented by the vendored winit iOS backend (app_state.rs). While this
+// bridge pumps a nested run loop for a modal UIKit dialog, winit's run-loop
+// observers must stay out of the way: the dialog is opened from inside an
+// egui frame (a winit user callback), where advancing the state machine is a
+// fatal winit error ("`ProcessingRedraws` happened unexpectedly").
+extern void rynthvx_winit_ios_set_nested_run_loop_pump(bool active);
 
 typedef NS_ENUM(int, RynthvxPickMode) {
     RynthvxPickModeOneFile = 0,
@@ -105,16 +114,22 @@ static UIViewController *RynthvxTopViewController(void) {
 }
 
 static void RynthvxPumpRunLoop(BOOL (^isFinished)(void)) {
+    // The dialog was opened synchronously from inside a winit callback (the
+    // egui frame being drawn). Pause winit's run-loop observers for the nested
+    // pump; otherwise they try to start the next redraw/poll cycle while winit
+    // is still in `InUserCallback`, which panics the process.
+    rynthvx_winit_ios_set_nested_run_loop_pump(true);
     NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:RynthvxDialogTimeout];
     while (!isFinished() && deadline.timeIntervalSinceNow > 0) {
         @autoreleasepool {
-            // Drive a concrete run-loop mode. NSRunLoopCommonModes describes
-            // a set of modes and is not reliable for servicing UIKit's picker
-            // completion callbacks when passed to runMode:beforeDate:.
             [[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode
                                      beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.02]];
         }
     }
+    rynthvx_winit_ios_set_nested_run_loop_pump(false);
+    // Ensure events that arrived during the pump are picked up as soon as
+    // the outer run loop gets control back.
+    CFRunLoopWakeUp(CFRunLoopGetMain());
 }
 
 static char *RynthvxCopyUTF8(NSString *string) {

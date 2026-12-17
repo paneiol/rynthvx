@@ -30,6 +30,21 @@ It is paired with `UIApplicationSceneManifest` in `ios/RynthVX/Info.plist`.
 The alternative upstream PR #4888 is a larger rework of the iOS backend for
 the unreleased winit 0.31 and is not needed here.
 
+## Nested run-loop pump for native dialogs
+
+`ios/RynthVX/Bridge.m` presents UIKit pickers/alerts synchronously and pumps
+`NSDefaultRunLoopMode` while winit is inside a user callback (`drawRect:` /
+`RedrawRequested` / `InUserCallback`). The stock run-loop observers would then
+call `handle_main_events_cleared` / `handle_wakeup_transition` /
+`handle_events_cleared` re-entrantly and abort with
+`ProcessingRedraws happened unexpectedly`.
+
+- `src/platform_impl/ios/app_state.rs`: add an atomic
+  `NESTED_RUN_LOOP_PUMPING` flag exported as
+  `rynthvx_winit_ios_set_nested_run_loop_pump(bool)`.
+- `src/platform_impl/ios/event_loop.rs`: all three control-flow run-loop
+  observers return early while that flag is set.
+
 ## Updating
 
 Delete this directory and the `[patch.crates-io]` entry in the root
