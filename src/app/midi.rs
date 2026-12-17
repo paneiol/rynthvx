@@ -46,17 +46,16 @@ impl App {
         ui::tempo_input::finish(self);
         self.commit_lyric();
         self.editor.finish();
-        let Some(path) = crate::dialogs::FileDialog::new()
-            .set_title(crate::i18n::t("Import Project"))
-            .add_filter(
-                crate::i18n::t("Vocal Project"),
-                rynthvx::project_import::EXTENSIONS,
-            )
-            .pick_file()
-        else {
-            return;
-        };
-        self.import_project_path(path, mode, ctx);
+        let spec = crate::dialogs::DialogSpec::new()
+            .title(crate::i18n::t("Import Project"))
+            .filter(rynthvx::project_import::EXTENSIONS);
+        let wake = ctx.clone();
+        let ctx = ctx.clone();
+        self.pick_async(spec, crate::dialogs::PickMode::File, &wake, move |app, paths| {
+            if let Some(path) = paths.and_then(|mut paths| paths.drain(..).next()) {
+                app.import_project_path(path, mode, &ctx);
+            }
+        });
     }
 
     pub(super) fn import_project_path(

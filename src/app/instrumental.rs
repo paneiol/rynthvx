@@ -31,14 +31,16 @@ pub struct TempoDetection {
 
 impl App {
     pub fn import_audio(&mut self, target: Option<EntityId>, ctx: &Context) {
-        let Some(path) = crate::dialogs::FileDialog::new()
-            .set_title(crate::i18n::t("Import Instrumental"))
-            .add_filter(crate::i18n::t("Audio File"), EXTENSIONS)
-            .pick_file()
-        else {
-            return;
-        };
-        self.import_audio_path(target, path, ctx);
+        let spec = crate::dialogs::DialogSpec::new()
+            .title(crate::i18n::t("Import Instrumental"))
+            .filter(EXTENSIONS);
+        let wake = ctx.clone();
+        let ctx = ctx.clone();
+        self.pick_async(spec, crate::dialogs::PickMode::File, &wake, move |app, paths| {
+            if let Some(path) = paths.and_then(|mut paths| paths.drain(..).next()) {
+                app.import_audio_path(target, path, &ctx);
+            }
+        });
     }
 
     pub(super) fn import_audio_path(&mut self, target: Option<EntityId>, path: PathBuf, ctx: &Context) {

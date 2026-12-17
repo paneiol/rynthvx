@@ -125,6 +125,25 @@ mod platform {
     }
 }
 
+/// Shows a message dialog with the requested buttons.
+///
+/// Desktop: any thread. iOS: only a worker thread (the bridge presents the
+/// alert on the main queue and the worker waits on a semaphore).
+pub fn message(
+    title: Option<&str>,
+    description: Option<&str>,
+    buttons: MessageButtons,
+) -> MessageDialogResult {
+    let mut dialog = MessageDialog::new().set_buttons(buttons);
+    if let Some(title) = title {
+        dialog = dialog.set_title(title);
+    }
+    if let Some(description) = description {
+        dialog = dialog.set_description(description);
+    }
+    dialog.show()
+}
+
 #[cfg(target_os = "ios")]
 pub use ios::{FileDialog, MessageButtons, MessageDialog, MessageDialogResult};
 

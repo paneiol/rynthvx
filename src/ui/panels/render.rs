@@ -48,14 +48,19 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
                     .background_color(BORDER()),
             );
             if folder_button(ui).clicked() {
-                let mut picker =
-                    crate::dialogs::FileDialog::new().set_title(crate::i18n::t("Select Export Folder"));
+                let mut spec = crate::dialogs::DialogSpec::new()
+                    .title(crate::i18n::t("Select Export Folder"));
                 if let Ok(path) = export_directory(&directory, app.path.as_deref()) {
-                    picker = picker.set_directory(path);
+                    spec = spec.directory(path);
                 }
-                if let Some(path) = picker.pick_folder() {
-                    directory = path.display().to_string();
-                }
+                app.pick_async(spec, crate::dialogs::PickMode::Folder, ui.ctx(), |app, paths| {
+                    if let Some(path) = paths.and_then(|mut paths| paths.drain(..).next()) {
+                        app.editor.project.render_config.insert(
+                            "destination".into(),
+                            path.display().to_string().into(),
+                        );
+                    }
+                });
             }
         });
         config.insert("destination".into(), directory.into());
@@ -214,17 +219,24 @@ fn start_export(app: &mut App) {
         .filter(|path| path.exists())
         .map(|path| path.display().to_string())
         .collect();
-    if !existing.is_empty()
-        && crate::dialogs::MessageDialog::new()
-            .set_title(crate::i18n::t("Overwrite Export Files"))
-            .set_description(crate::lformat!(
-                "These files already exist. Overwrite them?\n{}",
-                existing.join("\n")
-            ))
-            .set_buttons(crate::dialogs::MessageButtons::YesNo)
-            .show()
-            != crate::dialogs::MessageDialogResult::Yes
-    {
+    if !existing.is_empty() {
+        let title = crate::i18n::t("Overwrite Export Files").to_owned();
+        let description = crate::lformat!(
+            "These files already exist. Overwrite them?\n{}",
+            existing.join("\n")
+        );
+        let ctx = app.egui_context().clone();
+        app.message_async(
+            Some(title),
+            Some(description),
+            crate::dialogs::MessageButtons::YesNo,
+            &ctx,
+            move |app, result| {
+                if result == crate::dialogs::MessageDialogResult::Yes {
+                    app.synthesis.export_project(request, app.editor.revision);
+                }
+            },
+        );
         return;
     }
     app.synthesis.export_project(request, app.editor.revision);

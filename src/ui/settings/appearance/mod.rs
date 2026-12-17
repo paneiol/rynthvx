@@ -219,49 +219,54 @@ fn unique_name(appearance: &Appearance, name: &str) -> String {
 }
 
 fn import(app: &mut App) {
-    let Some(source) = crate::dialogs::FileDialog::new()
-        .set_title(crate::i18n::t("Import Theme"))
-        .add_filter("RynthVX Theme", &[library::EXTENSION])
-        .pick_file()
-    else {
-        return;
-    };
-    let result = ThemeFile::read(&source).and_then(|mut theme| {
-        theme.name = unique_name(&app.appearance, &theme.name);
-        let directory = library::directory()?;
-        theme.write(&unique_path(&directory, &theme.name))?;
-        Ok(theme)
-    });
-    app.appearance.rescan();
-    match result {
-        Ok(theme) => {
-            apply_preset(app, &theme.name, theme.palette, true);
-            app.appearance.message = Some(Message::Info(crate::lformat!("Imported theme “{}”.", theme.name)));
+    let spec = crate::dialogs::DialogSpec::new()
+        .title(crate::i18n::t("Import Theme"))
+        .filter(&[library::EXTENSION]);
+    let ctx = app.egui_context().clone();
+    app.pick_async(spec, crate::dialogs::PickMode::File, &ctx, |app, paths| {
+        let Some(source) = paths.and_then(|mut paths| paths.drain(..).next()) else {
+            return;
+        };
+        let result = ThemeFile::read(&source).and_then(|mut theme| {
+            theme.name = unique_name(&app.appearance, &theme.name);
+            let directory = library::directory()?;
+            theme.write(&unique_path(&directory, &theme.name))?;
+            Ok(theme)
+        });
+        app.appearance.rescan();
+        match result {
+            Ok(theme) => {
+                apply_preset(app, &theme.name, theme.palette, true);
+                app.appearance.message = Some(Message::Info(crate::lformat!("Imported theme “{}”.", theme.name)));
+            }
+            Err(error) => app.appearance.message = Some(Message::Error(error)),
         }
-        Err(error) => app.appearance.message = Some(Message::Error(error)),
-    }
+    });
 }
 
 fn export_theme(app: &mut App, path: &std::path::Path) {
-    let Some(target) = crate::dialogs::FileDialog::new()
-        .set_title(crate::i18n::t("Export Theme"))
-        .add_filter("RynthVX Theme", &[library::EXTENSION])
-        .set_file_name(path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default())
-        .save_file()
-    else {
-        return;
-    };
-    let target = if target.extension().is_some_and(|e| e == library::EXTENSION) {
-        target
-    } else {
-        target.with_extension(library::EXTENSION)
-    };
-    app.appearance.message = Some(
-        match ThemeFile::read(path).and_then(|theme| theme.write(&target)) {
-            Ok(()) => Message::Info(crate::lformat!("Exported to {}.", target.display())),
-            Err(error) => Message::Error(error),
-        },
-    );
+    let spec = crate::dialogs::DialogSpec::new()
+        .title(crate::i18n::t("Export Theme"))
+        .filter(&[library::EXTENSION])
+        .file_name(path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default());
+    let source = path.to_owned();
+    let ctx = app.egui_context().clone();
+    app.pick_async(spec, crate::dialogs::PickMode::Save, &ctx, move |app, paths| {
+        let Some(target) = paths.and_then(|mut paths| paths.drain(..).next()) else {
+            return;
+        };
+        let target = if target.extension().is_some_and(|e| e == library::EXTENSION) {
+            target
+        } else {
+            target.with_extension(library::EXTENSION)
+        };
+        app.appearance.message = Some(
+            match ThemeFile::read(&source).and_then(|theme| theme.write(&target)) {
+                Ok(()) => Message::Info(crate::lformat!("Exported to {}.", target.display())),
+                Err(error) => Message::Error(error),
+            },
+        );
+    });
 }
 
 fn delete(app: &mut App, path: &std::path::Path) {

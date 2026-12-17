@@ -19,11 +19,24 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
         },
     );
     let mut change: Option<(Option<PathBuf>, Option<PathBuf>)> = None;
-    if add_file && let Some(path) = choose_file(None) {
-        change = Some((None, Some(path)));
+    if add_file {
+        let spec = crate::dialogs::DialogSpec::new().filter(&["rnni", "dnni"]);
+        app.pick_async(spec, crate::dialogs::PickMode::File, ui.ctx(), |app, paths| {
+            if let Some(path) = paths.and_then(|mut paths| paths.drain(..).next())
+                && let Err(error) = change_source(app, None, Some(path.as_path()))
+            {
+                app.error = Some(error);
+            }
+        });
     }
-    if add_folder && let Some(path) = super::pick_folder(None) {
-        change = Some((None, Some(path)));
+    if add_folder {
+        app.pick_async(crate::dialogs::DialogSpec::new(), crate::dialogs::PickMode::Folder, ui.ctx(), |app, paths| {
+            if let Some(path) = paths.and_then(|mut paths| paths.drain(..).next())
+                && let Err(error) = change_source(app, None, Some(path.as_path()))
+            {
+                app.error = Some(error);
+            }
+        });
     }
     if rescan {
         app.synthesis.rescan_dictionaries();
@@ -50,14 +63,29 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
             match folder_row(ui, FolderRow::new(&source)) {
                 Some(RowAction::Show) => super::reveal(app, &source),
                 Some(RowAction::Change) => {
-                    let replacement = if source.is_dir() || !is_model_file(&source) {
-                        super::pick_folder(Some(&source))
+                    let mut spec = crate::dialogs::DialogSpec::new();
+                    let mode = if source.is_dir() || !is_model_file(&source) {
+                        crate::dialogs::PickMode::Folder
                     } else {
-                        choose_file(Some(&source))
+                        spec = if is_pitch_model(&source) {
+                            spec.filter(&["dnni"])
+                        } else {
+                            spec.filter(&["rnni"])
+                        };
+                        crate::dialogs::PickMode::File
                     };
-                    if let Some(path) = replacement {
-                        change = Some((Some(source), Some(path)));
+                    if let Some(parent) = source.parent() {
+                        spec = spec.directory(parent);
                     }
+                    let source = source.clone();
+                    app.pick_async(spec, mode, ui.ctx(), move |app, paths| {
+                        if let Some(path) = paths.and_then(|mut paths| paths.drain(..).next())
+                            && let Err(error) =
+                                change_source(app, Some(source.as_path()), Some(path.as_path()))
+                        {
+                            app.error = Some(error);
+                        }
+                    });
                 }
                 Some(RowAction::Remove) => change = Some((Some(source), None)),
                 None => {}
@@ -141,17 +169,4 @@ fn change_source(app: &mut App, remove: Option<&Path>, add: Option<&Path>) -> Re
         }
     }
     Ok(())
-}
-
-fn choose_file(current: Option<&Path>) -> Option<PathBuf> {
-    let mut dialog = crate::dialogs::FileDialog::new();
-    dialog = match current {
-        Some(path) if is_pitch_model(path) => dialog.add_filter("f0.dnni", &["dnni"]),
-        Some(_) => dialog.add_filter("RNNI", &["rnni"]),
-        None => dialog.add_filter("RNNI / f0.dnni", &["rnni", "dnni"]),
-    };
-    if let Some(parent) = current.and_then(Path::parent) {
-        dialog = dialog.set_directory(parent);
-    }
-    dialog.pick_file()
 }

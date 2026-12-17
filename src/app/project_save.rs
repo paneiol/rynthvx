@@ -34,19 +34,39 @@ impl App {
                     format != primary && format.can_save(&project)
                 })).collect()
             };
-            let Some(path) = self.pick_project_save_path(&formats) else { return false };
-            if !ProjectFormat::from_path(&path).is_some_and(|format| formats.contains(&format)) {
-                self.error = Some(t(if rvp_only { "RVP_SAVE_REQUIRED" } else { "PROJECT_FORMAT_INCOMPATIBLE" }).into());
-                return false;
-            }
-            Some(path)
+            let spec = self.project_save_spec(&formats);
+            let wake = self.egui_context().clone();
+            let ctx = self.egui_context().clone();
+            self.pick_async(spec, crate::dialogs::PickMode::Save, &wake, move |app, paths| {
+                let Some(mut path) = paths.and_then(|mut paths| paths.drain(..).next()) else {
+                    return;
+                };
+                if path.extension().is_none_or(|extension| extension.is_empty()) {
+                    path.set_extension(formats[0].extension());
+                }
+                if !ProjectFormat::from_path(&path).is_some_and(|format| formats.contains(&format)) {
+                    app.error = Some(t(if rvp_only { "RVP_SAVE_REQUIRED" } else { "PROJECT_FORMAT_INCOMPATIBLE" }).into());
+                    return;
+                }
+                if app.save_project_to_path(path, &project) {
+                    // Saving was requested from the unsaved-changes prompt:
+                    // continue with the action the user originally wanted.
+                    if let Some(action) = app.pending.take() {
+                        app.perform_file(action, &ctx);
+                    }
+                }
+            });
+            return false;
         };
         let Some(path) = target else { return false };
+        self.save_project_to_path(path, &project)
+    }
 
-        match storage::save(&path, &project) {
+    fn save_project_to_path(&mut self, path: PathBuf, project: &crate::model::Project) -> bool {
+        match storage::save(&path, project) {
             Ok(()) => {
                 let omits_tracks = ProjectFormat::from_path(&path)
-                    .is_some_and(|format| format.omits_tracks(&project));
+                    .is_some_and(|format| format.omits_tracks(project));
                 self.preferences.remember_project(&path);
                 if !omits_tracks {
                     self.editor.mark_saved();
@@ -62,20 +82,16 @@ impl App {
         }
     }
 
-    fn pick_project_save_path(&self, formats: &[ProjectFormat]) -> Option<PathBuf> {
+    fn project_save_spec(&self, formats: &[ProjectFormat]) -> crate::dialogs::DialogSpec {
         let name = self.path.as_deref().and_then(Path::file_stem).and_then(|name| name.to_str())
             .unwrap_or(t("untitled"));
-        let mut dialog = crate::dialogs::FileDialog::new().set_title(t("Save Project"));
+        let mut spec = crate::dialogs::DialogSpec::new().title(t("Save Project"));
         for format in formats {
-            dialog = dialog.add_filter(format.label(), &[format.extension()]);
+            spec = spec.filter(&[format.extension()]);
         }
         if let Some(parent) = self.path.as_deref().and_then(Path::parent) {
-            dialog = dialog.set_directory(parent);
+            spec = spec.directory(parent);
         }
-        let mut path = dialog.set_file_name(name).save_file()?;
-        if path.extension().is_none_or(|extension| extension.is_empty()) {
-            path.set_extension(formats[0].extension());
-        }
-        Some(path)
+        spec.file_name(name)
     }
 }

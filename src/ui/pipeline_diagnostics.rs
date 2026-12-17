@@ -85,20 +85,21 @@ pub(crate) fn show(app: &mut App, ui: &mut Ui) {
                 Err(error) => app.error = Some(error.to_string()),
             }
         }
-        if ui
-            .button(crate::i18n::t("Save Pipeline Snapshot..."))
-            .clicked()
-            && let Some(path) = crate::dialogs::FileDialog::new()
-                .set_file_name("synthesis-pipeline.json")
-                .add_filter("JSON", &["json"])
-                .save_file()
-        {
-            let result = serde_json::to_vec_pretty(snapshot.as_ref())
-                .map_err(|error| error.to_string())
-                .and_then(|bytes| rynthvx::storage::atomic_write(&path, &bytes));
-            if let Err(error) = result {
-                app.error = Some(error);
-            }
+        if ui.button(crate::i18n::t("Save Pipeline Snapshot...")).clicked() {
+            let spec = crate::dialogs::DialogSpec::new()
+                .file_name("synthesis-pipeline.json")
+                .filter(&["json"]);
+            let snapshot = snapshot.clone();
+            app.pick_async(spec, crate::dialogs::PickMode::Save, ui.ctx(), move |app, paths| {
+                if let Some(path) = paths.and_then(|mut paths| paths.drain(..).next()) {
+                    let result = serde_json::to_vec_pretty(snapshot.as_ref())
+                        .map_err(|error| error.to_string())
+                        .and_then(|bytes| rynthvx::storage::atomic_write(&path, &bytes));
+                    if let Err(error) = result {
+                        app.error = Some(error);
+                    }
+                }
+            });
         }
     });
     if let Some(voices) = snapshot["voices"].as_array() {

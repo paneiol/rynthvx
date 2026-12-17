@@ -170,40 +170,41 @@ impl App {
             return;
         }
         if !converted.assets.is_empty() {
-            let Some(destination) = crate::dialogs::FileDialog::new()
-                .set_title(crate::i18n::t("Select Folder for Imported Project and Audio"))
-                .pick_folder()
-            else {
-                self.status = crate::i18n::t("Import canceled").into();
-                return;
-            };
-            let (tx, rx) = mpsc::channel();
+            let spec = crate::dialogs::DialogSpec::new()
+                .title(crate::i18n::t("Select Folder for Imported Project and Audio"));
             let wake = ctx.clone();
-            let new_project = import.mode == MidiImportMode::NewProject;
-            match std::thread::Builder::new()
-                .name("project-audio-extract".into())
-                .spawn(move || {
-                    let result = (|| {
-                        let folder = converted.extract(&destination)?;
-                        if !new_project {
-                            return Ok((converted, None));
-                        }
-                        let stem = converted.source.file_stem().unwrap_or_default();
-                        let path = folder.join(format!("{}.rvp", stem.to_string_lossy()));
-                        crate::storage::save(&path, &converted.project)?;
-                        Ok((converted, Some(path)))
-                    })();
-                    let _ = tx.send(result);
-                    wake.request_repaint();
-                }) {
-                Ok(_) => {
-                    self.project_import = Some(Import {
-                        phase: Phase::Loading(rx),
-                        ..import
-                    });
+            self.pick_async(spec, crate::dialogs::PickMode::Folder, ctx, move |app, paths| {
+                let Some(destination) = paths.and_then(|mut paths| paths.drain(..).next()) else {
+                    app.status = crate::i18n::t("Import canceled").into();
+                    return;
+                };
+                let (tx, rx) = mpsc::channel();
+                let new_project = import.mode == MidiImportMode::NewProject;
+                match std::thread::Builder::new()
+                    .name("project-audio-extract".into())
+                    .spawn(move || {
+                        let result = (|| {
+                            let folder = converted.extract(&destination)?;
+                            if !new_project {
+                                return Ok((converted, None));
+                            }
+                            let stem = converted.source.file_stem().unwrap_or_default();
+                            let path = folder.join(format!("{}.rvp", stem.to_string_lossy()));
+                            crate::storage::save(&path, &converted.project)?;
+                            Ok((converted, Some(path)))
+                        })();
+                        let _ = tx.send(result);
+                        wake.request_repaint();
+                    }) {
+                    Ok(_) => {
+                        app.project_import = Some(Import {
+                            phase: Phase::Loading(rx),
+                            ..import
+                        });
+                    }
+                    Err(e) => app.error = Some(crate::lformat!("Could not start audio extraction: {e}")),
                 }
-                Err(e) => self.error = Some(crate::lformat!("Could not start audio extraction: {e}")),
-            }
+            });
             return;
         }
 

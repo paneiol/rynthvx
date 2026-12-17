@@ -1,10 +1,8 @@
 // Native iOS bridge for dialogs and the clipboard.
 //
-// The Rust app (src/dialogs.rs, src/os_clipboard.rs) calls these C functions
-// on the main thread, or from a worker thread for the asynchronous Open
-// dialog. rfd has no iOS backend and arboard has no iOS backend, so the
-// desktop equivalents are replaced with UIKit presentations on the main
-// thread:
+// The Rust app (src/dialogs.rs, src/os_clipboard.rs) calls these C functions.
+// rfd has no iOS backend and arboard has no iOS backend, so the desktop
+// equivalents are replaced with UIKit presentations on the main thread:
 //
 //   - pick_file / pick_files / pick_folder: UIDocumentPickerViewController,
 //     presented over the winit root view controller. The selected items are
@@ -17,28 +15,40 @@
 //   - MessageDialog: UIAlertController with the requested buttons.
 //   - Clipboard: UIPasteboard.
 //
-// The rfd-style API is synchronous, so each presentation spins the main run
-// loop until its completion handler fires. winit's iOS backend queues events
-// that arrive while the app is inside a user callback, so pumping the run
-// loop here does not re-enter the egui frame that opened the dialog. Calls
-// from a worker thread are forwarded synchronously to the main queue, where
-// the main run loop services them.
+// Threading model (see src/app/native_dialogs.rs):
+//
+//   Dialogs are requested from a WORKER thread. The worker dispatches the
+//   presentation to the main queue and then waits on a dispatch_semaphore_t.
+//   The main thread presents immediately and stays inside the normal
+//   UIApplication run loop, so UIKit can animate, complete the transition and
+//   deliver delegate callbacks, which signal the semaphore. No nested run
+//   loop is pumped anywhere.
+//
+//   Two earlier designs failed on the device and are documented here so they
+//   are not tried again:
+//     * Presenting synchronously from the UI thread: the egui frame runs
+//       inside drawRect:, so blocking it with a nested run loop stops
+//       CoreAnimation from finishing the very frame UIKit needs to complete
+//       the presentation. The transition never completes and no delegate
+//       callback arrives (the app looks frozen).
+//     * dispatch_sync to the main queue followed by dispatch_async for the
+//       presentation: the main queue is serial, so the deferred block cannot
+//       run until the synchronous block returns, which never happens while
+//       it waits for the dialog ("presenting now" is never logged).
+//
+//   Calling a picker synchronously on the MAIN thread is therefore rejected
+//   with a log line instead of a hang; the app uses worker threads
+//   everywhere (App::pick_async).
 
 #import <UIKit/UIKit.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <CoreFoundation/CoreFoundation.h>
 #import <dispatch/dispatch.h>
+#import <objc/runtime.h>
 #import <stdarg.h>
 #import <stdbool.h>
 #import <stdlib.h>
 #import <string.h>
-
-// Implemented by the vendored winit iOS backend (app_state.rs). While this
-// bridge pumps a nested run loop for a modal UIKit dialog, winit's run-loop
-// observers must stay out of the way: the dialog is opened from inside an
-// egui frame (a winit user callback), where advancing the state machine is a
-// fatal winit error ("`ProcessingRedraws` happened unexpectedly").
-extern void rynthvx_winit_ios_set_nested_run_loop_pump(bool active);
 
 typedef NS_ENUM(int, RynthvxPickMode) {
     RynthvxPickModeOneFile = 0,
@@ -48,9 +58,6 @@ typedef NS_ENUM(int, RynthvxPickMode) {
 };
 
 static const NSTimeInterval RynthvxDialogTimeout = 600.0;
-// If UIKit never actually presents the dialog there is no delegate callback to
-// wait for. Bail out instead of leaving the app frozen for the full timeout.
-static const NSTimeInterval RynthvxPresentationWatchdog = 15.0;
 
 static NSString *RynthvxDocumentsPath(void);
 
@@ -84,7 +91,7 @@ static void RynthvxDialogLog(NSString *format, ...) {
 
 static NSString *RynthvxDocumentsPath(void) {
     NSURL *url = [[NSFileManager defaultManager] URLsForDirectory:NSDocumentDirectory
-                                                      inDomains:NSUserDomainMask].firstObject;
+                                                       inDomains:NSUserDomainMask].firstObject;
     return url.path;
 }
 
@@ -147,83 +154,6 @@ static UIViewController *RynthvxTopViewController(void) {
     return controller;
 }
 
-// Presents a modal UIKit dialog and blocks until `isFinished` reports a result.
-//
-// The presentation itself is deferred to the next main-run-loop turn: calling
-// `presentViewController:` synchronously from inside `drawRect:` (which is where
-// the egui frame runs) can leave UIKit without ever completing the transition,
-// so no delegate callback arrives and the synchronous wait would hang.
-static void RynthvxPresentAndWait(UIViewController *presenter,
-                                  UIViewController *dialog,
-                                  NSString *label,
-                                  BOOL (^isFinished)(void)) {
-    __block BOOL abandoned = NO;
-    __block BOOL transitionDone = NO;
-    RynthvxDialogLog(@"%@: scheduling presentation on %@ (window=%@, already presented=%@)",
-                     label, presenter, presenter.view.window, presenter.presentedViewController);
-    dispatch_async(dispatch_get_main_queue(), ^{
-        if (abandoned) {
-            RynthvxDialogLog(@"%@: presentation skipped, caller already gave up", label);
-            return;
-        }
-        RynthvxDialogLog(@"%@: presenting now", label);
-        [presenter presentViewController:dialog animated:YES completion:^{
-            transitionDone = YES;
-            RynthvxDialogLog(@"%@: presentation completed", label);
-        }];
-    });
-
-    // The dialog was opened synchronously from inside a winit callback (the
-    // egui frame being drawn). Pause winit's run-loop observers for the nested
-    // pump; otherwise they try to start the next redraw/poll cycle while winit
-    // is still in `InUserCallback`, which panics the process.
-    rynthvx_winit_ios_set_nested_run_loop_pump(true);
-    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:RynthvxDialogTimeout];
-    NSDate *watchdog = [NSDate dateWithTimeIntervalSinceNow:RynthvxPresentationWatchdog];
-    NSDate *nextLog = [NSDate dateWithTimeIntervalSinceNow:5.0];
-    BOOL presented = NO;
-    while (!isFinished() && deadline.timeIntervalSinceNow > 0) {
-        @autoreleasepool {
-            // Pump both modes UIKit uses. A dialog's buttons and scrolling run
-            // their touch tracking in UITrackingRunLoopMode, so waiting in
-            // NSDefaultRunLoopMode alone can leave a visible picker unable to
-            // deliver its Cancel/Open actions.
-            NSRunLoop *runLoop = [NSRunLoop currentRunLoop];
-            BOOL handled = [runLoop runMode:NSDefaultRunLoopMode
-                                 beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.01]];
-            BOOL tracked = [runLoop runMode:UITrackingRunLoopMode
-                                 beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.01]];
-            if (!handled && !tracked) {
-                // No source fired (e.g. nothing presented yet): avoid a busy
-                // spin that would starve the rest of the process.
-                [NSThread sleepForTimeInterval:0.005];
-            }
-            presented = presented || dialog.presentingViewController != nil;
-            // A presentation that never completes means the run loop is being
-            // pumped from inside a frame CoreAnimation still needs (e.g. a
-            // picker opened synchronously from drawRect:). Give up rather than
-            // freezing the app for the whole dialog timeout.
-            if (!transitionDone && watchdog.timeIntervalSinceNow <= 0) {
-                RynthvxDialogLog(@"%@: presentation never completed (presented=%d), giving up",
-                                 label, presented);
-                abandoned = YES;
-                break;
-            }
-            if (nextLog.timeIntervalSinceNow <= 0) {
-                RynthvxDialogLog(@"%@: still waiting (presented=%d, transition done=%d, presenting=%@)",
-                                 label, presented, transitionDone, dialog.presentingViewController);
-                nextLog = [NSDate dateWithTimeIntervalSinceNow:5.0];
-            }
-        }
-    }
-    RynthvxDialogLog(@"%@: wait finished (finished=%d, presented=%d, abandoned=%d)",
-                     label, isFinished(), presented, abandoned);
-    rynthvx_winit_ios_set_nested_run_loop_pump(false);
-    // Ensure events that arrived during the pump are picked up as soon as
-    // the outer run loop gets control back.
-    CFRunLoopWakeUp(CFRunLoopGetMain());
-}
-
 static char *RynthvxCopyUTF8(NSString *string) {
     if (!string) {
         return NULL;
@@ -236,9 +166,11 @@ void rynthvx_ios_free_string(char *string) {
     free(string);
 }
 
+// MARK: - Document picker
+
 @interface RynthvxDocumentPickerDelegate : NSObject <UIDocumentPickerDelegate>
-@property(nonatomic, copy) NSArray<NSURL *> *pickedURLs;
-@property(nonatomic, assign) BOOL finished;
+@property(nonatomic, copy) void (^onPick)(NSArray<NSURL *> *urls);
+@property(nonatomic, strong) dispatch_semaphore_t completion;
 @end
 
 @implementation RynthvxDocumentPickerDelegate
@@ -246,20 +178,25 @@ void rynthvx_ios_free_string(char *string) {
 - (void)documentPicker:(UIDocumentPickerViewController *)controller
 didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
     RynthvxDialogLog(@"picker: picked %lu item(s)", (unsigned long)urls.count);
-    self.pickedURLs = urls;
-    self.finished = YES;
+    if (self.onPick) {
+        self.onPick(urls);
+    }
+    dispatch_semaphore_signal(self.completion);
 }
 
 - (void)documentPickerWasCancelled:(UIDocumentPickerViewController *)controller {
     RynthvxDialogLog(@"picker: cancelled");
-    self.finished = YES;
+    dispatch_semaphore_signal(self.completion);
 }
 
 @end
 
+static char RynthvxPickerDelegateKey;
+
 // Copies a picked item into Documents/Imports/<uuid>/<name> and returns the
 // new path. Items already inside the app's Documents folder are returned
 // unchanged. Returns nil (and fills `error`, when provided) on failure.
+// Runs on the worker thread, so large imports do not stall the UI.
 static NSString *RynthvxImportPickedURL(NSURL *url, NSError **error) {
     NSString *documents = RynthvxDocumentsPath();
     if (!documents) {
@@ -325,18 +262,64 @@ static NSArray<UTType *> *RynthvxContentTypes(int mode, NSString *extensionList)
     return types;
 }
 
-// Shows a save dialog: asks for a file name, then returns a path inside the
-// app's Documents folder. Returns NULL when cancelled. Main thread only.
-static char *RynthvxPickSavePath(NSString *title,
-                                 NSString *startDirectory,
-                                 NSString *suggestedName) {
+// MARK: - Presentation (main thread)
+
+// Presents the document picker immediately on the main thread. The delegate
+// signals `completion`; the picked URLs are collected into `result`.
+static void RynthvxPresentPicker(int mode,
+                                 NSString *extensionList,
+                                 dispatch_semaphore_t completion,
+                                 NSArray<NSURL *> *__block *result) {
+    @autoreleasepool {
+        NSString *label = [NSString stringWithFormat:@"pick(mode=%d)", mode];
+        UIViewController *presenter = RynthvxTopViewController();
+        if (!presenter) {
+            RynthvxDialogLog(@"%@: no presenter view controller found", label);
+            dispatch_semaphore_signal(completion);
+            return;
+        }
+        NSArray<UTType *> *types = RynthvxContentTypes(mode, extensionList ?: @"");
+        UIDocumentPickerViewController *picker = nil;
+        if (mode == RynthvxPickModeFolder) {
+            picker = [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:types
+                                                                                asCopy:NO];
+        } else {
+            picker = [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:types
+                                                                                asCopy:YES];
+        }
+        picker.allowsMultipleSelection = (mode == RynthvxPickModeFiles);
+        RynthvxDocumentPickerDelegate *delegate = [[RynthvxDocumentPickerDelegate alloc] init];
+        delegate.completion = completion;
+        picker.delegate = delegate;
+        // The picker delegate property is weak; keep the delegate alive for as
+        // long as the picker itself.
+        objc_setAssociatedObject(picker, &RynthvxPickerDelegateKey, delegate,
+                                 OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        delegate.onPick = ^(NSArray<NSURL *> *urls) {
+            *result = urls;
+        };
+        RynthvxDialogLog(@"%@: presenting on %@ (window=%@, already presented=%@)",
+                         label, presenter, presenter.view.window, presenter.presentedViewController);
+        [presenter presentViewController:picker animated:YES completion:^{
+            RynthvxDialogLog(@"%@: presentation completed", label);
+        }];
+    }
+}
+
+// MARK: - Save dialog (main thread)
+
+static void RynthvxPresentSaveDialog(NSString *title,
+                                     NSString *startDirectory,
+                                     NSString *suggestedName,
+                                     dispatch_semaphore_t completion,
+                                     NSString *__block *result) {
     @autoreleasepool {
         UIViewController *presenter = RynthvxTopViewController();
         if (!presenter) {
-            return NULL;
+            RynthvxDialogLog(@"save: no presenter view controller found");
+            dispatch_semaphore_signal(completion);
+            return;
         }
-        __block NSString *result = nil;
-        __block BOOL done = NO;
         NSString *alertTitle = title.length > 0 ? title : @"Save";
         UIAlertController *alert = [UIAlertController alertControllerWithTitle:alertTitle
                                                                        message:nil
@@ -350,7 +333,8 @@ static char *RynthvxPickSavePath(NSString *title,
         [alert addAction:[UIAlertAction actionWithTitle:@"Cancel"
                                                   style:UIAlertActionStyleCancel
                                                 handler:^(UIAlertAction *action) {
-            done = YES;
+            RynthvxDialogLog(@"save: cancelled");
+            dispatch_semaphore_signal(completion);
         }]];
         [alert addAction:[UIAlertAction actionWithTitle:@"Save"
                                                   style:UIAlertActionStyleDefault
@@ -360,12 +344,13 @@ static char *RynthvxPickSavePath(NSString *title,
             name = [name stringByReplacingOccurrencesOfString:@"/" withString:@"_"];
             name = [name stringByReplacingOccurrencesOfString:@":" withString:@"_"];
             if (name.length == 0 || [name isEqualToString:@"."] || [name isEqualToString:@".."]) {
-                done = YES;
+                RynthvxDialogLog(@"save: empty name");
+                dispatch_semaphore_signal(completion);
                 return;
             }
             NSString *documents = RynthvxDocumentsPath();
             if (!documents) {
-                done = YES;
+                dispatch_semaphore_signal(completion);
                 return;
             }
             NSString *directory = [documents stringByAppendingPathComponent:@"Exports"];
@@ -383,64 +368,115 @@ static char *RynthvxPickSavePath(NSString *title,
                                           withIntermediateDirectories:YES
                                                            attributes:nil
                                                                 error:&error]) {
-                result = [directory stringByAppendingPathComponent:name];
+                *result = [directory stringByAppendingPathComponent:name];
+                RynthvxDialogLog(@"save: %@", *result);
             } else {
-                NSLog(@"[rynthvx-ios] cannot create save folder %@: %@", directory, error);
+                RynthvxDialogLog(@"save: cannot create %@: %@", directory, error);
             }
-            done = YES;
+            dispatch_semaphore_signal(completion);
         }]];
-        RynthvxPresentAndWait(presenter, alert, @"save", ^BOOL {
-            return done;
-        });
-        if (!done) {
-            [presenter dismissViewControllerAnimated:NO completion:nil];
-        }
-        return RynthvxCopyUTF8(result);
+        RynthvxDialogLog(@"save: presenting on %@", presenter);
+        [presenter presentViewController:alert animated:YES completion:^{
+            RynthvxDialogLog(@"save: presentation completed");
+        }];
     }
 }
 
-// Main-thread implementation of rynthvx_ios_pick_paths.
-static char *RynthvxPickPathsMain(int mode,
-                                  const char *title,
-                                  const char *extensions,
-                                  const char *start_directory,
-                                  const char *suggested_name) {
+// MARK: - Message dialog (main thread)
+
+static void RynthvxPresentMessage(NSString *title,
+                                  NSString *description,
+                                  NSArray<NSString *> *labels,
+                                  dispatch_semaphore_t completion,
+                                  NSInteger *__block chosen) {
+    @autoreleasepool {
+        UIViewController *presenter = RynthvxTopViewController();
+        if (!presenter) {
+            RynthvxDialogLog(@"message: no presenter view controller found");
+            dispatch_semaphore_signal(completion);
+            return;
+        }
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:title
+                                                                       message:description
+                                                                preferredStyle:UIAlertControllerStyleAlert];
+        for (NSUInteger index = 0; index < labels.count; index++) {
+            NSString *label = labels[index];
+            UIAlertActionStyle style = UIAlertActionStyleDefault;
+            if (labels.count > 1 &&
+                ([label caseInsensitiveCompare:@"Cancel"] == NSOrderedSame ||
+                 [label caseInsensitiveCompare:@"Close"] == NSOrderedSame)) {
+                style = UIAlertActionStyleCancel;
+            }
+            [alert addAction:[UIAlertAction actionWithTitle:label
+                                                      style:style
+                                                    handler:^(UIAlertAction *action) {
+                RynthvxDialogLog(@"message: chose %lu (%@)", (unsigned long)index, label);
+                *chosen = (NSInteger)index;
+                dispatch_semaphore_signal(completion);
+            }]];
+        }
+        RynthvxDialogLog(@"message: presenting on %@", presenter);
+        [presenter presentViewController:alert animated:YES completion:^{
+            RynthvxDialogLog(@"message: presentation completed");
+        }];
+    }
+}
+
+// MARK: - Public C entry points (worker threads)
+
+static BOOL RynthvxWait(dispatch_semaphore_t completion, NSString *label) {
+    dispatch_time_t deadline = dispatch_time(DISPATCH_TIME_NOW,
+                                             (int64_t)(RynthvxDialogTimeout * NSEC_PER_SEC));
+    if (dispatch_semaphore_wait(completion, deadline) == 0) {
+        RynthvxDialogLog(@"%@: finished", label);
+        return YES;
+    }
+    RynthvxDialogLog(@"%@: timed out waiting for the user", label);
+    return NO;
+}
+
+// mode: 0 = one file, 1 = multiple files, 2 = folder, 3 = save.
+// Returns NULL when cancelled or when no UI is available; otherwise a UTF-8
+// string holding one absolute path (or newline-separated paths for mode 1).
+// Free the result with rynthvx_ios_free_string. Must be called from a worker
+// thread; the main thread variant is rejected to avoid freezing the UI.
+char *rynthvx_ios_pick_paths(int mode,
+                             const char *title,
+                             const char *extensions,
+                             const char *start_directory,
+                             const char *suggested_name) {
+    if ([NSThread isMainThread]) {
+        RynthvxDialogLog(@"pick(mode=%d): rejected synchronous main-thread picker; use a worker thread", mode);
+        return NULL;
+    }
     @autoreleasepool {
         NSString *titleString = title ? [NSString stringWithUTF8String:title] : @"";
         NSString *extensionList = extensions ? [NSString stringWithUTF8String:extensions] : @"";
         NSString *startDirectory = start_directory ? [NSString stringWithUTF8String:start_directory] : @"";
         NSString *suggestedName = suggested_name ? [NSString stringWithUTF8String:suggested_name] : @"";
+        dispatch_semaphore_t completion = dispatch_semaphore_create(0);
+        __block NSArray<NSURL *> *picked = nil;
+        __block NSString *saveResult = nil;
         if (mode == RynthvxPickModeSave) {
-            return RynthvxPickSavePath(titleString ?: @"", startDirectory ?: @"", suggestedName ?: @"");
+            dispatch_async(dispatch_get_main_queue(), ^{
+                RynthvxPresentSaveDialog(titleString, startDirectory, suggestedName, completion, &saveResult);
+            });
+            if (!RynthvxWait(completion, @"save")) {
+                return NULL;
+            }
+            return RynthvxCopyUTF8(saveResult);
         }
-        UIViewController *presenter = RynthvxTopViewController();
-        if (!presenter) {
-            RynthvxDialogLog(@"pick(mode=%d): no presenter view controller found", mode);
-            return NULL;
-        }
-        NSArray<UTType *> *types = RynthvxContentTypes(mode, extensionList ?: @"");
-        UIDocumentPickerViewController *picker = nil;
-        if (mode == RynthvxPickModeFolder) {
-            picker = [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:types
-                                                                                asCopy:NO];
-        } else {
-            picker = [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:types
-                                                                                asCopy:YES];
-        }
-        picker.allowsMultipleSelection = (mode == RynthvxPickModeFiles);
-        RynthvxDocumentPickerDelegate *delegate = [[RynthvxDocumentPickerDelegate alloc] init];
-        picker.delegate = delegate;
-        RynthvxPresentAndWait(presenter, picker, [NSString stringWithFormat:@"pick(mode=%d)", mode], ^BOOL {
-            return delegate.finished;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            RynthvxPresentPicker(mode, extensionList, completion, &picked);
         });
-        NSArray<NSURL *> *picked = delegate.pickedURLs;
-        if (!delegate.finished && presenter.presentedViewController == picker) {
-            [presenter dismissViewControllerAnimated:NO completion:nil];
+        NSString *label = [NSString stringWithFormat:@"pick(mode=%d)", mode];
+        if (!RynthvxWait(completion, label)) {
+            return NULL;
         }
         if (picked.count == 0) {
             return NULL;
         }
-        RynthvxDialogLog(@"pick(mode=%d): importing %lu item(s)", mode, (unsigned long)picked.count);
+        RynthvxDialogLog(@"%@: importing %lu item(s)", label, (unsigned long)picked.count);
         NSMutableArray<NSString *> *paths = [NSMutableArray array];
         for (NSURL *url in picked) {
             NSError *error = nil;
@@ -448,7 +484,7 @@ static char *RynthvxPickPathsMain(int mode,
             if (path) {
                 [paths addObject:path];
             } else {
-                NSLog(@"[rynthvx-ios] cannot import %@: %@", url.lastPathComponent, error);
+                RynthvxDialogLog(@"%@: cannot import %@: %@", label, url.lastPathComponent, error);
             }
         }
         if (paths.count == 0) {
@@ -458,87 +494,40 @@ static char *RynthvxPickPathsMain(int mode,
     }
 }
 
-// mode: 0 = one file, 1 = multiple files, 2 = folder, 3 = save.
-// Returns NULL when cancelled or when no UI is available; otherwise a UTF-8
-// string holding one absolute path (or newline-separated paths for mode 1).
-// Free the result with rynthvx_ios_free_string. Safe to call from any thread.
-char *rynthvx_ios_pick_paths(int mode,
-                             const char *title,
-                             const char *extensions,
-                             const char *start_directory,
-                             const char *suggested_name) {
-    if ([NSThread isMainThread]) {
-        return RynthvxPickPathsMain(mode, title, extensions, start_directory, suggested_name);
-    }
-    __block char *result = NULL;
-    dispatch_sync(dispatch_get_main_queue(), ^{
-        result = RynthvxPickPathsMain(mode, title, extensions, start_directory, suggested_name);
-    });
-    return result;
-}
-
-// Main-thread implementation of rynthvx_ios_message.
-static int RynthvxMessageMain(const char *title,
-                              const char *description,
-                              const char *const *labels,
-                              int label_count) {
-    if (label_count <= 0 || !labels) {
-        return -1;
-    }
-    @autoreleasepool {
-        UIViewController *presenter = RynthvxTopViewController();
-        if (!presenter) {
-            return -1;
-        }
-        NSString *titleString = title ? [NSString stringWithUTF8String:title] : nil;
-        NSString *descriptionString = description ? [NSString stringWithUTF8String:description] : nil;
-        __block int chosen = -1;
-        __block BOOL done = NO;
-        UIAlertController *alert = [UIAlertController alertControllerWithTitle:titleString
-                                                                       message:descriptionString
-                                                                preferredStyle:UIAlertControllerStyleAlert];
-        for (int index = 0; index < label_count; index++) {
-            NSString *label = labels[index] ? [NSString stringWithUTF8String:labels[index]] : @"";
-            UIAlertActionStyle style = UIAlertActionStyleDefault;
-            if (label_count > 1 &&
-                ([label caseInsensitiveCompare:@"Cancel"] == NSOrderedSame ||
-                 [label caseInsensitiveCompare:@"Close"] == NSOrderedSame)) {
-                style = UIAlertActionStyleCancel;
-            }
-            [alert addAction:[UIAlertAction actionWithTitle:label
-                                                      style:style
-                                                    handler:^(UIAlertAction *action) {
-                RynthvxDialogLog(@"message: chose %d (%@)", index, label);
-                chosen = index;
-                done = YES;
-            }]];
-        }
-        RynthvxPresentAndWait(presenter, alert, @"message", ^BOOL {
-            return done;
-        });
-        if (!done) {
-            [presenter dismissViewControllerAnimated:NO completion:nil];
-        }
-        return chosen;
-    }
-}
-
 // Shows an alert with the given buttons (labels in display order) and returns
 // the index of the button that was tapped, or -1 if the dialog was dismissed
-// without a choice. Safe to call from any thread.
+// without a choice. Must be called from a worker thread.
 int rynthvx_ios_message(const char *title,
                         const char *description,
                         const char *const *labels,
                         int label_count) {
-    if ([NSThread isMainThread]) {
-        return RynthvxMessageMain(title, description, labels, label_count);
+    if (label_count <= 0 || !labels) {
+        return -1;
     }
-    __block int chosen = -1;
-    dispatch_sync(dispatch_get_main_queue(), ^{
-        chosen = RynthvxMessageMain(title, description, labels, label_count);
-    });
-    return chosen;
+    if ([NSThread isMainThread]) {
+        RynthvxDialogLog(@"message: rejected synchronous main-thread alert; use a worker thread");
+        return -1;
+    }
+    @autoreleasepool {
+        NSString *titleString = title ? [NSString stringWithUTF8String:title] : nil;
+        NSString *descriptionString = description ? [NSString stringWithUTF8String:description] : nil;
+        NSMutableArray<NSString *> *labelStrings = [NSMutableArray array];
+        for (int index = 0; index < label_count; index++) {
+            [labelStrings addObject:labels[index] ? [NSString stringWithUTF8String:labels[index]] : @""];
+        }
+        dispatch_semaphore_t completion = dispatch_semaphore_create(0);
+        __block NSInteger chosen = -1;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            RynthvxPresentMessage(titleString, descriptionString, labelStrings, completion, &chosen);
+        });
+        if (!RynthvxWait(completion, @"message")) {
+            return -1;
+        }
+        return (int)chosen;
+    }
 }
+
+// MARK: - Clipboard
 
 static char *RynthvxClipboardGetMain(void) {
     @autoreleasepool {

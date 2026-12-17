@@ -24,8 +24,14 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
         add = text_button(ui, t("+ Add Folder"), true);
         rescan = text_button(ui, t("Rescan"), can_rescan);
     });
-    if add && let Some(path) = super::pick_folder(None) {
-        add_source(&mut settings, path);
+    if add {
+        app.pick_async(crate::dialogs::DialogSpec::new(), crate::dialogs::PickMode::Folder, ui.ctx(), |app, paths| {
+            if let Some(path) = paths.and_then(|mut paths| paths.drain(..).next()) {
+                let mut settings = app.synthesis.library.settings.instruments.clone();
+                add_source(&mut settings, path);
+                app.synthesis.set_instrument_settings(settings);
+            }
+        });
     }
     if rescan {
         app.synthesis.rescan_instruments();
@@ -70,15 +76,21 @@ fn folders(app: &mut App, ui: &mut Ui, settings: &mut InstrumentSettings) {
 
 fn options(app: &mut App, ui: &mut Ui, settings: &mut InstrumentSettings) {
     row(ui, t("Room Pack"), |ui| {
-        if ui.button(t("Browse…")).clicked()
-            && let Some(path) = crate::dialogs::FileDialog::new()
-                .add_filter("Instrument X rooms", &["drirpack"])
-                .pick_file()
-        {
-            match rooms::load(&path) {
-                Ok(_) => settings.room_pack = Some(path),
-                Err(error) => app.error = Some(error),
-            }
+        if ui.button(t("Browse…")).clicked() {
+            let spec = crate::dialogs::DialogSpec::new().filter(&["drirpack"]);
+            app.pick_async(spec, crate::dialogs::PickMode::File, ui.ctx(), |app, paths| {
+                let Some(path) = paths.and_then(|mut paths| paths.drain(..).next()) else {
+                    return;
+                };
+                match rooms::load(&path) {
+                    Ok(_) => {
+                        let mut settings = app.synthesis.library.settings.instruments.clone();
+                        settings.room_pack = Some(path);
+                        app.synthesis.set_instrument_settings(settings);
+                    }
+                    Err(error) => app.error = Some(error),
+                }
+            });
         }
         if let Some(path) = settings.room_pack() {
             ui.add(Label::new(path.file_name().unwrap_or_default().to_string_lossy()).truncate())

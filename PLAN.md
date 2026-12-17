@@ -287,6 +287,21 @@ routes the recovery-folder action through `platform::open_in_file_manager`.)
    setup, appearance import/export, plugin path, MIDI/instrumental import),
    then remove the synchronous iOS shim. The winit nested-pump guards and
    `Documents/rynthvx-dialogs.log` diagnostics stay in place.
+
+   Update: the final mechanism is `App::pick_async` / `App::message_async` on a
+   worker thread, presenting immediately on the main queue with **no nested
+   run loop** while the worker waits on a `dispatch_semaphore_t`. The logs also
+   showed why File > Open hung: `dispatch_sync` to the serial main queue makes a
+   following `dispatch_async` presentation impossible. Synchronous main-thread
+   pickers are now rejected with a log line instead of hanging. Converted:
+   Install…, voice/phoneme/instrument folder picks, room pack, pronunciation
+   models add/change, conversion BIN, first-run setup, render destination,
+   overwrite alert, MIDI/UST/vocal export, project Save/Save As (including
+   save-then-continue), project import destination, audio/MIDI import, theme
+   import/export, cache location, pipeline snapshot. Still synchronous (and
+   therefore cancelled immediately on iOS): VST/FFmpeg/rocoflex executable
+   picks, ornament model, voice-lab artwork, context import session/file,
+   folder Change rows, advanced DNNI overrides.
 2. **Retest on the iPad through LiveContainer:** native file/folder pickers,
    rendering and audible voice playback, background audio, WAV export,
    clipboard, and a USB/BLE-MIDI keyboard. Keep using the local support files

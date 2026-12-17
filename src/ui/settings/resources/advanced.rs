@@ -29,13 +29,15 @@ fn conversion(app: &mut App, ui: &mut Ui) {
     let current = app.synthesis.library.settings.phone_conversion.clone();
     row(ui, t("Conversion BIN"), |ui| match override_control(ui, current.as_deref()) {
         Some(OverrideAction::Pick) => {
-            let mut dialog = crate::dialogs::FileDialog::new().add_filter("BIN", &["bin"]);
+            let mut spec = crate::dialogs::DialogSpec::new().filter(&["bin"]);
             if let Some(parent) = current.as_deref().and_then(std::path::Path::parent) {
-                dialog = dialog.set_directory(parent);
+                spec = spec.directory(parent);
             }
-            if let Some(file) = dialog.pick_file() {
-                app.synthesis.set_phone_conversion(Some(file));
-            }
+            app.pick_async(spec, crate::dialogs::PickMode::File, ui.ctx(), |app, paths| {
+                if let Some(file) = paths.and_then(|mut paths| paths.drain(..).next()) {
+                    app.synthesis.set_phone_conversion(Some(file));
+                }
+            });
         }
         Some(OverrideAction::Clear) => app.synthesis.set_phone_conversion(None),
         None => {}

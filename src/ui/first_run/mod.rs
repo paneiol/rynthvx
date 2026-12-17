@@ -58,26 +58,36 @@ pub fn show(app: &mut App, ctx: &Context) {
         Action::Skip => app.enter_setup_step(Step::Start),
         Action::Finish(file) => app.finish_first_run(file, ctx),
         Action::AddAppFolder => {
-            if let Some(folder) = crate::dialogs::FileDialog::new().pick_folder()
-                && let Some(setup) = app.first_run.as_mut()
-            {
-                setup.add_folder(folder);
-            }
+            app.pick_async(crate::dialogs::DialogSpec::new(), crate::dialogs::PickMode::Folder, ctx, |app, paths| {
+                if let Some(folder) = paths.and_then(|mut paths| paths.drain(..).next())
+                    && let Some(setup) = app.first_run.as_mut()
+                {
+                    setup.add_folder(folder);
+                }
+            });
         }
         Action::AddPhonemeFolder => {
-            if let Some(folder) = crate::dialogs::FileDialog::new().pick_folder() {
-                app.add_phoneme_folder(folder);
-            }
+            app.pick_async(crate::dialogs::DialogSpec::new(), crate::dialogs::PickMode::Folder, ctx, |app, paths| {
+                if let Some(folder) = paths.and_then(|mut paths| paths.drain(..).next()) {
+                    app.add_phoneme_folder(folder);
+                }
+            });
         }
         Action::AddDurationModels => {
-            if let Some(files) = crate::dialogs::FileDialog::new().add_filter(t("Duration models"), &["dnni"]).pick_files() {
-                app.add_duration_models(files);
-            }
+            let spec = crate::dialogs::DialogSpec::new().filter(&["dnni"]);
+            app.pick_async(spec, crate::dialogs::PickMode::Files, ctx, |app, paths| {
+                if let Some(files) = paths {
+                    app.add_duration_models(files);
+                }
+            });
         }
         Action::AddRoomPack => {
-            if let Some(file) = crate::dialogs::FileDialog::new().add_filter(t("Room models"), &["drirpack"]).pick_file() {
-                app.add_room_pack(&file);
-            }
+            let spec = crate::dialogs::DialogSpec::new().filter(&["drirpack"]);
+            app.pick_async(spec, crate::dialogs::PickMode::File, ctx, |app, paths| {
+                if let Some(file) = paths.and_then(|mut paths| paths.drain(..).next()) {
+                    app.add_room_pack(&file);
+                }
+            });
         }
         Action::Reveal(folder) => {
             let shown = std::fs::create_dir_all(&folder)

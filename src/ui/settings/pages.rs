@@ -140,13 +140,17 @@ pub(super) fn rendering(app: &mut App, ui: &mut Ui) {
         .map(|root| format!("{}: {}", crate::i18n::t("Cache Location"), root.display()))
         .unwrap_or_else(|| crate::i18n::t("Cache Location").to_owned());
     row(ui, &location_label, |ui| {
-        if ui.button(crate::i18n::t("Change Cache Location…")).clicked()
-            && let Some(path) = crate::dialogs::FileDialog::new()
-                .set_title(crate::i18n::t("Change Cache Location…"))
-                .pick_folder()
-        {
-            app.preferences.render_cache_location = Some(path);
-            ui.ctx().data_mut(|data| data.remove::<(u64, Instant)>(size_id));
+        if ui.button(crate::i18n::t("Change Cache Location…")).clicked() {
+            let spec = crate::dialogs::DialogSpec::new()
+                .title(crate::i18n::t("Change Cache Location…"));
+            let wake = ui.ctx().clone();
+            let ctx = ui.ctx().clone();
+            app.pick_async(spec, crate::dialogs::PickMode::Folder, &wake, move |app, paths| {
+                if let Some(path) = paths.and_then(|mut paths| paths.drain(..).next()) {
+                    app.preferences.render_cache_location = Some(path);
+                    ctx.data_mut(|data| data.remove::<(u64, Instant)>(size_id));
+                }
+            });
         }
         if app.preferences.render_cache_location.is_some()
             && ui.button(crate::i18n::t("Reset")).clicked()
