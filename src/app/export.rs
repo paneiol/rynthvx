@@ -12,24 +12,26 @@ impl App {
         self.commit_lyric();
         self.editor.finish();
         let default_name = self.default_export_stem();
-        let Some(path) = crate::dialogs::FileDialog::new()
-            .set_title(crate::i18n::t("Export as Midi..."))
-            .set_file_name(format!("{default_name}.mid"))
-            .add_filter("MIDI (*.mid)", &["mid", "midi"])
-            .save_file()
-        else {
-            return;
-        };
-        let path = if path.extension().is_some() {
-            path
-        } else {
-            path.with_extension("mid")
-        };
-        let project = self.project_for_save();
-        match rynthvx::midi::export::export_project(&path, &project) {
-            Ok(()) => self.status = crate::lformat!("Exported MIDI: {}", path.display()),
-            Err(error) => self.error = Some(error),
-        }
+        let spec = crate::dialogs::DialogSpec::new()
+            .title(crate::i18n::t("Export as Midi..."))
+            .file_name(format!("{default_name}.mid"))
+            .filter(&["mid", "midi"]);
+        let ctx = self.egui_context().clone();
+        self.pick_async(spec, crate::dialogs::PickMode::Save, &ctx, |app, paths| {
+            let Some(path) = paths.and_then(|mut paths| paths.drain(..).next()) else {
+                return;
+            };
+            let path = if path.extension().is_some() {
+                path
+            } else {
+                path.with_extension("mid")
+            };
+            let project = app.project_for_save();
+            match rynthvx::midi::export::export_project(&path, &project) {
+                Ok(()) => app.status = crate::lformat!("Exported MIDI: {}", path.display()),
+                Err(error) => app.error = Some(error),
+            }
+        });
     }
 
     /// Returns whether the currently active group can be exported as a `.ust` file.
@@ -56,29 +58,31 @@ impl App {
                     .into_owned()
             })
             .unwrap_or_else(|| self.default_export_stem());
-        let Some(path) = crate::dialogs::FileDialog::new()
-            .set_title(crate::i18n::t("Export current group as UST..."))
-            .set_file_name(format!("{default_name}.ust"))
-            .add_filter("UTAU Sequence Text (*.ust)", &["ust"])
-            .save_file()
-        else {
-            return;
-        };
-        let path = if path.extension().is_some() {
-            path
-        } else {
-            path.with_extension("ust")
-        };
-        let track: &Track = self.editor.current_track();
-        match rynthvx::storage::ust_export::export_group_ust(
-            &path,
-            &self.editor.project,
-            track,
-            &reference,
-        ) {
-            Ok(()) => self.status = crate::lformat!("Exported UST: {}", path.display()),
-            Err(error) => self.error = Some(error),
-        }
+        let spec = crate::dialogs::DialogSpec::new()
+            .title(crate::i18n::t("Export current group as UST..."))
+            .file_name(format!("{default_name}.ust"))
+            .filter(&["ust"]);
+        let ctx = self.egui_context().clone();
+        self.pick_async(spec, crate::dialogs::PickMode::Save, &ctx, move |app, paths| {
+            let Some(path) = paths.and_then(|mut paths| paths.drain(..).next()) else {
+                return;
+            };
+            let path = if path.extension().is_some() {
+                path
+            } else {
+                path.with_extension("ust")
+            };
+            let track: &Track = app.editor.current_track();
+            match rynthvx::storage::ust_export::export_group_ust(
+                &path,
+                &app.editor.project,
+                track,
+                &reference,
+            ) {
+                Ok(()) => app.status = crate::lformat!("Exported UST: {}", path.display()),
+                Err(error) => app.error = Some(error),
+            }
+        });
     }
 
     pub fn can_export_vocals(&self) -> bool {
@@ -94,38 +98,42 @@ impl App {
     pub fn export_vocals(&mut self, label: &str, format: &'static str, extension: &str) {
         self.commit_lyric();
         self.editor.finish();
-        let Some(path) = crate::dialogs::FileDialog::new()
-            .set_title(crate::i18n::t("Export Vocals"))
-            .set_file_name(format!("{}.{}", self.default_export_stem(), extension))
-            .add_filter(label, &[extension])
-            .save_file()
-        else {
-            return;
-        };
-        if !path
-            .extension()
-            .is_some_and(|value| value.eq_ignore_ascii_case(extension))
-        {
-            self.error = Some(crate::lformat!("Choose a .{extension} file for {label}."));
-            return;
-        }
-        let project = self.project_for_save();
-        let (sender, receiver) = std::sync::mpsc::channel();
-        let wake = self.egui_context().clone();
-        match std::thread::Builder::new()
-            .name("vocal-export".into())
-            .spawn(move || {
-                let result = rynthvx::project_import::vocals::export(project, &path, format)
-                    .map(|()| crate::lformat!("Exported vocals to {}", path.display()));
-                let _ = sender.send(result);
-                wake.request_repaint();
-            }) {
-            Ok(_) => {
-                self.vocal_export = Some(receiver);
-                self.status = crate::i18n::t("Exporting vocals...").into();
+        let spec = crate::dialogs::DialogSpec::new()
+            .title(crate::i18n::t("Export Vocals"))
+            .file_name(format!("{}.{}", self.default_export_stem(), extension))
+            .filter(&[extension]);
+        let label = label.to_owned();
+        let extension = extension.to_owned();
+        let ctx = self.egui_context().clone();
+        self.pick_async(spec, crate::dialogs::PickMode::Save, &ctx, move |app, paths| {
+            let Some(path) = paths.and_then(|mut paths| paths.drain(..).next()) else {
+                return;
+            };
+            if !path
+                .extension()
+                .is_some_and(|value| value.eq_ignore_ascii_case(&extension))
+            {
+                app.error = Some(crate::lformat!("Choose a .{extension} file for {label}."));
+                return;
             }
-            Err(error) => self.error = Some(error.to_string()),
-        }
+            let project = app.project_for_save();
+            let (sender, receiver) = std::sync::mpsc::channel();
+            let wake = app.egui_context().clone();
+            match std::thread::Builder::new()
+                .name("vocal-export".into())
+                .spawn(move || {
+                    let result = rynthvx::project_import::vocals::export(project, &path, format)
+                        .map(|()| crate::lformat!("Exported vocals to {}", path.display()));
+                    let _ = sender.send(result);
+                    wake.request_repaint();
+                }) {
+                Ok(_) => {
+                    app.vocal_export = Some(receiver);
+                    app.status = crate::i18n::t("Exporting vocals...").into();
+                }
+                Err(error) => app.error = Some(error.to_string()),
+            }
+        });
     }
 
     pub(super) fn poll_vocal_export(&mut self) {
