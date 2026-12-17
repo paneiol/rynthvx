@@ -19,9 +19,14 @@ produced by CI for sideloading. Codemagic build #9 produced the first device
 IPA, but on iPadOS 27.2.1 UIKit terminated it at launch because the app did
 not adopt the UIScene lifecycle. A minimal winit 0.30.13 backport plus an
 `UIApplicationSceneManifest` fixed that crash: the Codemagic #11 IPA opens on
-the iPad and audible output is confirmed. Native file/folder pickers still
-freeze and are the current device-fix target. **GitHub Actions is back on
-`macos-26-intel`**
+the iPad and audible output is confirmed. Native file/folder picker crashes
+were diagnosed as winit run-loop observer re-entry during the synchronous
+UIKit run-loop pump; `3d226b8` pauses the observers while pumping (pending
+device confirmation). Synced with upstream **v1.2.4** in `e4240a1`. Phase 7
+step 1 (`a1619ec`) adds display-name voice/instrument folder scanning and
+canonical import; the original `Kasane Teto AI 2/{201,205}` folder scans both
+revisions under `7618226c-...` with 0 warnings, and all 217 library tests pass.
+**GitHub Actions is back on `macos-26-intel`**
 with x86_64 simulator builds because neither arm64 runner label acquired a
 hosted runner. Codemagic remains the optional arm64/Xcode 27 cross-check.
 Distribution model: **unpublished, GitHub-only**. No Apple signing,
@@ -43,6 +48,8 @@ tools such as AltStore/SideStore (which re-sign locally).
     `R2 AI/`, `R2 AI Flat/`)
   - `Documents/Instruments/` — default instrument library
   - `Documents/Phonemes/` — phoneme tables (`clf-data/`, `clf-data2/`)
+  - `Documents/Pronunciation Models/` — pronunciation models and optional R2
+    STD `f0.dnni`
   - `Documents/Duration/` — shared `.dnni` duration models
   - `Documents/Scripts/` — app scripts
   - `Documents/Exports/` — default destination of save dialogs
@@ -133,7 +140,7 @@ Blockers / work items, in risk order:
 | 1. Identity spike | Headless simulator smoke: context identity storage selftest + render a test voicebank under context-file/manual identity | **Done** (run 49595312535) |
 | 2. Bootable shell | Window + egui UI on simulator/device via winit/UIKit glue (ObjC launcher + Rust staticlib, eframe `run_app`) | **Done** on arm64 simulator (Codemagic build #8, 2026-12-15): installs, launches, stays alive, renders the real editor. Needed wgpu limit clamp for the simulator Metal adapter. Safe areas/touch in Phase 5. |
 | 3. Audio | CPAL output, AVAudioSession glue, project playback + WAV export; CoreMIDI input (USB-C / BLE-MIDI keyboards, hot-plug) | **Implemented** (`56e0016`, `7055d89`): Playback session + 48 kHz preferred rate + background audio, `midir` CoreMIDI on iOS, probe via `RYNTHVX_IOS_AUDIO_PROBE=1` in the smoke. The headless simulator probe hits an `AURemoteIO ... Initialize: RPC timeout` and remains a warning, not a build gate. Audible output is confirmed on the iPad; MIDI, background playback, and interruptions still need device tests. |
-| 4. Data/import UX | Documents/Voicebanks + Documents/Instruments layout, document-picker import, bundled phoneme/support resources | **Implemented** (`8fd6d3e`, `d53a251`): visible `Documents` layout, native pickers/save prompts/alerts + pasteboard, unsigned device `.ipa` in CI. The fixed IPA launches, audio works, and the correctly nested Teto bank works on iPad. Pending: the native-picker fix. Planned scanner/import improvement: accept display-name voice and instrument folders by recovering stable identities from `meta.json`, DNNI/NOFS configuration, or package metadata instead of requiring UUID folder names. Dreamtonics support data is not committed — users copy their own `clf-data`/`clf-data2`, duration models, and `rooms.drirpack` into `Documents`. |
+| 4. Data/import UX | Documents/Voicebanks + Documents/Instruments layout, document-picker import, bundled phoneme/support resources | **Implemented** (`8fd6d3e`, `d53a251`): visible `Documents` layout, native pickers/save prompts/alerts + pasteboard, unsigned device `.ipa` in CI. The fixed IPA launches, audio works, and the correctly nested Teto bank works on iPad. Native-picker crash fix `3d226b8` pending device confirmation. Display-name scanning/import implemented (`a1619ec`): voice and instrument folders named by display name recover stable identities from `meta.json` or the DNNI configuration (otherwise a deterministic name-derived id) and install into the canonical `<id>/<revision>` layout; upstream v1.2.4 merged in `e4240a1`. Dreamtonics support data is not committed - users copy their own `clf-data`/`clf-data2`, duration models, and `rooms.drirpack` into `Documents`. |
 | 5. Parity & polish | Touch piano-roll ergonomics, ARM performance/thermals, background audio; **native iPadOS menu bar** using UIKit `UIMenuBuilder`/`UICommand`/`UIKeyCommand`, mirroring RynthVX's menus and forwarding them into the same Rust command actions as the egui menu (including shortcuts and enabled/checked state. On iPad the native menu replaces and hides the egui menu bar; egui is only a fallback where native menus are unavailable, never a second simultaneous menu); a **note eraser** mode that deletes a tapped/clicked note with normal undo history and can be assigned to Apple Pencil double-tap; Apple Pencil double-tap (Pencil 2+) and squeeze (Pencil Pro) gestures via `UIPencilInteraction`, assignable to user-chosen shortcuts in settings (native shim forwards events into the Rust app) | Usable sideload build on iPad; native menu replaces the egui bar without duplication and stays synchronized with shared Rust actions |
 | 6. Distribution | Unsigned/sideloadable artifacts from CI; GitHub Releases | Others can install |
 | 7. Library sources & companion downloads | PC companion library server and iOS product manager with icons, names, installed state, per-product revision selection, multi-select batch downloads, and local-PC / user-configured Internet Archive sources; verified atomic installs | Several selected products/revisions download from the chosen source and become usable without manual folder repair; no third-party library data is bundled or republished |
@@ -161,7 +168,9 @@ Internet Archive is a later source adapter using a user-configured collection or
 item URL and metadata mapping, not a hardcoded third-party catalogue. Voicebanks,
 instruments, and Dreamtonics data remain user-supplied and are never republished
 by the public repo. Implementation order: shared display-name scanner/canonical
-install planner, then PC companion + iOS batch downloads, then Internet Archive.
+install planner (display-name scanning and canonical `<id>/<revision>` installs
+done in `a1619ec`; explicit dry-run install planner next), then PC companion +
+iOS batch downloads, then Internet Archive.
 
 ## Planned Google Drive project handoff
 

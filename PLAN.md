@@ -249,21 +249,42 @@ routes the recovery-folder action through `platform::open_in_file_manager`.)
   backend and makes all three control-flow observers return early while
   `Bridge.m` pumps `NSDefaultRunLoopMode` for a UIKit picker/alert; the bridge
   also calls `CFRunLoopWakeUp` afterwards so events queued during the pump are
-  processed promptly. Pending device confirmation.
+  processed promptly. Pending device confirmation (`50060743508` on GitHub
+  Actions; Codemagic `ios-app-smoke` on the same commit `3d226b8` as a ~20 min
+  arm64 cross-check).
+- **Upstream v1.2.4 merged (`e4240a1`):** keeps the vendored winit patch, the
+  iOS `Documents` layout (adds `Pronunciation Models/`), the static R1 renderer
+  path and native dialogs, and adds a public `Track::has_alternate_track_source`
+  accessor so `rynthvx-project-check` builds.
+- **Display-name library folders (`a1619ec`, Phase 7 step 1):** voice and
+  instrument scanners and the model installer accept folders named after the
+  product (for example `Voicebanks/R3 AI 2/Kasane Teto AI 2/{201,205}`).
+  Identities come from `meta.json` when its `version_name` matches, otherwise
+  from the DNNI configuration (vendor + name), with a deterministic folder-name
+  fallback; installs are canonicalised to `<id>/<revision>`. The original
+  display-name Teto folder scans both revisions as `7618226c-...` with 0
+  warnings; all 217 library tests pass.
 
 ### Next steps
 
 1. **Verify the picker-fix build:** both iOS target checks, simulator
    smoke, simulator app smoke, scene-manifest verification, and an unsigned
-   arm64 device IPA from the latest `feat/ios-ci-spike` push. The simulator
-   audio/MIDI probe remains informational because headless `AURemoteIO`
-   initialization can time out.
+   arm64 device IPA from commit `3d226b8` (GitHub Actions run `50060743508`,
+   with Codemagic `ios-app-smoke` on the same commit as a faster cross-check).
+   The simulator audio/MIDI probe remains informational because headless
+   `AURemoteIO` initialization can time out. Local `e4240a1` (upstream v1.2.4
+   merge), `a1619ec` (display-name scanner/installer) and this docs commit are
+   pushed once the in-progress GitHub run completes.
 2. **Retest on the iPad through LiveContainer:** native file/folder pickers,
    rendering and audible voice playback, background audio, WAV export,
    clipboard, and a USB/BLE-MIDI keyboard. Keep using the local support files
    in `Documents/Phonemes`, `Documents/Duration`, and
-   `Documents/rooms.drirpack`.
-3. Phase 5: touch ergonomics, safe areas, native iPadOS menu-bar integration,
+   `Documents/rooms.drirpack`; `Documents/Pronunciation Models` is now also
+   created for R2 STD pitch models and pronunciation models.
+3. **Phase 7 next:** add the explicit dry-run canonical install planner shared
+   by imports and the future PC companion, then the companion server and iOS
+   product-manager download queue.
+4. Phase 5: touch ergonomics, safe areas, native iPadOS menu-bar integration,
    Apple Pencil double-tap/squeeze shortcuts, ARM performance tuning.
 
 ## Phases
@@ -274,7 +295,7 @@ routes the recovery-folder action through `platform::open_in_file_manager`.)
 | **1. Identity & render smoke spike** | Headless test/tool: load a test voicebank from a fixture directory with a context-file / manual identity, run the duration stage and render a short phrase to WAV; verify on an Apple target | Context persists in the iOS sandbox layout and a non-silent WAV is produced. **Go/no-go:** confirms the core works under an iOS-style identity. Automatic session import stays optional. (Identity-sensitivity is not observable on banks whose identity projection weights are zero.) |
 | **2. Bootable shell** | Xcode project (ObjC `main.m` launcher, Rust staticlib) with UIKit window, egui-winit + wgpu/Metal rendering; build with `CODE_SIGNING_ALLOWED=NO` for simulator, artifact uploaded | **Done** on arm64 simulator (Codemagic build #8): app launches, stays alive, renders the real editor UI. Safe-area/touch polish remains for Phase 5. |
 | **3. Audio** | `cpal` CoreAudio output, `AVAudioSession` category/interruptions/sample-rate glue, background audio (`UIBackgroundModes`), playback + WAV export; CoreMIDI input (USB-C class-compliant and Bluetooth LE-MIDI keyboards, hot-plug enumeration) | A project makes sound on a real device, exports a WAV, and a plugged-in keyboard can play/record notes. Simulator CI cannot validate physical MIDI/audio hardware — verified on a real iPad via sideload. |
-| **4. Data & import UX** | Sandbox layout `Documents/Voicebanks/` and `Documents/Instruments/`, Files app visibility (`UIFileSharingEnabled`), document-picker import (`UIDocumentPickerViewController`), pasteboard, context identity import; bundled phoneme/support resources | **Implemented** (`8fd6d3e`, `d53a251`): visible `Documents` layout, native pickers/alerts, UIPasteboard, unsigned device `.ipa` in CI. Launch and audible output are confirmed on iPad, and the corrected Teto bank works. Pending: native-picker fix. Planned scanner/import improvement: accept display-name folders for both voices and instruments by recovering stable product identities from `meta.json`, DNNI/NOFS configuration, or package metadata rather than requiring UUID folder names. Bundled Dreamtonics support data follows the provenance caveat below (release assets, not committed). |
+| **4. Data & import UX** | Sandbox layout `Documents/Voicebanks/` and `Documents/Instruments/`, Files app visibility (`UIFileSharingEnabled`), document-picker import (`UIDocumentPickerViewController`), pasteboard, context identity import; bundled phoneme/support resources | **Implemented** (`8fd6d3e`, `d53a251`): visible `Documents` layout, native pickers/alerts, UIPasteboard, unsigned device `.ipa` in CI. Launch and audible output are confirmed on iPad, and the corrected Teto bank works. Native-picker crash fix `3d226b8` (pause winit loop observers during nested UIKit run-loop pump) is pending device confirmation. Display-name scanning/import implemented (`a1619ec`): voicebank and instrument folders named by display name recover stable identities from `meta.json` or the DNNI configuration (otherwise a deterministic name-derived id) and install into the canonical `<id>/<revision>` layout; verified against the original `Kasane Teto AI 2/{201,205}` folder (both revisions scanned as `7618226c-...`, 0 warnings). Upstream v1.2.4 merged in `e4240a1`. Bundled Dreamtonics support data follows the provenance caveat below (release assets, not committed). |
 | **5. Parity & polish** | Touch piano-roll ergonomics, gestures, safe-area/insets, ARM performance/memory/thermal tuning, file-size trimming; **native iPadOS menu bar**: use UIKit `UIMenuBuilder`, `UICommand`, and `UIKeyCommand` to mirror RynthVX's menus, forward commands into the same Rust action dispatcher as the egui menu, and keep keyboard shortcuts plus enabled/checked state synchronized. On iPad, hide the egui menu bar whenever the native menu is active; retain egui only as a fallback where native menus are unavailable, never showing both; **note eraser**: an eraser mode where tapping/clicking a note deletes it with normal undo history, optionally activated by an Apple Pencil double-tap assignment; **Apple Pencil gestures**: double-tap (Pencil 2+) and squeeze (Pencil Pro) via `UIPencilInteraction`, each assignable to a user-chosen shortcut in settings (e.g. tool switch, erase, undo) through a small native shim forwarding events into the Rust app | Build is usable day-to-day on the user's iPad; the native menu replaces the egui bar without duplication, its actions/state match the shared Rust commands, and pencil double-tap/squeeze trigger their configured shortcuts. |
 | **6. Distribution** | CI produces unsigned simulator/device build artifacts + GitHub Release packaging; sideload instructions (AltStore/SideStore re-sign with personal Apple ID) | Unsigned device `.ipa` is already produced by CI (added in Phase 4); remaining: GitHub Release packaging and verified sideload instructions. No signing secrets in CI. |
 | **7. Library sources & companion downloads** | Small PC companion library server plus an iOS product manager with icons, names, installed state, revision selection, multi-select and batch download queues; selectable local-PC and user-configured Internet Archive sources; verified atomic installation into the app's Documents layout | Browse a PC library on the iPad, select several products/revisions, download them with progress/error recovery, and use them without manual folder repair or a desktop file picker. No third-party library content is bundled or republished by RynthVX. |
