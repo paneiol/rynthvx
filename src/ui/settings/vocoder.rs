@@ -60,10 +60,11 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, settings: &mut ExperimentalSettin
         }
     } else {
         let mut path = app.synthesis.library.settings.r2_vocoder.clone();
-        if controls::file_field(ui, &mut path) {
-            app.synthesis.set_r2_vocoder(path);
-            controls::clear_validation::<VocoderSource>(ui, id);
-        }
+        let ctx = ui.ctx().clone();
+        controls::file_field(ui, &mut path, move |app, picked| {
+            app.synthesis.set_r2_vocoder(picked);
+            controls::clear_validation_ctx::<VocoderSource>(&ctx, id);
+        });
     }
     controls::validation(
         ui,

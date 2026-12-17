@@ -20,19 +20,29 @@ pub(super) fn source_choices(ui: &mut Ui, choice: &mut usize, labels: &[&str]) -
     *choice != before
 }
 
-pub(super) fn file_field(ui: &mut Ui, path: &mut Option<PathBuf>) -> bool {
-    let before = path.clone();
-    let mut picked = false;
+/// `on_pick` runs with the chosen file and `&mut App` on a later update.
+pub(super) fn file_field(
+    ui: &mut Ui,
+    path: &mut Option<PathBuf>,
+    on_pick: impl FnOnce(&mut crate::app::App, Option<PathBuf>) + Send + 'static,
+) {
     row(ui, "DNNI", |ui| {
         if ui.button(t("ROCOFLEX_BROWSE")).clicked() {
-            let mut dialog = crate::dialogs::FileDialog::new().add_filter("DNNI", &["dnni"]);
+            let mut spec = crate::dialogs::DialogSpec::new().filter(&["dnni"]);
             if let Some(parent) = path.as_deref().and_then(Path::parent) {
-                dialog = dialog.set_directory(parent);
+                spec = spec.directory(parent);
             }
-            if let Some(selected) = dialog.pick_file() {
-                *path = Some(selected);
-                picked = true;
-            }
+            crate::app::native_dialogs::pick_async(
+                ui.ctx(),
+                spec,
+                crate::dialogs::PickMode::File,
+                move |app, paths| {
+                    let picked = paths.and_then(|mut paths| paths.drain(..).next());
+                    if picked.is_some() {
+                        on_pick(app, picked);
+                    }
+                },
+            );
         }
         if let Some(file) = path.clone() {
             if clear_button(ui).clicked() {
@@ -51,7 +61,6 @@ pub(super) fn file_field(ui: &mut Ui, path: &mut Option<PathBuf>) -> bool {
             ui.label(t("Not Specified"));
         }
     });
-    *path != before || picked
 }
 
 /// A file or folder chosen through `pick`, shown by name with a clear button.
@@ -114,7 +123,12 @@ struct Validation<S> {
 }
 
 pub(super) fn clear_validation<S: Clone + Send + Sync + 'static>(ui: &Ui, id: egui::Id) {
-    ui.ctx().data_mut(|data| data.remove::<Validation<S>>(id));
+    clear_validation_ctx::<S>(ui.ctx(), id);
+}
+
+/// [`clear_validation`] for dialog continuations, which have no `&Ui`.
+pub(super) fn clear_validation_ctx<S: Clone + Send + Sync + 'static>(ctx: &egui::Context, id: egui::Id) {
+    ctx.data_mut(|data| data.remove::<Validation<S>>(id));
 }
 
 pub(super) fn validation<S: Clone + Eq + Send + Sync + 'static>(

@@ -63,10 +63,13 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
                 Some(WaveformSource::File(path)) => Some(path.clone()),
                 _ => None,
             };
-            if controls::file_field(ui, &mut path) {
-                settings.waveform_override = path.map(WaveformSource::File);
-                controls::clear_validation::<PathBuf>(ui, id);
-            }
+            let ctx = ui.ctx().clone();
+            controls::file_field(ui, &mut path, move |app, picked| {
+                let mut settings = app.synthesis.library.settings.instruments.clone();
+                settings.waveform_override = picked.map(WaveformSource::File);
+                app.synthesis.set_instrument_settings(settings);
+                controls::clear_validation_ctx::<PathBuf>(&ctx, id);
+            });
         }
         controls::validation(
             ui,
