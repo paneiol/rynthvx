@@ -526,6 +526,10 @@ pub fn did_finish_launching(mtm: MainThreadMarker) {
 
 // AppState::did_finish_launching handles the special transition `Init`
 pub fn handle_wakeup_transition(mtm: MainThreadMarker) {
+    // RynthVX patch: a native dialog owns the nested run loop right now.
+    if is_nested_run_loop_pumping() {
+        return;
+    }
     let mut this = AppState::get_mut(mtm);
     let wakeup_event = match this.wakeup_transition() {
         None => return,
@@ -706,6 +710,10 @@ pub(crate) fn send_occluded_event_for_all_windows(application: &UIApplication, o
 }
 
 pub fn handle_main_events_cleared(mtm: MainThreadMarker) {
+    // RynthVX patch: never advance the state machine from a nested dialog pump.
+    if is_nested_run_loop_pumping() {
+        return;
+    }
     let mut this = AppState::get_mut(mtm);
     if !this.has_launched() || this.has_terminated() {
         return;
@@ -736,10 +744,21 @@ pub fn handle_main_events_cleared(mtm: MainThreadMarker) {
 }
 
 pub fn handle_events_cleared(mtm: MainThreadMarker) {
+    // RynthVX patch: never advance the state machine from a nested dialog pump.
+    if is_nested_run_loop_pumping() {
+        return;
+    }
     AppState::get_mut(mtm).events_cleared_transition();
 }
 
 pub(crate) fn terminated(application: &UIApplication) {
+    // RynthVX patch: iOS can terminate the app while a native dialog still owns
+    // a nested run loop (e.g. the user swipes the app away). The state machine
+    // is then `InUserCallback`, where `terminated_transition` would panic and
+    // abort the process instead of letting it exit quietly.
+    if is_nested_run_loop_pumping() {
+        return;
+    }
     let mtm = MainThreadMarker::from(application);
 
     let mut events = Vec::new();

@@ -21,9 +21,15 @@ not adopt the UIScene lifecycle. A minimal winit 0.30.13 backport plus an
 `UIApplicationSceneManifest` fixed that crash: the Codemagic #11 IPA opens on
 the iPad and audible output is confirmed. Native file/folder picker crashes
 were diagnosed as winit run-loop observer re-entry during the synchronous
-UIKit run-loop pump; `3d226b8` pauses the observers while pumping (device
-confirmation pending a freshly sideloaded CI run `50060743508`, whose arm64
-Release device build and IPA packaging succeeded on 2026-12-17). Synced with
+UIKit run-loop pump; `3d226b8` pauses the observers while pumping. Device test
+of the CI run `50060743508` IPA (arm64 Release, verified) showed the crash is
+gone but the picker then **hung**: the app had to be killed, which panicked in
+winit's `terminated` observer ("`LoopExiting` happened while not processing
+events InUserCallback"). The follow-up defers `presentViewController:` to the
+next run-loop turn, pumps `UITrackingRunLoopMode` as well as the default mode
+(UIKit delivers dialog touch tracking there), adds a 15 s watchdog when UIKit
+never presents, guards `terminated`/redraws during the pump and logs every
+step to `Documents/rynthvx-dialogs.log` for the next device round. Synced with
 upstream **v1.2.4** in `e4240a1`. Phase 7 step 1 (`a1619ec`) adds display-name
 voice/instrument folder scanning and canonical import; the original
 `Kasane Teto AI 2/{201,205}` folder scans both revisions under

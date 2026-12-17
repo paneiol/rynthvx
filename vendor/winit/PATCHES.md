@@ -44,6 +44,20 @@ call `handle_main_events_cleared` / `handle_wakeup_transition` /
   `rynthvx_winit_ios_set_nested_run_loop_pump(bool)`.
 - `src/platform_impl/ios/event_loop.rs`: all three control-flow run-loop
   observers return early while that flag is set.
+- `src/platform_impl/ios/app_state.rs`: `handle_wakeup_transition`,
+  `handle_main_events_cleared`, `handle_events_cleared` and `terminated` also
+  return early while the flag is set. The last one matters because iOS can
+  terminate the app while a dialog is open (user swipes it away); without the
+  guard `terminated_transition` panics with "`LoopExiting` happened while not
+  processing events InUserCallback" and aborts instead of exiting.
+- `src/platform_impl/ios/view.rs`: `drawRect:` does not queue another
+  `RedrawRequested` while a native dialog owns the nested run loop.
+
+`Bridge.m` additionally defers `presentViewController:` to the next main
+run-loop turn (presenting synchronously from inside `drawRect:` can leave the
+transition unfinished, so the delegate never fires and the synchronous wait
+hangs), stops waiting with a 15 s watchdog if UIKit never presents the dialog,
+and logs every step to `Documents/rynthvx-dialogs.log`.
 
 ## Updating
 

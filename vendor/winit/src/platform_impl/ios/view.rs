@@ -52,13 +52,18 @@ declare_class!(
         fn draw_rect(&self, rect: CGRect) {
             let mtm = MainThreadMarker::new().unwrap();
             let window = self.window().unwrap();
-            app_state::handle_nonuser_event(
-                mtm,
-                EventWrapper::StaticEvent(Event::WindowEvent {
-                    window_id: RootWindowId(window.id()),
-                    event: WindowEvent::RedrawRequested,
-                }),
-            );
+            // RynthVX patch: while a native dialog pumps a nested run loop the
+            // app is already inside a user callback; queueing further redraws
+            // only grows that queue without helping the modal UIKit dialog.
+            if !app_state::is_nested_run_loop_pumping() {
+                app_state::handle_nonuser_event(
+                    mtm,
+                    EventWrapper::StaticEvent(Event::WindowEvent {
+                        window_id: RootWindowId(window.id()),
+                        event: WindowEvent::RedrawRequested,
+                    }),
+                );
+            }
             let _: () = unsafe { msg_send![super(self), drawRect: rect] };
         }
 
