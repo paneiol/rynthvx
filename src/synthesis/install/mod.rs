@@ -6,8 +6,9 @@
 mod folders;
 mod removal;
 pub use removal::{Product, library_roots};
-mod models;
+pub(crate) mod models;
 mod package;
+pub mod plan;
 pub mod apps;
 mod zip;
 
@@ -15,6 +16,7 @@ pub use folders::{
     Kind, folder, phonemes_folder, phonemes_root, prepare_user_folders, pronunciation_models_root,
     room_pack, root, voices_root,
 };
+pub(crate) use folders::folder_path;
 use std::path::{Path, PathBuf};
 
 pub struct Installed {
@@ -55,6 +57,45 @@ fn is_voice_package(path: &Path) -> bool {
 
 fn file_name(path: &Path) -> String {
     path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned()
+}
+
+/// Installs an already verified, unpacked revision folder into the library
+/// folder for `kind` (`<library>/<product id>/<revision>`), preparing duration
+/// models for R3 voices first. Used by the companion download queue after all
+/// files of the revision were checked; interrupted downloads never reach here.
+pub fn place_staged_revision(
+    kind: Kind,
+    id: &str,
+    revision: &str,
+    staged: &Path,
+    library: &Path,
+) -> Result<PathBuf, String> {
+    if id.is_empty() || id.contains(['/', '\\', '\0']) || revision.is_empty() || revision.contains(['/', '\\', '\0']) {
+        return Err("Invalid product or revision name.".to_owned());
+    }
+    let target = library.join(id).join(revision);
+    if target.exists() {
+        return Err(crate::lformat!("{} revision {} is already installed.", id, revision));
+    }
+    if !staged.is_dir() {
+        return Err(format!("Staged revision {} is missing.", staged.display()));
+    }
+    if kind == Kind::R3Voice {
+        crate::synthesis::duration_models::prepare_bank(staged)?;
+    }
+    let parent = target.parent().expect("target has a product parent");
+    std::fs::create_dir_all(parent)
+        .map_err(|error| format!("Cannot create {}: {error}", parent.display()))?;
+    if std::fs::rename(staged, &target).is_ok() {
+        return Ok(target);
+    }
+    // Different volumes: copy into place, then remove the staged copy.
+    if let Err(error) = copy_dir(staged, &target) {
+        let _ = std::fs::remove_dir_all(&target);
+        return Err(error);
+    }
+    let _ = std::fs::remove_dir_all(staged);
+    Ok(target)
 }
 
 /// Moves a fully assembled `source` into place at `target`, refusing to overwrite.

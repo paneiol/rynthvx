@@ -19,9 +19,11 @@
 //! Documents/Imports/      items copied in by the document picker
 //! ```
 
+use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Kind {
     /// R3 voices: `<voice id>/<revision>/*.dnni`.
     R3Voice,
@@ -74,13 +76,18 @@ pub fn root() -> Result<PathBuf, String> {
     }
 }
 
-/// RynthVX's single default voices folder (`Library/Voices` on desktop,
-/// `Documents/Voicebanks` on iOS), created on demand.
-pub fn voices_root() -> Result<PathBuf, String> {
+fn voices_folder_path() -> Result<PathBuf, String> {
     #[cfg(target_os = "ios")]
     let path = root()?.join("Voicebanks");
     #[cfg(not(target_os = "ios"))]
     let path = root()?.join("Voices");
+    Ok(path)
+}
+
+/// RynthVX's single default voices folder (`Library/Voices` on desktop,
+/// `Documents/Voicebanks` on iOS), created on demand.
+pub fn voices_root() -> Result<PathBuf, String> {
+    let path = voices_folder_path()?;
     std::fs::create_dir_all(&path)
         .map_err(|error| format!("Cannot create library folder {}: {error}", path.display()))?;
     Ok(path)
@@ -115,13 +122,18 @@ pub fn room_pack() -> Result<PathBuf, String> {
     root().map(|root| root.join("rooms.drirpack"))
 }
 
+/// Where `kind` installs, without creating anything (safe for dry-run plans).
+pub(crate) fn folder_path(kind: Kind) -> Result<PathBuf, String> {
+    if kind.is_voice() {
+        Ok(voices_folder_path()?.join(kind.folder_name()))
+    } else {
+        Ok(root()?.join(kind.folder_name()))
+    }
+}
+
 /// The install folder for `kind`, created on demand.
 pub fn folder(kind: Kind) -> Result<PathBuf, String> {
-    let path = if kind.is_voice() {
-        voices_root()?.join(kind.folder_name())
-    } else {
-        root()?.join(kind.folder_name())
-    };
+    let path = folder_path(kind)?;
     std::fs::create_dir_all(&path)
         .map_err(|error| format!("Cannot create library folder {}: {error}", path.display()))?;
     Ok(path)

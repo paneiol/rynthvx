@@ -73,17 +73,17 @@ pub(super) fn install_folder(path: &Path) -> Result<Installed, String> {
 
 /// A folder (or single revision) identified as a product and its revisions,
 /// together with the canonical library id it installs under.
-struct FolderSource {
-    kind: Kind,
-    id: String,
-    revisions: Vec<(PathBuf, String)>,
+pub(crate) struct FolderSource {
+    pub(crate) kind: Kind,
+    pub(crate) id: String,
+    pub(crate) revisions: Vec<(PathBuf, String)>,
 }
 
 /// Recognises a UUID product folder, a UUID revision folder, and report the
 /// canonical id for display-name folders. Display-name folders recover the
 /// product id from `meta.json` or the model configuration, so the installed
 /// copy always uses the canonical `<id>/<revision>` layout.
-fn identify_folder(path: &Path) -> Option<FolderSource> {
+pub(crate) fn identify_folder(path: &Path) -> Option<FolderSource> {
     if let Some(id) = identifier(path) {
         let revisions: Vec<(PathBuf, String)> = subfolders(path)
             .into_iter()
