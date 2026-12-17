@@ -234,24 +234,35 @@ routes the recovery-folder action through `platform::open_in_file_manager`.)
   tests pass, and CI verifies the built app's scene manifest before packaging.
   Commit `b4ae1af` also writes `Documents/ios-startup.log` and mirrors Rust
   panics to `Documents/crash.log` for another device attempt if needed.
-- **Verified on device:** the Codemagic #11 IPA opens through LiveContainer and
-  audible output works. The remaining launch-related UI issue is that native
-  file/folder pickers freeze. `Bridge.m` now prefers RynthVX's `WinitUIWindow`
-  and pumps `NSDefaultRunLoopMode`; this picker fix still needs a new IPA and
-  device confirmation. Voice rendering also remains to be tested with the
-  required `R3 AI 2/<UUID>/<revision>` folder layout.
+- **Verified on device:** the Codemagic #11 IPA opens through LiveContainer,
+  audible output works, and the correctly nested Teto bank
+  (`R3 AI 2/<UUID>/{201,205}`) is detected and renders.
+- **Picker crash and fix (`3d226b8`, CI run 50060743508).** The `7a31372`
+  picker-test IPA crashed as soon as a folder picker opened
+  (`Documents/crash.log`): `winit iOS bug ... ProcessingRedraws happened
+  unexpectedly` in `handle_main_events_cleared`, called from
+  `RynthvxPumpRunLoop` inside `drawRect:`. Because the rfd-style bridge is
+  synchronous, it pumps a nested run loop while winit is inside a user
+  callback (`InUserCallback`); winit's run-loop observers then try to advance
+  the state machine re-entrantly. The fix exports
+  `rynthvx_winit_ios_set_nested_run_loop_pump(bool)` from the vendored winit
+  backend and makes all three control-flow observers return early while
+  `Bridge.m` pumps `NSDefaultRunLoopMode` for a UIKit picker/alert; the bridge
+  also calls `CFRunLoopWakeUp` afterwards so events queued during the pump are
+  processed promptly. Pending device confirmation.
 
 ### Next steps
 
-1. **Build the picker fix and finish CI:** both iOS target checks, simulator
+1. **Verify the picker-fix build:** both iOS target checks, simulator
    smoke, simulator app smoke, scene-manifest verification, and an unsigned
-   arm64 device IPA. The simulator audio/MIDI probe remains informational
-   because headless `AURemoteIO` initialization can time out.
+   arm64 device IPA from the latest `feat/ios-ci-spike` push. The simulator
+   audio/MIDI probe remains informational because headless `AURemoteIO`
+   initialization can time out.
 2. **Retest on the iPad through LiveContainer:** native file/folder pickers,
-   the correctly nested Teto voicebank, rendering and audible voice playback,
-   background audio, WAV export, clipboard, and a USB/BLE-MIDI keyboard. Keep
-   using the local support files in `Documents/Phonemes`, `Documents/Duration`,
-   and `Documents/rooms.drirpack`.
+   rendering and audible voice playback, background audio, WAV export,
+   clipboard, and a USB/BLE-MIDI keyboard. Keep using the local support files
+   in `Documents/Phonemes`, `Documents/Duration`, and
+   `Documents/rooms.drirpack`.
 3. Phase 5: touch ergonomics, safe areas, native iPadOS menu-bar integration,
    Apple Pencil double-tap/squeeze shortcuts, ARM performance tuning.
 

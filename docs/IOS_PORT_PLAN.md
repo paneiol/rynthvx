@@ -184,6 +184,19 @@ size preview. The acceptance gate is a desktop → iPad → desktop round trip w
 notes, automation, settings, assets, and dependencies intact, plus an offline
 conflict test.
 
+## Device picker crash and fix (in progress)
+
+The `7a31372` picker-test IPA crashed on iPad when opening a folder picker:
+`winit iOS bug ... ProcessingRedraws happened unexpectedly` in
+`handle_main_events_cleared`, reached from `RynthvxPumpRunLoop` -> `drawRect:`.
+The synchronous rfd-style dialog bridge pumps a nested run loop while winit is
+inside a user callback (`InUserCallback`), so winit's run-loop observers try
+to advance the state machine re-entrantly. Commit `3d226b8` adds an exported
+`rynthvx_winit_ios_set_nested_run_loop_pump(bool)` flag to the vendored winit
+backend; all three control-flow observers return early while `Bridge.m` pumps
+`NSDefaultRunLoopMode` for a UIKit picker/alert, and `CFRunLoopWakeUp` runs
+afterwards. A new IPA from CI run 50060743508 is pending on-device validation.
+
 ## CI notes
 
 - Runner: GitHub's **`macos-26-intel`** pool (14 GB Intel) executes x86_64
