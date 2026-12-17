@@ -11,6 +11,7 @@ pub mod experiments;
 pub mod execution;
 pub mod inference;
 pub mod install;
+pub(crate) mod library_identity;
 pub mod instrumental;
 mod mixing_options;
 pub mod plan;

@@ -36,7 +36,7 @@ pub(super) fn scan(
         };
         catalog.entries.extend(self::revision(
             revision.path(),
-            database_id,
+            Some(database_id),
             version,
             metadata,
         ));
@@ -44,9 +44,65 @@ pub(super) fn scan(
     Ok(())
 }
 
+/// Scans a product folder named after the voice (not a UUID). The identity is
+/// taken from `meta.json` when present, otherwise derived from the DNNI
+/// configuration, and shared by every revision in the folder.
+pub(super) fn scan_display(
+    database: &Path,
+    catalog: &mut VoiceCatalog,
+    metadata: &MetadataIndex,
+) {
+    let revisions = crate::synthesis::library_identity::revision_dirs(database);
+    if revisions.is_empty() {
+        return;
+    }
+    let mut resolved = crate::synthesis::library_identity::bank_meta_id(database, &revisions);
+    let mut entries = Vec::new();
+    for (path, version) in &revisions {
+        let entry = self::revision(path.clone(), resolved, *version, metadata);
+        if resolved.is_none()
+            && let Some(entry) = &entry
+            && entry.family.is_some()
+        {
+            resolved = entry.database_id.parse::<uuid::Uuid>().ok();
+        }
+        entries.extend(entry);
+    }
+    let chosen = resolved.unwrap_or_else(|| display_folder_id(database));
+    for entry in &mut entries {
+        entry.database_id = chosen.to_string();
+    }
+    catalog.entries.extend(entries);
+}
+
+/// Scans one revision folder of a display-name voice product.
+pub(super) fn display_entry(
+    bank: &Path,
+    directory: &Path,
+    version: VoiceRevision,
+    metadata: &MetadataIndex,
+) -> Option<VoiceCatalogEntry> {
+    let revisions = crate::synthesis::library_identity::revision_dirs(bank);
+    let mut resolved = crate::synthesis::library_identity::bank_meta_id(bank, &revisions);
+    let mut entry = self::revision(directory.to_owned(), resolved, version, metadata)?;
+    if resolved.is_none() && entry.family.is_some() {
+        resolved = entry.database_id.parse::<uuid::Uuid>().ok();
+    }
+    entry.database_id = resolved.unwrap_or_else(|| display_folder_id(bank)).to_string();
+    Some(entry)
+}
+
+fn display_folder_id(bank: &Path) -> uuid::Uuid {
+    let name = bank
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or_default();
+    crate::synthesis::library_identity::synthetic_uuid("voice-folder", &[name])
+}
+
 pub(super) fn revision(
     directory: PathBuf,
-    database_id: uuid::Uuid,
+    database_id: Option<uuid::Uuid>,
     version: VoiceRevision,
     metadata: &MetadataIndex,
 ) -> Option<VoiceCatalogEntry> {
@@ -55,12 +111,12 @@ pub(super) fn revision(
     }
     let mut entry = VoiceCatalogEntry {
         configuration: None,
-        database_id: database_id.to_string(),
+        database_id: database_id.map(|id| id.to_string()).unwrap_or_default(),
         revision: version,
         model_version: None,
         family: None,
         directory,
-        display_name: database_id.to_string(),
+        display_name: database_id.map(|id| id.to_string()).unwrap_or_default(),
         vendor: String::new(),
         localized_names: Default::default(),
         localized_vendors: Default::default(),
@@ -108,6 +164,13 @@ pub(super) fn revision(
             }
             entry.display_name = configuration.name;
             entry.vendor = configuration.vendor;
+            if database_id.is_none() {
+                entry.database_id = crate::synthesis::library_identity::synthetic_uuid(
+                    "voice",
+                    &[&entry.vendor, &entry.display_name],
+                )
+                .to_string();
+            }
             entry.languages = configuration.languages;
             entry.icon = configuration.icon;
             entry.portrait = configuration.portrait;
@@ -129,6 +192,20 @@ pub(super) fn revision(
         }
         Err(error) => {
             entry.availability = VoiceAvailability::Unsupported(error.to_string());
+            if database_id.is_none() {
+                let folder = entry
+                    .directory
+                    .parent()
+                    .and_then(Path::file_name)
+                    .and_then(|name| name.to_str())
+                    .unwrap_or_default()
+                    .to_owned();
+                entry.database_id = crate::synthesis::library_identity::synthetic_uuid(
+                    "voice-folder",
+                    &[&folder],
+                )
+                .to_string();
+            }
         }
     }
     Some(entry)

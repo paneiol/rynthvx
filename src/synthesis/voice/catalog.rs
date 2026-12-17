@@ -114,15 +114,33 @@ impl VoiceCatalog {
             bank_entry(root, &mut catalog)?;
             return Ok(catalog);
         }
-        if let Some(parent) = root.parent()
-            && let Some(version) = root.file_name().and_then(|name| name.to_str())
-                .and_then(|name| name.parse::<VoiceRevision>().ok())
-            && let Some(id) = parent.file_name().and_then(|name| name.to_str())
-                .and_then(|name| uuid::Uuid::parse_str(name).ok())
+        if let Some(version) = revision_number(root)
+            && let Some(parent) = root.parent()
         {
-            let metadata = MetadataIndex::load(parent.parent().unwrap_or(parent));
-            catalog.entries.extend(dnni::revision(root.to_owned(), id, version, &metadata));
-            return Ok(catalog);
+            if let Some(id) = parent
+                .file_name()
+                .and_then(|name| name.to_str())
+                .and_then(|name| uuid::Uuid::parse_str(name).ok())
+            {
+                let metadata = MetadataIndex::load(parent.parent().unwrap_or(parent));
+                catalog.entries.extend(dnni::revision(
+                    root.to_owned(),
+                    Some(id),
+                    version,
+                    &metadata,
+                ));
+                return Ok(catalog);
+            }
+            if !crate::synthesis::library_identity::revision_dirs(parent).is_empty() {
+                let metadata = MetadataIndex::load(parent.parent().unwrap_or(parent));
+                catalog.entries.extend(dnni::display_entry(
+                    parent,
+                    root,
+                    version,
+                    &metadata,
+                ));
+                return Ok(catalog);
+            }
         }
         if let Some(id) = root.file_name().and_then(|n| n.to_str()).and_then(|n| uuid::Uuid::parse_str(n).ok()) {
             let metadata = MetadataIndex::load(root.parent().unwrap_or(root));
@@ -130,6 +148,12 @@ impl VoiceCatalog {
             if !catalog.entries.is_empty() {
                 return Ok(catalog);
             }
+        }
+        // A product folder named after the voice (`Kasane Teto AI 2/{201,205}`).
+        if !crate::synthesis::library_identity::revision_dirs(root).is_empty() {
+            let metadata = MetadataIndex::load(root.parent().unwrap_or(root));
+            dnni::scan_display(root, &mut catalog, &metadata);
+            return Ok(catalog);
         }
         for path in super::nofs::paths(root)? {
             bank_entry(&path, &mut catalog)?;
@@ -251,8 +275,19 @@ fn scan_bank(path: &Path, metadata: &MetadataIndex, remaining: usize) -> VoiceCa
         if !catalog.entries.is_empty() {
             return catalog;
         }
+    } else if !crate::synthesis::library_identity::revision_dirs(path).is_empty() {
+        dnni::scan_display(path, &mut catalog, metadata);
+        if !catalog.entries.is_empty() {
+            return catalog;
+        }
     }
     scan_container(path, metadata, remaining, catalog)
+}
+
+fn revision_number(path: &Path) -> Option<VoiceRevision> {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .and_then(|name| name.parse::<VoiceRevision>().ok())
 }
 
 fn scan_container(
@@ -334,5 +369,79 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
         assert_eq!(catalog.entries.len(), 1);
         assert_eq!(catalog.entries[0].display_name, "Test Singer");
+    }
+
+    fn display_bank_root(label: &str) -> PathBuf {
+        let unique = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!("rynthvx-display-bank-{label}-{unique}"));
+        fs::create_dir_all(&root).unwrap();
+        root
+    }
+
+    #[test]
+    fn display_name_voice_bank_recovers_id_from_meta_and_shares_it() {
+        let root = display_bank_root("meta");
+        let category = root.join("R3 AI 2");
+        let bank = category.join("Kasane Teto AI 2");
+        fs::create_dir_all(bank.join("201")).unwrap();
+        fs::create_dir_all(bank.join("205")).unwrap();
+        fs::write(bank.join("201/model.dnni"), b"dummy").unwrap();
+        fs::write(bank.join("205/model.dnni"), b"dummy").unwrap();
+        fs::write(
+            bank.join("201/meta.json"),
+            r#"{"id":"7618226c-3784-43f1-a36e-2c522359a75b","name":"Kasane Teto AI 2","version_name":"201"}"#,
+        )
+        .unwrap();
+
+        let catalog = VoiceCatalog::scan(&category).unwrap();
+        assert_eq!(catalog.entries.len(), 2);
+        let mut found: Vec<_> = catalog
+            .entries
+            .iter()
+            .map(|entry| (entry.revision.to_string(), entry.database_id.clone()))
+            .collect();
+        found.sort();
+        assert_eq!(
+            found,
+            [
+                ("201".to_owned(), "7618226c-3784-43f1-a36e-2c522359a75b".to_owned()),
+                ("205".to_owned(), "7618226c-3784-43f1-a36e-2c522359a75b".to_owned()),
+            ]
+        );
+
+        // Scanning the product folder or one revision directly yields the same id.
+        let whole_bank = VoiceCatalog::scan(&bank).unwrap();
+        assert_eq!(whole_bank.entries.len(), 2);
+        assert!(whole_bank
+            .entries
+            .iter()
+            .all(|entry| entry.database_id == "7618226c-3784-43f1-a36e-2c522359a75b"));
+        let single = VoiceCatalog::scan(&bank.join("205")).unwrap();
+        assert_eq!(single.entries.len(), 1);
+        assert_eq!(single.entries[0].database_id, "7618226c-3784-43f1-a36e-2c522359a75b");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn display_name_voice_bank_without_meta_gets_a_stable_synthetic_id() {
+        let root = display_bank_root("synthetic");
+        let bank = root.join("Some Voice");
+        fs::create_dir_all(bank.join("201")).unwrap();
+        fs::create_dir_all(bank.join("205")).unwrap();
+        fs::write(bank.join("201/model.dnni"), b"dummy").unwrap();
+        fs::write(bank.join("205/model.dnni"), b"dummy").unwrap();
+
+        let first = VoiceCatalog::scan(&bank).unwrap();
+        let second = VoiceCatalog::scan(&root).unwrap();
+        assert_eq!(first.entries.len(), 2);
+        assert_eq!(second.entries.len(), 2);
+        let id = &first.entries[0].database_id;
+        assert!(uuid::Uuid::parse_str(id).is_ok());
+        assert!(first.entries.iter().all(|entry| &entry.database_id == id));
+        let ids: std::collections::BTreeSet<_> =
+            second.entries.iter().map(|entry| entry.database_id.clone()).collect();
+        assert_eq!(ids.len(), 1);
+        assert!(ids.contains(id));
+        let _ = fs::remove_dir_all(&root);
     }
 }

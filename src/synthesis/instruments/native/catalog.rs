@@ -45,13 +45,8 @@ pub fn scan(settings: &InstrumentSettings, cancel: Arc<AtomicBool>) -> Result<Ca
                 .push(format!("{}: directory not found", root.display()));
             continue;
         }
-        let is_bank = |path: &Path| {
-            path.file_name()
-                .and_then(|name| name.to_str())
-                .is_some_and(|name| uuid::Uuid::parse_str(name).is_ok())
-        };
-        let selected_revision = root.parent().is_some_and(is_bank);
-        let selected_bank = is_bank(&root);
+        let selected_revision = root.parent().is_some_and(is_bank_dir);
+        let selected_bank = is_bank_dir(&root);
         let source_root = if selected_revision {
             root.parent().and_then(Path::parent).unwrap_or(&root)
         } else if selected_bank {
@@ -81,6 +76,22 @@ pub fn scan(settings: &InstrumentSettings, cancel: Arc<AtomicBool>) -> Result<Ca
             } else {
                 directories(&bank)?
             };
+            let bank_name = bank
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned();
+            // Official banks are named after their product UUID. Display-name
+            // banks recover the id from meta.json or, below, from the model's
+            // vendor and name, and share it across their revisions.
+            let mut bank_id = uuid::Uuid::parse_str(&bank_name)
+                .ok()
+                .map(|id| id.to_string())
+                .or_else(|| {
+                    let all = crate::synthesis::library_identity::revision_dirs(&bank);
+                    crate::synthesis::library_identity::bank_meta_id(&bank, &all)
+                        .map(|id| id.to_string())
+                });
             for rev in revisions {
                 let canonical = rev.canonicalize().unwrap_or_else(|_| rev.clone());
                 if !visited.insert(canonical) {
@@ -94,12 +105,8 @@ pub fn scan(settings: &InstrumentSettings, cancel: Arc<AtomicBool>) -> Result<Ca
                         continue;
                     }
                 };
-                let selection = InstrumentSelection {
-                    database_id: bank
-                        .file_name()
-                        .unwrap_or_default()
-                        .to_string_lossy()
-                        .into_owned(),
+                let mut selection = InstrumentSelection {
+                    database_id: bank_id.clone().unwrap_or_else(|| bank_name.clone()),
                     revision,
                 };
                 let mut mains = Vec::new();
@@ -201,6 +208,10 @@ pub fn scan(settings: &InstrumentSettings, cancel: Arc<AtomicBool>) -> Result<Ca
                         ));
                     }
                 }
+                selection.database_id = resolve_bank_id(&mut bank_id, &mains, &bank_name);
+                for entry in &mut mains {
+                    entry.selection.database_id.clone_from(&selection.database_id);
+                }
                 finish_revision(
                     &mut out, selection, mains, aux, errors,
                     settings.local_performance.then(super::super::controller::installed),
@@ -222,6 +233,39 @@ pub fn scan(settings: &InstrumentSettings, cancel: Arc<AtomicBool>) -> Result<Ca
     Ok(out)
 }
 
+
+/// A product folder is either named after its product UUID or, for display-name
+/// libraries, contains revision folders with DNNI models.
+fn is_bank_dir(path: &Path) -> bool {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| uuid::Uuid::parse_str(name).is_ok())
+        || !crate::synthesis::library_identity::revision_dirs(path).is_empty()
+}
+
+/// Resolves the product id shared by all revisions of a bank: the UUID folder
+/// name or `meta.json` id when known, otherwise a deterministic id derived
+/// from the first main model's vendor and name (or the folder name when the
+/// revision has no readable main model).
+fn resolve_bank_id(bank_id: &mut Option<String>, mains: &[Entry], bank_name: &str) -> String {
+    if let Some(id) = bank_id.clone() {
+        return id;
+    }
+    let id = mains
+        .first()
+        .map(|entry| {
+            crate::synthesis::library_identity::synthetic_uuid(
+                "instrument",
+                &[&entry.vendor, &entry.name],
+            )
+        })
+        .unwrap_or_else(|| {
+            crate::synthesis::library_identity::synthetic_uuid("instrument-folder", &[bank_name])
+        })
+        .to_string();
+    *bank_id = Some(id.clone());
+    id
+}
 
 /// Preserve discoverable main models while explaining why the selected performance
 /// path cannot render them. An installed local controller does not need an auxiliary.
@@ -366,5 +410,48 @@ mod tests {
         assert!(catalog.entries.is_empty());
         assert!(catalog.unavailable.is_empty());
         assert!(catalog.warnings.is_empty());
+    }
+
+    #[test]
+    fn display_name_bank_is_recognised_by_revision_models() {
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("rynthvx-instrument-bank-{unique}"));
+        let bank = root.join("Roland");
+        std::fs::create_dir_all(bank.join("201")).unwrap();
+        std::fs::write(bank.join("201/model.dnni"), b"").unwrap();
+
+        assert!(is_bank_dir(&bank));
+        assert!(is_bank_dir(&root.join("00000000-0000-4000-8000-000000000000")));
+        assert!(!is_bank_dir(&root));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn display_name_bank_id_comes_from_model_metadata_and_is_shared() {
+        let mut main = entry();
+        main.name = "Roland SD-90".into();
+        main.vendor = "Roland".into();
+        let mut bank_id = None;
+        let first = resolve_bank_id(&mut bank_id, std::slice::from_ref(&main), "Roland");
+        let expected = crate::synthesis::library_identity::synthetic_uuid(
+            "instrument",
+            &["Roland", "Roland SD-90"],
+        )
+        .to_string();
+        assert_eq!(first, expected);
+        // Later revisions reuse the id even if their models list differs.
+        let second = resolve_bank_id(&mut bank_id, &[], "Roland");
+        assert_eq!(second, expected);
+
+        let mut empty_id = None;
+        let fallback = resolve_bank_id(&mut empty_id, &[], "Roland");
+        assert_eq!(
+            fallback,
+            crate::synthesis::library_identity::synthetic_uuid("instrument-folder", &["Roland"])
+                .to_string()
+        );
     }
 }

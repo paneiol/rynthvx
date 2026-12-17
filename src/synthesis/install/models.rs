@@ -7,23 +7,27 @@
 use super::{Installed, Kind, file_name, folders, place, staged};
 use crate::synthesis::{
     dnni_kind::{self, DnniKind},
-    voice::VoiceRevision,
+    library_identity,
+    voice::{VoiceCatalog, VoiceRevision},
 };
 use std::path::{Path, PathBuf};
 
 pub(super) fn install_file(path: &Path) -> Result<Installed, String> {
     let kind = model_kind(path)?;
     let name = file_name(path);
-    let (id, revision) = path
-        .parent()
-        .and_then(|revision| Some((identifier(revision.parent()?)?, revision_name(revision)?)))
+    let source = path.parent();
+    let id = source
+        .and_then(|revision| revision.parent().and_then(|bank| bank_identifier(bank, kind)))
         .ok_or_else(|| {
             crate::lformat!(
                 "Can't tell which voice or instrument {} belongs to. Drop the folder named with its ID instead.",
                 name
             )
         })?;
-    let source = path.parent().expect("checked above");
+    let revision = source
+        .and_then(revision_name)
+        .expect("bank identity requires a revision folder");
+    let source = source.expect("checked above");
     staged(|staging| {
         let assembled = staging.join(&revision);
         std::fs::create_dir_all(&assembled).map_err(|e| e.to_string())?;
@@ -44,44 +48,118 @@ pub(super) fn install_file(path: &Path) -> Result<Installed, String> {
 
 pub(super) fn install_folder(path: &Path) -> Result<Installed, String> {
     let name = file_name(path);
-    let unsupported = || crate::lformat!("{} is not a voice package or model RynthVX can install.", name);
-    if let Some(id) = identifier(path) {
-        let revisions: Vec<PathBuf> = subfolders(path).into_iter().filter(|r| revision_name(r).is_some()).collect();
-        let kind = revisions.iter().find_map(|revision| folder_kind(revision)).ok_or_else(unsupported)?;
-        let target = folders::folder(kind)?.join(&id);
-        let fresh: Vec<_> = revisions
-            .iter()
-            .filter(|revision| !target.join(revision.file_name().unwrap_or_default()).exists())
-            .collect();
-        if fresh.is_empty() {
-            return Err(crate::lformat!("{} is already installed.", name));
+    let source = identify_folder(path).ok_or_else(|| {
+        crate::lformat!("{} is not a voice package or model RynthVX can install.", name)
+    })?;
+    let target = folders::folder(source.kind)?.join(&source.id);
+    let fresh: Vec<_> = source
+        .revisions
+        .iter()
+        .filter(|(_, revision)| !target.join(revision).exists())
+        .collect();
+    if fresh.is_empty() {
+        return Err(crate::lformat!("{} is already installed.", name));
+    }
+    staged(|staging| {
+        for (revision, revision_name) in fresh {
+            let assembled = staging.join(revision_name);
+            super::copy_dir(revision, &assembled)?;
+            prepare_duration(source.kind, &assembled)?;
+            place(&assembled, &target.join(revision_name), &name)?;
         }
-        return staged(|staging| {
-            for revision in fresh {
-                let revision_name = file_name(revision);
-                let assembled = staging.join(&revision_name);
-                super::copy_dir(revision, &assembled)?;
-                prepare_duration(kind, &assembled)?;
-                place(&assembled, &target.join(&revision_name), &name)?;
-            }
-            Ok(Installed { name: name.clone(), kind })
+        Ok(Installed { name: name.clone(), kind: source.kind })
+    })
+}
+
+/// A folder (or single revision) identified as a product and its revisions,
+/// together with the canonical library id it installs under.
+struct FolderSource {
+    kind: Kind,
+    id: String,
+    revisions: Vec<(PathBuf, String)>,
+}
+
+/// Recognises a UUID product folder, a UUID revision folder, and report the
+/// canonical id for display-name folders. Display-name folders recover the
+/// product id from `meta.json` or the model configuration, so the installed
+/// copy always uses the canonical `<id>/<revision>` layout.
+fn identify_folder(path: &Path) -> Option<FolderSource> {
+    if let Some(id) = identifier(path) {
+        let revisions: Vec<(PathBuf, String)> = subfolders(path)
+            .into_iter()
+            .filter_map(|revision| {
+                let name = revision_name(&revision)?;
+                Some((revision, name))
+            })
+            .collect();
+        let kind = revisions.iter().find_map(|(revision, _)| folder_kind(revision))?;
+        return Some(FolderSource { kind, id, revisions });
+    }
+    if let Some(revision) = revision_name(path) {
+        let bank = path.parent()?;
+        let kind = folder_kind(path)?;
+        let id = bank_identifier(bank, kind)?;
+        return Some(FolderSource {
+            kind,
+            id,
+            revisions: vec![(path.to_owned(), revision)],
         });
     }
-    let revision = revision_name(path).ok_or_else(unsupported)?;
-    let id = path.parent().and_then(identifier).ok_or_else(|| {
-        crate::lformat!(
-            "Can't tell which voice or instrument {} belongs to. Drop the folder named with its ID instead.",
-            name
-        )
-    })?;
-    let kind = folder_kind(path).ok_or_else(unsupported)?;
-    staged(|staging| {
-        let assembled = staging.join(&revision);
-        super::copy_dir(path, &assembled)?;
-        prepare_duration(kind, &assembled)?;
-        place(&assembled, &folders::folder(kind)?.join(&id).join(&revision), &name)?;
-        Ok(Installed { name: name.clone(), kind })
-    })
+    let revisions = library_identity::revision_dirs(path);
+    let kind = revisions.iter().find_map(|(revision, _)| folder_kind(revision))?;
+    let id = display_bank_identity(path, &revisions, kind);
+    let revisions: Vec<(PathBuf, String)> = revisions
+        .into_iter()
+        .filter(|(revision, _)| folder_kind(revision) == Some(kind))
+        .map(|(revision, name)| (revision, name.to_string()))
+        .collect();
+    Some(FolderSource { kind, id, revisions })
+}
+
+/// The canonical product id for a folder: its UUID name when it has one,
+/// otherwise the identity recovered from metadata/configuration.
+fn bank_identifier(bank: &Path, kind: Kind) -> Option<String> {
+    if let Some(id) = identifier(bank) {
+        return Some(id);
+    }
+    let revisions = library_identity::revision_dirs(bank);
+    if revisions.is_empty() {
+        return None;
+    }
+    Some(display_bank_identity(bank, &revisions, kind))
+}
+
+fn display_bank_identity(bank: &Path, revisions: &[(PathBuf, VoiceRevision)], kind: Kind) -> String {
+    if let Some(id) = library_identity::bank_meta_id(bank, revisions) {
+        return id.to_string();
+    }
+    if kind == Kind::R3Voice
+        && let Ok(catalog) = VoiceCatalog::scan(bank)
+        && let Some(entry) = catalog.entries.first()
+        && uuid::Uuid::parse_str(&entry.database_id).is_ok()
+    {
+        return entry.database_id.clone();
+    }
+    if kind == Kind::Instrument
+        && let Ok(catalog) =
+            crate::synthesis::instruments::scan_directory(bank.to_path_buf(), false)
+    {
+        let id = catalog
+            .entries
+            .first()
+            .map(|entry| entry.selection.database_id.clone())
+            .or_else(|| {
+                catalog
+                    .unavailable
+                    .first()
+                    .map(|failure| failure.selection.database_id.clone())
+            });
+        if let Some(id) = id {
+            return id;
+        }
+    }
+    let label = if kind.is_voice() { "voice-folder" } else { "instrument-folder" };
+    library_identity::synthetic_uuid(label, &[&file_name(bank)]).to_string()
 }
 
 fn model_kind(path: &Path) -> Result<Kind, String> {
@@ -107,15 +185,15 @@ fn is_model(path: &Path) -> bool {
     path.is_file() && path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("dnni"))
 }
 
-/// Whether every revision inside the `<id>` folder `path` is already in the library.
+/// Whether every revision of the product at `path` is already in the library.
 pub(super) fn is_installed(path: &Path) -> bool {
-    let Some(id) = identifier(path) else {
+    let Some(source) = identify_folder(path) else {
         return false;
     };
-    subfolders(path)
-        .iter()
-        .filter_map(|revision| Some((revision_name(revision)?, folder_kind(revision)?)))
-        .all(|(revision, kind)| folders::folder(kind).is_ok_and(|target| target.join(&id).join(revision).exists()))
+    folders::folder(source.kind).is_ok_and(|library| {
+        let target = library.join(&source.id);
+        source.revisions.iter().all(|(_, revision)| target.join(revision).exists())
+    })
 }
 
 fn identifier(folder: &Path) -> Option<String> {
@@ -142,4 +220,95 @@ fn subfolders(path: &Path) -> Vec<PathBuf> {
 fn prepare_duration(kind: Kind, directory: &Path) -> Result<(), String> {
     if kind == Kind::R3Voice { crate::synthesis::duration_models::prepare_bank(directory)?; }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    // Only the 12-byte DNNI magic header is needed to classify a model.
+    const VOICE_DNNI: &[u8] = &[255, 0, 202, 127, 3, 0, 0, 0, 0, 0, 0, 0];
+    const INSTRUMENT_DNNI: &[u8] = &[255, 0, 202, 127, 4, 0, 0, 0, 140, 0, 0, 0];
+
+    fn temp_root(label: &str) -> PathBuf {
+        let unique = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!("rynthvx-install-models-{label}-{unique}"));
+        std::fs::create_dir_all(&root).unwrap();
+        root
+    }
+
+    #[test]
+    fn display_name_voice_bank_is_identified_from_meta_and_installs_under_its_uuid() {
+        let root = temp_root("meta");
+        let bank = root.join("Kasane Teto AI 2");
+        std::fs::create_dir_all(bank.join("201")).unwrap();
+        std::fs::create_dir_all(bank.join("205")).unwrap();
+        std::fs::write(bank.join("201/model.dnni"), VOICE_DNNI).unwrap();
+        std::fs::write(bank.join("205/model.dnni"), VOICE_DNNI).unwrap();
+        std::fs::write(
+            bank.join("201/meta.json"),
+            r#"{"id":"7618226c-3784-43f1-a36e-2c522359a75b","version_name":"201"}"#,
+        )
+        .unwrap();
+
+        let source = identify_folder(&bank).unwrap();
+        assert_eq!(source.kind, Kind::R3Voice);
+        assert_eq!(source.id, "7618226c-3784-43f1-a36e-2c522359a75b");
+        let revisions: Vec<_> = source.revisions.iter().map(|(_, name)| name.as_str()).collect();
+        assert_eq!(revisions, ["201", "205"]);
+
+        // A single revision folder of the same display-name bank resolves the same id.
+        let single = identify_folder(&bank.join("205")).unwrap();
+        assert_eq!(single.kind, Kind::R3Voice);
+        assert_eq!(single.id, "7618226c-3784-43f1-a36e-2c522359a75b");
+        assert_eq!(single.revisions.len(), 1);
+        assert_eq!(single.revisions[0].1, "205");
+
+        // A single model file inside that revision also resolves the bank identity.
+        assert_eq!(
+            bank_identifier(&bank, Kind::R3Voice).unwrap(),
+            "7618226c-3784-43f1-a36e-2c522359a75b"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn display_name_bank_without_meta_gets_a_stable_install_id() {
+        let root = temp_root("synthetic");
+        let bank = root.join("Some Voice");
+        std::fs::create_dir_all(bank.join("201")).unwrap();
+        std::fs::create_dir_all(bank.join("205")).unwrap();
+        std::fs::write(bank.join("201/model.dnni"), VOICE_DNNI).unwrap();
+        std::fs::write(bank.join("205/model.dnni"), VOICE_DNNI).unwrap();
+
+        let first = identify_folder(&bank).unwrap();
+        let second = identify_folder(&bank).unwrap();
+        assert_eq!(first.kind, Kind::R3Voice);
+        assert_eq!(first.id, second.id);
+        assert!(uuid::Uuid::parse_str(&first.id).is_ok());
+
+        // UUID-named product folders keep their existing id.
+        let uuid_bank = root.join("00000000-0000-4000-8000-000000000001");
+        std::fs::create_dir_all(uuid_bank.join("201")).unwrap();
+        std::fs::write(uuid_bank.join("201/model.dnni"), VOICE_DNNI).unwrap();
+        let named = identify_folder(&uuid_bank).unwrap();
+        assert_eq!(named.id, "00000000-0000-4000-8000-000000000001");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn display_name_instrument_bank_is_recognised() {
+        let root = temp_root("instrument");
+        let bank = root.join("Roland");
+        std::fs::create_dir_all(bank.join("201")).unwrap();
+        std::fs::write(bank.join("201/model.dnni"), INSTRUMENT_DNNI).unwrap();
+
+        let source = identify_folder(&bank).unwrap();
+        assert_eq!(source.kind, Kind::Instrument);
+        assert!(uuid::Uuid::parse_str(&source.id).is_ok());
+        assert_eq!(source.revisions.len(), 1);
+        assert_eq!(source.revisions[0].1, "201");
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }
