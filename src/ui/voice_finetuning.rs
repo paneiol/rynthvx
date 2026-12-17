@@ -66,6 +66,7 @@ pub fn show(ctx: &Context, state: &mut VoiceFinetuningState, catalog: &VoiceCata
         let left = Rect::from_min_max(pos2(body.left(), top), pos2(split, body.bottom()));
         let right = Rect::from_min_max(pos2(split + 12.0, top), body.max);
         ui.painter().rect(left, 4, PANEL(), Stroke::new(1.0, BORDER()), StrokeKind::Inside);
+        let selected = state.selected;
         let draft = &mut state.drafts[state.selected];
         let mut sidebar = super::child(ui, left.shrink(12.0), "voice-lab-draft-details");
         let details = &mut sidebar;
@@ -77,8 +78,8 @@ pub fn show(ctx: &Context, state: &mut VoiceFinetuningState, catalog: &VoiceCata
             ui.label(t("VOICE_LAB_DESCRIPTION"));
             ui.add(TextEdit::multiline(&mut draft.description).desired_rows(2).desired_width(130.0));
             ui.end_row();
-            artwork(ui, "VOICE_LAB_AVATAR", &mut draft.avatar);
-            artwork(ui, "VOICE_LAB_BACKGROUND", &mut draft.background);
+            artwork(ui, "VOICE_LAB_AVATAR", &mut draft.avatar, ctx, selected, ArtworkField::Avatar);
+            artwork(ui, "VOICE_LAB_BACKGROUND", &mut draft.background, ctx, selected, ArtworkField::Background);
         });
         details.add_space(8.0);
         details.separator();
@@ -98,11 +99,31 @@ fn text_field(ui: &mut Ui, label: &str, value: &mut String) {
     ui.end_row();
 }
 
-fn artwork(ui: &mut Ui, label: &str, path: &mut Option<PathBuf>) {
+enum ArtworkField {
+    Avatar,
+    Background,
+}
+
+fn artwork(ui: &mut Ui, label: &str, path: &mut Option<PathBuf>, ctx: &Context, index: usize, field: ArtworkField) {
     ui.label(t(label));
     ui.horizontal(|ui| {
-        if ui.button(t("VOICE_LAB_CHOOSE")).clicked()
-            && let Some(file) = crate::dialogs::FileDialog::new().add_filter("PNG images", &["png"]).pick_file() { *path = Some(file); }
+        if ui.button(t("VOICE_LAB_CHOOSE")).clicked() {
+            crate::app::native_dialogs::pick_async(
+                ctx,
+                crate::dialogs::DialogSpec::new().filter(&["png"]),
+                crate::dialogs::PickMode::File,
+                move |app, paths| {
+                    if let Some(file) = paths.and_then(|mut paths| paths.drain(..).next())
+                        && let Some(draft) = app.voice_finetuning.drafts.get_mut(index)
+                    {
+                        match field {
+                            ArtworkField::Avatar => draft.avatar = Some(file),
+                            ArtworkField::Background => draft.background = Some(file),
+                        }
+                    }
+                },
+            );
+        }
         if let Some(file) = path {
             match VoiceArtwork::from_file(file.clone()) {
                 Ok(picture) => {

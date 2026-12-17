@@ -24,16 +24,19 @@ fn session_file(ui: &mut Ui, dialog: &mut ContextImportDialog) -> bool {
     }
     let mut changed = false;
     if ui.button(crate::i18n::t("Load session...")).clicked() {
-        let mut picker = crate::dialogs::FileDialog::new().set_title(crate::i18n::t("Load session"));
+        let mut spec = crate::dialogs::DialogSpec::new().title(crate::i18n::t("Load session"));
         if let Some(parent) = dialog.session_path.as_ref().and_then(|path| path.parent()) {
-            picker = picker.set_directory(parent);
+            spec = spec.directory(parent);
         }
-        if let Some(path) = picker.pick_file() {
-            dialog.session_path = Some(path);
-            dialog.session_key.zeroize();
-            dialog.session_key_required = false;
-            changed = true;
-        }
+        crate::app::native_dialogs::pick_async(ui.ctx(), spec, crate::dialogs::PickMode::File, |app, paths| {
+            if let Some(path) = paths.and_then(|mut paths| paths.drain(..).next())
+                && let Some(dialog) = app.synthesis.context_import.dialog.as_mut()
+            {
+                dialog.session_path = Some(path);
+                dialog.session_key.zeroize();
+                dialog.session_key_required = false;
+            }
+        });
     }
     if dialog.session_key_required {
         text(ui, crate::i18n::t("Automatic session decryption failed. Enter the session decryption key to retry."));
@@ -53,16 +56,19 @@ fn file(ui: &mut Ui, dialog: &mut ContextImportDialog) -> bool {
     if !ui.button(crate::i18n::t("Select Context File...")).clicked() {
         return false;
     }
-    let mut picker = crate::dialogs::FileDialog::new()
-        .set_title(crate::i18n::t("Select Model Context File"))
-        .add_filter(crate::i18n::t("Model Context JSON"), &["json"]);
+    let mut spec = crate::dialogs::DialogSpec::new()
+        .title(crate::i18n::t("Select Model Context File"))
+        .filter(&["json"]);
     if let Some(parent) = dialog.file_path.as_ref().and_then(|path| path.parent()) {
-        picker = picker.set_directory(parent);
+        spec = spec.directory(parent);
     }
-    if let Some(path) = picker.pick_file() {
-        dialog.file_path = Some(path);
-        return true;
-    }
+    crate::app::native_dialogs::pick_async(ui.ctx(), spec, crate::dialogs::PickMode::File, |app, paths| {
+        if let Some(path) = paths.and_then(|mut paths| paths.drain(..).next())
+            && let Some(dialog) = app.synthesis.context_import.dialog.as_mut()
+        {
+            dialog.file_path = Some(path);
+        }
+    });
     false
 }
 

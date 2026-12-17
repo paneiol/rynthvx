@@ -6,7 +6,7 @@ mod instrumental;
 mod library_install;
 mod clipboard;
 mod midi;
-mod native_dialogs;
+pub(crate) mod native_dialogs;
 mod plugin;
 mod recording;
 mod missing_voices;
@@ -78,8 +78,6 @@ pub struct App {
     pub instrument_manager: bool,
     pub library_install: library_install::LibraryInstall,
     pub library_sources: ui::library_sources::State,
-    #[cfg_attr(not(target_os = "ios"), allow(dead_code))]
-    native_dialogs: native_dialogs::NativeDialogs,
     pub first_run: Option<FirstRun>,
     pub instrument_mixer:bool,
     pub resource_picker_requested: bool,
@@ -287,7 +285,6 @@ impl App {
             instrument_manager: false,
             library_install: Default::default(),
             library_sources: Default::default(),
-            native_dialogs: Default::default(),
             first_run: None,
             instrument_mixer:false,
             resource_picker_requested: false,

@@ -132,9 +132,19 @@ pub fn show(app: &mut App, ctx: &Context) {
             match &mut dialog {
                 ModifyDialog::Ornament { model, attack, release } => {
                     title(ui, crate::i18n::t("Ornament Selected Notes"));
-                    if ui.button(crate::i18n::t("Select Model...")).clicked()
-                        && let Some(path) = crate::dialogs::FileDialog::new().add_filter("DNNI", &["dnni"]).pick_file() {
-                        *model = Some(path);
+                    if ui.button(crate::i18n::t("Select Model...")).clicked() {
+                        crate::app::native_dialogs::pick_async(
+                            ui.ctx(),
+                            crate::dialogs::DialogSpec::new().filter(&["dnni"]),
+                            crate::dialogs::PickMode::File,
+                            |app, paths| {
+                                if let Some(path) = paths.and_then(|mut paths| paths.drain(..).next())
+                                    && let Some(ModifyDialog::Ornament { model, .. }) = &mut app.modify_dialog
+                                {
+                                    *model = Some(path);
+                                }
+                            },
+                        );
                     }
                     if let Some(path) = model { ui.label(path.display().to_string()); }
                     slider_field(
