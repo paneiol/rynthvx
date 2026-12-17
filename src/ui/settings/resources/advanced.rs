@@ -74,7 +74,7 @@ fn phoneme_versions(app: &mut App, ui: &mut Ui) {
         let current = app.synthesis.library.settings.phoneme_data.get(version).map(ToOwned::to_owned);
         ui.push_id(version.label(), |ui| {
             row(ui, version.label(), |ui| match override_control(ui, current.as_deref()) {
-                Some(OverrideAction::Pick) => crate::ui::voice_library::choose_phoneme_data(app, version),
+                Some(OverrideAction::Pick) => crate::ui::voice_library::choose_phoneme_data(app, version, ui.ctx()),
                 Some(OverrideAction::Clear) => app.synthesis.set_phoneme_data(version, None),
                 None => {}
             });

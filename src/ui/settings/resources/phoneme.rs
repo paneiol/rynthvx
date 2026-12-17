@@ -9,9 +9,20 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
     });
     let mut sources = app.synthesis.library.settings.phoneme_sources.clone();
     let mut changed = false;
-    if add && let Some(path) = super::pick_folder(None) {
-        sources.push(path);
-        changed = true;
+    if add {
+        let ctx = ui.ctx().clone();
+        app.pick_async(
+            crate::dialogs::DialogSpec::new(),
+            crate::dialogs::PickMode::Folder,
+            &ctx,
+            |app, paths| {
+                if let Some(path) = paths.and_then(|mut paths| paths.drain(..).next()) {
+                    let mut sources = app.synthesis.library.settings.phoneme_sources.clone();
+                    sources.push(path);
+                    app.synthesis.set_phoneme_sources(sources);
+                }
+            },
+        );
     }
     if open {
         let default = super::default_folder(app, ui, crate::synthesis::install::phonemes_root());

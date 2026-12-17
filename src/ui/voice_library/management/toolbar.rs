@@ -53,13 +53,16 @@ fn install(app: &mut App, ui: &mut Ui) {
         ))
         .clicked()
     {
-        let picked = crate::dialogs::FileDialog::new()
-            .set_title(crate::i18n::t("Install Voice Package"))
-            .add_filter(crate::i18n::t("Voice package"), &["svpk", "sfpk"])
-            .pick_files();
-        if let Some(paths) = picked {
-            app.install_library_files(paths, ui.ctx());
-        }
+        let spec = crate::dialogs::DialogSpec::new()
+            .title(crate::i18n::t("Install Voice Package"))
+            .filter(&["svpk", "sfpk"]);
+        let wake = ui.ctx().clone();
+        let ctx = ui.ctx().clone();
+        app.pick_async(spec, crate::dialogs::PickMode::Files, &wake, move |app, paths| {
+            if let Some(paths) = paths {
+                app.install_library_files(paths, &ctx);
+            }
+        });
     }
 }
 

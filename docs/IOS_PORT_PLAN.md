@@ -29,7 +29,14 @@ events InUserCallback"). The follow-up defers `presentViewController:` to the
 next run-loop turn, pumps `UITrackingRunLoopMode` as well as the default mode
 (UIKit delivers dialog touch tracking there), adds a 15 s watchdog when UIKit
 never presents, guards `terminated`/redraws during the pump and logs every
-step to `Documents/rynthvx-dialogs.log` for the next device round. Synced with
+step to `Documents/rynthvx-dialogs.log` for the next device round. That log
+then proved the real cause: UIKit starts the presentation but never completes
+it, because the egui frame runs inside `drawRect:` and the synchronous wait
+blocks the frame CoreAnimation needs. Pickers are therefore being converted to
+`App::pick_async`: the synchronous bridge runs on a worker thread, presents and
+waits on the free main queue, and returns the result to the app through a
+channel. A 15 s watchdog cancels any not-yet-converted synchronous dialog
+instead of freezing. Synced with
 upstream **v1.2.4** in `e4240a1`. Phase 7 step 1 (`a1619ec`) adds display-name
 voice/instrument folder scanning and canonical import; the original
 `Kasane Teto AI 2/{201,205}` folder scans both revisions under

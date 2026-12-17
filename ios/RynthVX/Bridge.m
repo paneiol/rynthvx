@@ -158,6 +158,7 @@ static void RynthvxPresentAndWait(UIViewController *presenter,
                                   NSString *label,
                                   BOOL (^isFinished)(void)) {
     __block BOOL abandoned = NO;
+    __block BOOL transitionDone = NO;
     RynthvxDialogLog(@"%@: scheduling presentation on %@ (window=%@, already presented=%@)",
                      label, presenter, presenter.view.window, presenter.presentedViewController);
     dispatch_async(dispatch_get_main_queue(), ^{
@@ -167,6 +168,7 @@ static void RynthvxPresentAndWait(UIViewController *presenter,
         }
         RynthvxDialogLog(@"%@: presenting now", label);
         [presenter presentViewController:dialog animated:YES completion:^{
+            transitionDone = YES;
             RynthvxDialogLog(@"%@: presentation completed", label);
         }];
     });
@@ -197,14 +199,19 @@ static void RynthvxPresentAndWait(UIViewController *presenter,
                 [NSThread sleepForTimeInterval:0.005];
             }
             presented = presented || dialog.presentingViewController != nil;
-            if (!presented && watchdog.timeIntervalSinceNow <= 0) {
-                RynthvxDialogLog(@"%@: UIKit never presented the dialog, giving up", label);
+            // A presentation that never completes means the run loop is being
+            // pumped from inside a frame CoreAnimation still needs (e.g. a
+            // picker opened synchronously from drawRect:). Give up rather than
+            // freezing the app for the whole dialog timeout.
+            if (!transitionDone && watchdog.timeIntervalSinceNow <= 0) {
+                RynthvxDialogLog(@"%@: presentation never completed (presented=%d), giving up",
+                                 label, presented);
                 abandoned = YES;
                 break;
             }
             if (nextLog.timeIntervalSinceNow <= 0) {
-                RynthvxDialogLog(@"%@: still waiting (presented=%d, presenting=%@)",
-                                 label, presented, dialog.presentingViewController);
+                RynthvxDialogLog(@"%@: still waiting (presented=%d, transition done=%d, presenting=%@)",
+                                 label, presented, transitionDone, dialog.presentingViewController);
                 nextLog = [NSDate dateWithTimeIntervalSinceNow:5.0];
             }
         }

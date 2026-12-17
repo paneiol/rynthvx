@@ -267,16 +267,26 @@ routes the recovery-folder action through `platform::open_in_file_manager`.)
 
 ### Next steps
 
-1. **Verify the native-dialog build on device:** `3d226b8` (GitHub Actions run
-   `50060743508`, unsigned arm64 IPA verified) removed the picker crash but the
-   dialog then hung until the app was killed. `bca77eb` defers
-   `presentViewController:` out of `drawRect:`, pumps
-   `UITrackingRunLoopMode` as well as the default mode, adds a 15 s watchdog
-   instead of a 10-minute hang, guards winit's `terminated`/redraw paths during
-   the pump, and writes `Documents/rynthvx-dialogs.log` for diagnosis. CI run
-   `50077093115`; Codemagic `ios-app-smoke` on `bca77eb` is the faster
-   cross-check. The simulator audio/MIDI probe remains informational because
-   headless `AURemoteIO` initialization can time out.
+1. **Native dialogs must be asynchronous on iOS (root cause found).** Device
+   logs from `bca77eb` (`Documents/rynthvx-dialogs.log`) showed UIKit starting
+   the picker presentation but never completing it and never calling the
+   delegate. The egui frame runs inside `drawRect:` (CoreAnimation's commit),
+   so a synchronous rfd-style dialog that pumps a nested run loop blocks the
+   very frame UIKit needs to finish the transition — no run-loop mode or
+   observer patch can avoid that. `App::pick_async` now runs the same bridge on
+   a **worker thread**: the bridge forwards to the main queue, presents and
+   waits while the main run loop is free, then returns the paths over a channel
+   and the continuation runs with `&mut App` on the next update. Converted so
+   far: Product Manager **Install…**, voice **Add Folder**, per-version phoneme
+   data, Settings > Resources phoneme **+ Add Folder**. The bridge also aborts
+   after 15 s if a presentation never completes, so the remaining synchronous
+   call sites (export/save paths, other file buttons, message alerts) fail as a
+   cancelled dialog instead of freezing. **Remaining:** convert every other
+   `FileDialog`/`MessageDialog` call site to the async form (export folder and
+   WAV/save dialogs, project open/save, instrument/model pickers, first-run
+   setup, appearance import/export, plugin path, MIDI/instrumental import),
+   then remove the synchronous iOS shim. The winit nested-pump guards and
+   `Documents/rynthvx-dialogs.log` diagnostics stay in place.
 2. **Retest on the iPad through LiveContainer:** native file/folder pickers,
    rendering and audible voice playback, background audio, WAV export,
    clipboard, and a USB/BLE-MIDI keyboard. Keep using the local support files

@@ -10,7 +10,7 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
         rescan = text_button(ui, t("Rescan"), can_rescan);
     });
     if add {
-        crate::ui::voice_library::add_source(app);
+        crate::ui::voice_library::add_source(app, ui.ctx());
     }
     if rescan {
         app.synthesis.rescan_voices();

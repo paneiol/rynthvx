@@ -5,9 +5,125 @@
 //! pickers (UIDocumentPickerViewController), a file-name prompt for save
 //! dialogs (files land in `Documents/Exports`, visible in the Files app) and
 //! UIAlertController message dialogs.
+//!
+//! [`DialogSpec`] + [`pick`] are the thread-safe form used by the app's
+//! asynchronous picker (`App::pick_async`). On iOS a picker cannot be opened
+//! synchronously from the UI thread: the egui frame runs inside `drawRect:`,
+//! so blocking it stops CoreAnimation from ever finishing the presentation.
+//! The app therefore calls [`pick`] on a worker thread, and the bridge
+//! presents and waits on the main queue while the main run loop is free.
+
+use std::path::{Path, PathBuf};
 
 #[cfg(not(target_os = "ios"))]
 pub use rfd::{FileDialog, MessageButtons, MessageDialog, MessageDialogResult};
+
+/// Everything needed to open a file dialog, in an owned, `Send` form.
+#[derive(Clone, Debug, Default)]
+pub struct DialogSpec {
+    pub title: Option<String>,
+    pub directory: Option<PathBuf>,
+    pub file_name: Option<String>,
+    pub extensions: Vec<String>,
+}
+
+impl DialogSpec {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn title(mut self, title: impl Into<String>) -> Self {
+        self.title = Some(title.into());
+        self
+    }
+
+    pub fn directory(mut self, directory: impl AsRef<Path>) -> Self {
+        self.directory = Some(directory.as_ref().to_path_buf());
+        self
+    }
+
+    pub fn file_name(mut self, name: impl Into<String>) -> Self {
+        self.file_name = Some(name.into());
+        self
+    }
+
+    pub fn filter(mut self, extensions: &[&str]) -> Self {
+        for extension in extensions {
+            let extension = extension.trim_start_matches('.').to_ascii_lowercase();
+            if !extension.is_empty() && !self.extensions.contains(&extension) {
+                self.extensions.push(extension);
+            }
+        }
+        self
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PickMode {
+    File,
+    Files,
+    Folder,
+    Save,
+}
+
+/// Opens a dialog synchronously on the calling thread.
+///
+/// Desktop: any thread. iOS: only a worker thread, where the bridge can
+/// forward to the main queue and wait there while the main run loop is free.
+pub fn pick(spec: &DialogSpec, mode: PickMode) -> Option<Vec<PathBuf>> {
+    platform::pick(spec, mode)
+}
+
+#[cfg(not(target_os = "ios"))]
+mod platform {
+    use super::{DialogSpec, PickMode};
+    use std::path::PathBuf;
+
+    pub fn pick(spec: &DialogSpec, mode: PickMode) -> Option<Vec<PathBuf>> {
+        let mut dialog = rfd::FileDialog::new();
+        if let Some(title) = &spec.title {
+            dialog = dialog.set_title(title);
+        }
+        if let Some(directory) = &spec.directory {
+            dialog = dialog.set_directory(directory);
+        }
+        if let Some(name) = &spec.file_name {
+            dialog = dialog.set_file_name(name);
+        }
+        if !spec.extensions.is_empty() {
+            let extensions: Vec<&str> = spec.extensions.iter().map(String::as_str).collect();
+            dialog = dialog.add_filter("Files", &extensions);
+        }
+        match mode {
+            PickMode::File => dialog.pick_file().map(|path| vec![path]),
+            PickMode::Files => dialog.pick_files(),
+            PickMode::Folder => dialog.pick_folder().map(|path| vec![path]),
+            PickMode::Save => dialog.save_file().map(|path| vec![path]),
+        }
+    }
+}
+
+#[cfg(target_os = "ios")]
+mod platform {
+    use super::{DialogSpec, PickMode};
+    use std::path::PathBuf;
+
+    pub fn pick(spec: &DialogSpec, mode: PickMode) -> Option<Vec<PathBuf>> {
+        let mode = match mode {
+            PickMode::File => super::ios::PICK_ONE_FILE,
+            PickMode::Files => super::ios::PICK_FILES,
+            PickMode::Folder => super::ios::PICK_FOLDER,
+            PickMode::Save => super::ios::PICK_SAVE,
+        };
+        super::ios::pick_paths(
+            mode,
+            spec.title.as_deref(),
+            &spec.extensions,
+            spec.directory.as_deref(),
+            spec.file_name.as_deref(),
+        )
+    }
+}
 
 #[cfg(target_os = "ios")]
 pub use ios::{FileDialog, MessageButtons, MessageDialog, MessageDialogResult};
@@ -19,10 +135,10 @@ mod ios {
         path::{Path, PathBuf},
     };
 
-    const PICK_ONE_FILE: c_int = 0;
-    const PICK_FILES: c_int = 1;
-    const PICK_FOLDER: c_int = 2;
-    const PICK_SAVE: c_int = 3;
+    pub(super) const PICK_ONE_FILE: c_int = 0;
+    pub(super) const PICK_FILES: c_int = 1;
+    pub(super) const PICK_FOLDER: c_int = 2;
+    pub(super) const PICK_SAVE: c_int = 3;
 
     unsafe extern "C" {
         fn rynthvx_ios_pick_paths(
@@ -49,7 +165,7 @@ mod ios {
         c_string.map_or(std::ptr::null(), |value| value.as_ptr())
     }
 
-    fn pick_paths(
+    pub(super) fn pick_paths(
         mode: c_int,
         title: Option<&str>,
         extensions: &[String],

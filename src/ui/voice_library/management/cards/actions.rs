@@ -40,7 +40,7 @@ pub(super) fn primary(
             state.expanded = Some(entry.database_id.clone());
         } else if missing_dictionary {
             if let Some(version) = crate::synthesis::settings::PhonemeVersion::entry(entry) {
-                paths::choose_phoneme_data(app, version);
+                paths::choose_phoneme_data(app, version, ui.ctx());
             }
         } else if current {
             app.reload_voice();
