@@ -267,14 +267,16 @@ routes the recovery-folder action through `platform::open_in_file_manager`.)
 
 ### Next steps
 
-1. **Verify the picker-fix build:** both iOS target checks, simulator
-   smoke, simulator app smoke, scene-manifest verification, and an unsigned
-   arm64 device IPA from commit `3d226b8` (GitHub Actions run `50060743508`,
-   with Codemagic `ios-app-smoke` on the same commit as a faster cross-check).
-   The simulator audio/MIDI probe remains informational because headless
-   `AURemoteIO` initialization can time out. Local `e4240a1` (upstream v1.2.4
-   merge), `a1619ec` (display-name scanner/installer) and this docs commit are
-   pushed once the in-progress GitHub run completes.
+1. **Verify the native-dialog build on device:** `3d226b8` (GitHub Actions run
+   `50060743508`, unsigned arm64 IPA verified) removed the picker crash but the
+   dialog then hung until the app was killed. `bca77eb` defers
+   `presentViewController:` out of `drawRect:`, pumps
+   `UITrackingRunLoopMode` as well as the default mode, adds a 15 s watchdog
+   instead of a 10-minute hang, guards winit's `terminated`/redraw paths during
+   the pump, and writes `Documents/rynthvx-dialogs.log` for diagnosis. CI run
+   `50077093115`; Codemagic `ios-app-smoke` on `bca77eb` is the faster
+   cross-check. The simulator audio/MIDI probe remains informational because
+   headless `AURemoteIO` initialization can time out.
 2. **Retest on the iPad through LiveContainer:** native file/folder pickers,
    rendering and audible voice playback, background audio, WAV export,
    clipboard, and a USB/BLE-MIDI keyboard. Keep using the local support files
@@ -293,7 +295,19 @@ routes the recovery-folder action through `platform::open_in_file_manager`.)
    adapter, and integrating the companion source directly into the Product
    Manager source switch. On first connection iOS asks for local-network
    permission (`NSLocalNetworkUsageDescription`).
-4. Phase 5: touch ergonomics, safe areas, native iPadOS menu-bar integration,
+4. **Install voice packages on device (`.svpk` / `.sfpk`):** the installer
+   already existed — `synthesis::install::package` unpacks native `.svpk` and
+   `.sfpk` archives (and already-unpacked `info.nofs`/`voice.nofs` folders)
+   into the R2 AI or R2 Flat library as `<voice name>/`, and
+   `synthesis::install::install` dispatches on those extensions. The only
+   trigger was desktop drag & drop onto the Product Manager, which iPadOS does
+   not give us. The Product Manager toolbar now also has an **Install…** button
+   (native multi-select file picker filtered to `svpk`/`sfpk`, background
+   install, automatic rescan, existing result banner). Still to verify on
+   device once the picker works: the system picker offering those extensions
+   (add explicit package UTIs to `Info.plist` if Files greys them out), and
+   installing an unpacked package folder through the same path.
+5. Phase 5: touch ergonomics, safe areas, native iPadOS menu-bar integration,
    Apple Pencil double-tap/squeeze shortcuts, ARM performance tuning.
 
 ## Phases

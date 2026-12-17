@@ -21,7 +21,8 @@ impl LibraryInstall {
 }
 
 impl App {
-    pub(super) fn install_library_files(&mut self, paths: Vec<PathBuf>, ctx: &Context) {
+    /// Installs dropped or picked voice/instrument packages and model files.
+    pub(crate) fn install_library_files(&mut self, paths: Vec<PathBuf>, ctx: &Context) {
         if self.library_install.busy() {
             return;
         }

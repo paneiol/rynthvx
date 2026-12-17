@@ -30,10 +30,36 @@ fn actions(app: &mut App, ui: &mut Ui, state: &mut State) {
         super::filters::show(app, ui, state);
         sorting(ui, state, true);
         refresh(app, ui);
+        install(app, ui);
     } else {
+        install(app, ui);
         refresh(app, ui);
         sorting(ui, state, false);
         super::filters::show(app, ui, state);
+    }
+}
+
+/// Installs `.svpk`/`.sfpk` voice packages picked through the native dialog.
+/// This is the touch-friendly equivalent of dropping packages onto the manager;
+/// the install itself runs on a background thread and rescans when done.
+fn install(app: &mut App, ui: &mut Ui) {
+    if ui
+        .add_enabled(
+            !app.library_install.busy(),
+            Button::new(crate::i18n::t("Install…")).min_size(vec2(58.0, 36.0)),
+        )
+        .on_hover_text(crate::i18n::t(
+            "Install .svpk or .sfpk voice packages (you can select several)",
+        ))
+        .clicked()
+    {
+        let picked = crate::dialogs::FileDialog::new()
+            .set_title(crate::i18n::t("Install Voice Package"))
+            .add_filter(crate::i18n::t("Voice package"), &["svpk", "sfpk"])
+            .pick_files();
+        if let Some(paths) = picked {
+            app.install_library_files(paths, ui.ctx());
+        }
     }
 }
 
