@@ -269,7 +269,7 @@ static NSArray<UTType *> *RynthvxContentTypes(int mode, NSString *extensionList)
 static void RynthvxPresentPicker(int mode,
                                  NSString *extensionList,
                                  dispatch_semaphore_t completion,
-                                 NSArray<NSURL *> *__block *result) {
+                                 NSArray<NSURL *> *__strong *result) {
     @autoreleasepool {
         NSString *label = [NSString stringWithFormat:@"pick(mode=%d)", mode];
         UIViewController *presenter = RynthvxTopViewController();
@@ -312,7 +312,7 @@ static void RynthvxPresentSaveDialog(NSString *title,
                                      NSString *startDirectory,
                                      NSString *suggestedName,
                                      dispatch_semaphore_t completion,
-                                     NSString *__block *result) {
+                                     NSString *__strong *result) {
     @autoreleasepool {
         UIViewController *presenter = RynthvxTopViewController();
         if (!presenter) {
@@ -388,7 +388,7 @@ static void RynthvxPresentMessage(NSString *title,
                                   NSString *description,
                                   NSArray<NSString *> *labels,
                                   dispatch_semaphore_t completion,
-                                  NSInteger *__block chosen) {
+                                  NSInteger *chosen) {
     @autoreleasepool {
         UIViewController *presenter = RynthvxTopViewController();
         if (!presenter) {
