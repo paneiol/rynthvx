@@ -12,7 +12,7 @@ on:
         description: Platform to package
         type: choice
         default: all
-        options: [all, ubuntu-24.04, windows-2025, macos-arm64, macos-15-intel]
+        options: [all, ubuntu-24.04, windows-2025, macos-arm64, macos-x86_64]
 permissions:
   contents: read
 jobs:
@@ -21,8 +21,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON((!inputs.platform || inputs.platform == 'all') && '["macos-arm64","ubuntu-24.04","windows-2025","macos-15-intel"]' || format('["{0}"]', inputs.platform)) }}
-    runs-on: ${{ matrix.os == 'macos-arm64' && 'macos-15-intel' || matrix.os }}
+        os: ${{ fromJSON((!inputs.platform || inputs.platform == 'all') && '["macos-arm64","ubuntu-24.04","windows-2025","macos-x86_64"]' || format('["{0}"]', inputs.platform)) }}
+    runs-on: ${{ startsWith(matrix.os, 'macos-') && 'macos-26-intel' || matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - if: runner.os == 'Linux'
@@ -30,10 +30,14 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libasound2-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libx11-xcb-dev libgl1-mesa-dev libxcursor-dev libxrandr-dev libxi-dev libfontconfig1-dev libssl-dev
       - run: rustup show
-      - if: matrix.os == 'macos-arm64'
+      - if: runner.os == 'macOS'
         run: |
-          rustup target add aarch64-apple-darwin
-          echo 'CARGO_BUILD_TARGET=aarch64-apple-darwin' >> "$GITHUB_ENV"
+          target=aarch64-apple-darwin
+          if [[ "$MATRIX_OS" == macos-x86_64 ]]; then target=x86_64-apple-darwin; fi
+          rustup target add "$target"
+          echo "CARGO_BUILD_TARGET=$target" >> "$GITHUB_ENV"
+        env:
+          MATRIX_OS: ${{ matrix.os }}
       - uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true

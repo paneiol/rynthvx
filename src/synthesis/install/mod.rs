@@ -11,7 +11,10 @@ mod package;
 pub mod apps;
 mod zip;
 
-pub use folders::{Kind, folder, phonemes_folder, prepare_user_folders, room_pack, root, voices_root};
+pub use folders::{
+    Kind, folder, phonemes_folder, phonemes_root, prepare_user_folders, pronunciation_models_root,
+    room_pack, root, voices_root,
+};
 use std::path::{Path, PathBuf};
 
 pub struct Installed {

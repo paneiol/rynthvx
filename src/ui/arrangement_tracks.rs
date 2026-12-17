@@ -7,6 +7,8 @@ pub fn show(app: &mut App, ui: &mut Ui, timeline_left: f32, scroll: f32) {
     // Light per-track copies: group notes are read from the project, so the copies skip them.
     let count = app.editor.project.tracks.len();
     let mut track_rects = Vec::new();
+    let canvas = Rect::from_min_max(pos2(timeline_left, rect.top()), rect.max);
+    let marquee = ui.interact(canvas, Id::new("arrangement-selection"), Sense::drag());
     for index in 0..count {
         let Some(track) = app.editor.project.tracks.get(index).map(Track::header_copy) else {
             break;
@@ -130,6 +132,37 @@ pub fn show(app: &mut App, ui: &mut Ui, timeline_left: f32, scroll: f32) {
         });
         group_edit::update(app, ui.ctx(), target);
     }
+    if !app.view_pan.is_active() && app.group_gesture.is_none()
+        && (marquee.dragged_by(PointerButton::Primary) || marquee.drag_stopped_by(PointerButton::Primary))
+        && let Some(origin) = ui.input(|input| input.pointer.press_origin()).or_else(|| {
+            ui.ctx().data(|data| data.get_temp::<Pos2>(marquee.id))
+        })
+        && let Some(pointer) = marquee.interact_pointer_pos()
+    {
+        if marquee.drag_started() {
+            app.commit_lyric();
+            ui.ctx().data_mut(|data| data.insert_temp(marquee.id, origin));
+        }
+        let area = Rect::from_two_pos(origin, pointer).intersect(canvas);
+        let mut selection = std::collections::BTreeSet::new();
+        for (track, (_, body)) in app.editor.project.tracks.iter().zip(&track_rects) {
+            if track.is_instrumental() || !body.intersects(area) {
+                continue;
+            }
+            for group in track.visible_references() {
+                let left = x_at(*body, &app.view.arrangement, beats(group.blick_absolute_begin));
+                let right = x_at(*body, &app.view.arrangement, beats(app.editor.reference_end(group)));
+                if left <= area.right() && right >= area.left() {
+                    selection.insert((track.id, group.id));
+                }
+            }
+        }
+        app.editor.selected_groups = selection;
+        app.editor.group_focus = true;
+        app.editor.track_focus = false;
+        ui.painter().rect_filled(area, 0, ui.visuals().selection.bg_fill.gamma_multiply(0.3));
+        ui.painter().rect_stroke(area, 0, ui.visuals().selection.stroke, StrokeKind::Inside);
+    }
     super::track_header::finish_drag(app, ui, &track_rects);
 }
 fn group(app: &mut App, ui: &mut Ui, body: Rect, track: &Track, reference: &GroupRef) {
@@ -226,7 +259,7 @@ fn group(app: &mut App, ui: &mut Ui, body: Rect, track: &Track, reference: &Grou
     let split_context_id = Id::new(("group-split-position", reference.id));
     if response.clicked() || response.secondary_clicked() {
         app.commit_lyric();
-        let multiple=response.clicked() && ui.input(|i|i.modifiers.command);
+        let multiple=response.clicked() && ui.input(|i| i.modifiers.command || i.modifiers.shift);
         if response.secondary_clicked() && app.editor.selected_groups.contains(&(track.id,reference.id)) {
             app.editor.group_focus=true;
         }else{

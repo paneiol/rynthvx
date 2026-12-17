@@ -2,13 +2,12 @@ use crate::{app::App, editor::GroupEdit, model::*};
 use eframe::egui::*;
 
 pub struct GroupGesture {
-    pub original: GroupRef,
-    pub source_track: EntityId,
+    members: Vec<(usize, GroupRef)>,
     pub origin: Pos2,
     pub kind: GroupEdit,
     pub beat_width: f32,
     pub arrangement: bool,
-    end: i64,
+    anchor: i64,
     baselines: Vec<(EntityId, GroupRef, Vec<GroupRef>)>,
 }
 pub fn start(
@@ -21,35 +20,51 @@ pub fn start(
     arrangement: bool,
 ) {
     app.commit_lyric();
-    app.editor.select_reference(track, original.id);
+    let mut ids = if arrangement && app.editor.group_focus {
+        app.editor.group_targets(track, original.id)
+    } else {
+        vec![original.id]
+    };
+    ids.retain(|id| *id != original.id && app.editor.is_editable_group(*id));
+    ids.push(original.id);
+    if arrangement && ids.len() == 1 {
+        app.editor.select_group_clipboard(track, original.id, false);
+    } else {
+        app.editor.select_reference(track, original.id);
+        app.editor.group_focus = arrangement;
+    }
     app.editor.begin(match kind {
         GroupEdit::Move => crate::i18n::t("Move the group"),
         _ => crate::i18n::t("Adjust Note Group Range"),
     });
-    let Some(original) = app.editor.prepare_group_edit(original.id) else {
-        app.editor.cancel();
-        return;
-    };
-    let end = if original.blick_absolute_end >= 0 {
-        original.blick_absolute_end
-    } else {
-        app.editor
-            .project
-            .group(&original.group_id)
-            .into_iter()
-            .flat_map(|group| &group.notes)
-            .filter_map(|note| original.note_range(note).map(|(_, end)| end))
-            .max()
-            .unwrap_or(original.blick_absolute_begin)
-    };
+    // Prepare all track-owned groups before taking the drag snapshot.
+    // The grabbed group is last so it remains the active reference.
+    let mut members = Vec::new();
+    let mut anchor = original.blick_absolute_begin;
+    for id in ids {
+        let Some(mut member) = app.editor.prepare_group_edit(id) else {
+            app.editor.cancel();
+            return;
+        };
+        let Some(row) = app.editor.project.tracks.iter()
+            .position(|track| track.groups.iter().any(|group| group.id == id))
+        else {
+            app.editor.cancel();
+            return;
+        };
+        member.blick_absolute_end = app.editor.reference_end(&member);
+        if id == original.id && matches!(kind, GroupEdit::Right) {
+            anchor = member.blick_absolute_end;
+        }
+        members.push((row, member));
+    }
     app.group_gesture = Some(GroupGesture {
-        original: original.clone(),
-        source_track: track,
+        members,
         origin,
         kind,
         beat_width,
         arrangement,
-        end,
+        anchor,
         baselines: app.editor.project.tracks.iter()
             .map(|track| (track.id, track.main_ref.clone(), track.groups.clone()))
             .collect(),
@@ -63,39 +78,69 @@ pub fn update(app: &mut App, ctx: &Context, target_track: Option<EntityId>) {
         return;
     };
     let raw = ticks((pointer.x - drag.origin.x) as f64 / drag.beat_width as f64);
-    let anchor = match drag.kind {
-        GroupEdit::Right => drag.end,
-        _ => drag.original.blick_absolute_begin,
-    };
-    let delta = if app.view.snap && !ctx.input(|i| i.modifiers.alt) {
+    let anchor = drag.anchor;
+    let mut delta = if app.view.snap && !ctx.input(|i| i.modifiers.alt) {
         ticks(app.view.snap_beat(beats(anchor.saturating_add(raw)))) - anchor
     } else {
         raw
     };
-    let target = if matches!(drag.kind, GroupEdit::Move) {
-        target_track.unwrap_or(app.editor.track)
-    } else {
-        drag.source_track
-    };
+    let tracks = &app.editor.project.tracks;
+    if tracks.len() != drag.baselines.len()
+        || tracks.iter().zip(&drag.baselines).any(|(track, baseline)| track.id != baseline.0)
+    {
+        app.editor.cancel();
+        app.group_gesture = None;
+        return;
+    }
+    let mut offset = 0;
+    if matches!(drag.kind, GroupEdit::Move)
+        && let Some(target) = target_track
+        && let Some(row) = tracks.iter().position(|track| track.id == target)
+        && let Some((source, _)) = drag.members.last()
+    {
+        let shift = row as isize - *source as isize;
+        if drag.members.iter().all(|(index, _)| {
+            index.checked_add_signed(shift).and_then(|index| tracks.get(index))
+                .is_some_and(|track| !track.is_instrumental())
+        }) {
+            offset = shift;
+        }
+    }
     let minimum = if app.view.snap {
         ticks(app.view.step())
     } else {
         ticks(0.01)
     };
-    for (id, main, baseline) in &drag.baselines {
-        if let Some(track) = app.editor.project.tracks.iter_mut().find(|track| track.id == *id) {
-            track.groups.clone_from(baseline);
-            track.main_ref.clone_from(main);
-        }
+    for (track, (_, main, baseline)) in app.editor.project.tracks.iter_mut().zip(&drag.baselines) {
+        track.groups.clone_from(baseline);
+        track.main_ref.clone_from(main);
     }
     let prevent_overlap = match drag.kind {
         GroupEdit::Move => app.preferences.editor.prevent_group_overlap_drag,
         _ => app.preferences.editor.prevent_group_overlap_resize,
     };
-    app.editor
-        .edit_group(&drag.original, target, drag.kind, delta, minimum);
-    if prevent_overlap && let Some(track) = app.editor.project.tracks.iter_mut().find(|track| track.id == target) {
-        crate::editor::group_overlap::resolve(track, drag.original.id, minimum);
+    for (_, member) in &drag.members {
+        let begin = member.blick_absolute_begin;
+        let length = member.blick_absolute_end - begin;
+        delta = match drag.kind {
+            GroupEdit::Move => delta.max(-begin),
+            GroupEdit::Left => delta.clamp(-begin, (length - minimum).max(0)),
+            GroupEdit::Right => delta.max((minimum - length).min(0)),
+        };
+    }
+    for (row, member) in &drag.members {
+        let target = drag.baselines[row.checked_add_signed(offset).unwrap()].0;
+        app.editor.edit_group(member, target, drag.kind, delta, minimum);
+    }
+    if prevent_overlap {
+        for (row, member) in &drag.members {
+            let track = &mut app.editor.project.tracks[row.checked_add_signed(offset).unwrap()];
+            crate::editor::group_overlap::resolve(track, member.id, minimum, &drag.members);
+        }
+    }
+    if drag.arrangement {
+        app.editor.selected_tracks = app.editor.selected_groups.iter().map(|(track, _)| *track).collect();
+        app.editor.track_anchor = app.editor.track;
     }
 }
 pub fn finish(app: &mut App) {

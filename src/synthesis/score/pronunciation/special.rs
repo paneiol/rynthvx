@@ -132,6 +132,10 @@ pub(super) fn distribute(notes: &[&NoteInput], rows: &mut [ResolvedNote], tree: 
         if reattack && rows[index].kind == 0
             && let Some(first) = rows[index].syllables.first_mut() { first.insert(0,"cl".into()); }
         if rows[index].kind != 2 && rows[index].error.is_none() {
+            if notes[index].lyrics.trim().is_empty() {
+                pending.clear();
+                continue;
+            }
             validate(&mut rows[index],tree,frontend)?;
             if rows[index].error.is_some() {previous_tail=None;previous_tail_owner=None;previous_tail_alphabet=None;previous_tail_vietnamese=None;pending.clear();}
             else {

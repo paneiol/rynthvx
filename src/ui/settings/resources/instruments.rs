@@ -44,13 +44,12 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
 }
 
 fn folders(app: &mut App, ui: &mut Ui, settings: &mut InstrumentSettings) {
-    if let Ok(root) = folder(Kind::Instrument)
-        && let Some(RowAction::Show) = folder_row(ui, FolderRow { is_default: true, ..FolderRow::new(&root) })
-    {
-        super::reveal(app, &root);
-    }
+    let default = super::default_folder(app, ui, folder(Kind::Instrument));
     let mut remove = None;
     for index in 0..settings.sources.len() {
+        if default.as_deref() == Some(settings.sources[index].as_path()) {
+            continue;
+        }
         match folder_row(ui, FolderRow::new(&settings.sources[index])) {
             Some(RowAction::Show) => super::reveal(app, &settings.sources[index]),
             Some(RowAction::Change) => {

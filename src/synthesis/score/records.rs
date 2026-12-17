@@ -8,12 +8,11 @@ pub(super) fn link_sustains(
     notes: &[FrontendNote],
     family: VoiceFamily,
 ) -> Result<()> {
-    // Append every kind-2 sustain row to its
-    // preceding owner. Retake seeds and phone edits do not break the tie.
-    // Pitch/timbre note rows remain separate from this duration allocation.
+    // A blank lyric has its own pitch row but no phones to allocate.
+    // Let the previous phone span its time without setting the sustain flag.
     let mut previous: Option<usize> = None;
     for (index, note) in notes.iter().enumerate() {
-        if note.kind == 2 {
+        if note.kind == 2 || (note.kind == 0 && note.phones.is_empty()) {
             let previous = previous.ok_or_else(|| VoiceError::new("A sustain note lacks a preceding note record"))?;
             let seconds = if family == VoiceFamily::Sv1 {
                 note.duration_seconds
@@ -63,7 +62,7 @@ pub(super) fn redistribute_onsets_with_sv1_vibmod(
     let mut previous: Option<usize> = None;
     for (index, &prefix) in prefixes.iter().enumerate() {
 
-        if notes[index].kind == 2 {
+        if notes[index].kind == 2 || (notes[index].kind == 0 && notes[index].phones.is_empty()) {
             continue;
         }
         if let Some(previous) = previous {

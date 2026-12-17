@@ -18,15 +18,14 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
     if !open {
         return;
     }
-    if let Ok(root) = crate::synthesis::install::voices_root()
-        && let Some(RowAction::Show) = folder_row(ui, FolderRow { is_default: true, ..FolderRow::new(&root) })
-    {
-        super::reveal(app, &root);
-    }
+    let default = super::default_folder(app, ui, crate::synthesis::install::voices_root());
     let mut paths = app.synthesis.library.settings.voice_folders();
     let mut changed = false;
     let mut remove = None;
     for (index, path_entry) in paths.iter_mut().enumerate() {
+        if default.as_deref() == Some(path_entry.as_path()) {
+            continue;
+        }
         match folder_row(ui, FolderRow::new(path_entry.as_path())) {
             Some(RowAction::Show) => super::reveal(app, path_entry.as_path()),
             Some(RowAction::Change) => {

@@ -7,6 +7,7 @@ pub(crate) mod language;
 mod r1;
 mod r2;
 mod resources;
+pub(crate) use resources::validate_pitch;
 
 pub(crate) const PROFILE_NAME:&str="std-voice.json";
 
@@ -67,6 +68,7 @@ impl StdVoice {
             if (is_directory&&!full.is_dir())||(!is_directory&&!full.is_file()) {return Err(VoiceError::new(format!("Invalid STD resource: {label}")));}
             Ok(full)
         };
+        let settings=crate::synthesis::settings::SynthesisSettings::load().map_err(VoiceError::new)?;
         let mut resources=match profile.generation.as_str() {
             "r1"=>{
                 if profile.bank.is_some()||profile.classifier_directory.is_some()||profile.f0_model.is_some(){return Err(VoiceError::new("R1 profile contains R2 resources"));}
@@ -79,13 +81,15 @@ impl StdVoice {
                 let f0_model = if r2::has_pitch_model(&bank)? {
                     None
                 } else {
-                    Some(resolve(profile.f0_model, "F0 model", false)?)
+                    Some(match profile.f0_model {
+                        Some(path) => resources::validate_pitch(&directory.join(path))?,
+                        None => resources::shared_pitch(&settings)?,
+                    })
                 };
                 StdResources::R2 {bank, classifier_directory:PathBuf::new(), f0_model}
             },
             _=>return Err(VoiceError::new("Unknown STD generation")),
         };
-        let settings=crate::synthesis::settings::SynthesisSettings::load().map_err(VoiceError::new)?;
         match &mut resources {
             StdResources::R1{language_directory,..}=>*language_directory=settings.require_phoneme_directory(crate::synthesis::settings::PhonemeVersion::R1Std).map_err(VoiceError::new)?,
             StdResources::R2{classifier_directory,..}=>*classifier_directory=settings.require_phoneme_directory(crate::synthesis::settings::PhonemeVersion::R2Std).map_err(VoiceError::new)?,

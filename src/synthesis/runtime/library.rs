@@ -355,6 +355,14 @@ impl Runtime {
         self.library.scan_dictionaries(self.repaint.clone());
     }
 
+    pub fn set_r2_std_pitch_model(&mut self, path: Option<PathBuf>) {
+        let mut settings = self.library.settings.clone();
+        settings.r2_std_pitch_model = path;
+        if self.library.update(settings) {
+            self.rescan_voices();
+        }
+    }
+
     pub fn set_audio_converter(&mut self, path: Option<PathBuf>) {
         let mut settings = self.library.settings.clone();
         settings.audio_converter = path;

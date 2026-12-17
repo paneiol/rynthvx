@@ -11,6 +11,7 @@
 //! Documents/Voicebanks/   default voice library
 //! Documents/Instruments/  default instrument library
 //! Documents/Phonemes/     phoneme tables (clf-data, clf-data2, ...)
+//! Documents/Pronunciation Models/  pronunciation models and R2 STD f0.dnni
 //! Documents/Duration/     shared duration models (*.dnni)
 //! Documents/Scripts/      app scripts (*.js, *.lua)
 //! Documents/rooms.drirpack
@@ -99,6 +100,15 @@ pub fn phonemes_root() -> Result<PathBuf, String> {
     Ok(path)
 }
 
+/// Shared pronunciation models and optional R2 Standard f0.dnni (`Library` or
+/// `Documents/Pronunciation Models` on iOS).
+pub fn pronunciation_models_root() -> Result<PathBuf, String> {
+    let path = root()?.join("Pronunciation Models");
+    std::fs::create_dir_all(&path)
+        .map_err(|error| format!("Cannot create library folder {}: {error}", path.display()))?;
+    Ok(path)
+}
+
 /// Where RynthVX keeps its room model pack (`Library/rooms.drirpack`, or
 /// `Documents/rooms.drirpack` on iOS).
 pub fn room_pack() -> Result<PathBuf, String> {
@@ -126,14 +136,22 @@ pub(super) fn staging() -> Result<PathBuf, String> {
 }
 
 /// Creates the visible iOS `Documents` layout (Voicebanks, Instruments,
-/// Phonemes, Duration, Scripts, Exports) so it is ready in the Files app from
-/// the first launch. A no-op on desktop, where folders are created on demand
-/// in the hidden configuration directory.
+/// Phonemes, Pronunciation Models, Duration, Scripts, Exports) so it is ready
+/// in the Files app from the first launch. A no-op on desktop, where folders
+/// are created on demand in the hidden configuration directory.
 pub fn prepare_user_folders() -> Result<(), String> {
     #[cfg(target_os = "ios")]
     {
         let root = root()?;
-        for name in ["Voicebanks", "Instruments", "Phonemes", "Duration", "Scripts", "Exports"] {
+        for name in [
+            "Voicebanks",
+            "Instruments",
+            "Phonemes",
+            "Pronunciation Models",
+            "Duration",
+            "Scripts",
+            "Exports",
+        ] {
             let path = root.join(name);
             std::fs::create_dir_all(&path)
                 .map_err(|error| format!("Cannot create {}: {error}", path.display()))?;

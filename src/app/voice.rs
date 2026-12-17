@@ -46,7 +46,11 @@ impl App {
         self.synthesis.voice_error(&self.voice_selection()?)
     }
     pub fn select_voice(&mut self, selection: VoiceSelection) {
-        if self.editor.current_track().is_instrument(){return;}
+        if self.editor.current_track().is_instrument() { return; }
+        self.load_voice_product(selection);
+    }
+
+    pub fn load_voice_product(&mut self, selection: VoiceSelection) {
         let Some(entry) = self.synthesis.library.entry(&selection) else {
             return;
         };
@@ -56,10 +60,10 @@ impl App {
         let Some(family) = entry.family else { return; };
         let name = entry.display_name.clone();
         self.commit_lyric();
-        if let Err(error) =
-            self.editor
-                .set_track_voice(Some((&selection.database_id, &name, selection.revision, family)))
-        {
+        if let Err(error) = self.editor.load_voice_product(
+            (&selection.database_id, &name, selection.revision, family),
+            &self.preferences.editor.default_lyrics,
+        ) {
             self.error = Some(error);
             return;
         }

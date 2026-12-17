@@ -250,7 +250,8 @@ impl ExplicitScore {
                 &note.musical_type,
                 &note.attributes,
             ).map_err(VoiceError::new)?;
-            let absorbed=family==VoiceFamily::Sv2 && kind!=2
+            let blank = note.lyrics.trim().is_empty() && note.phonemes.trim().is_empty();
+            let absorbed=family==VoiceFamily::Sv2 && kind!=2 && !blank
                 && !matches!(note.lyrics.trim(),"-"|"ー")
                 && !super::gaps::blocked(&barriers,previous_end_seconds,begin_seconds)
                 && super::gaps::absorb(&mut score.notes,gap_seconds);
@@ -308,7 +309,7 @@ impl ExplicitScore {
             }
             let parts = u32::try_from(syllables.len())
                 .map_err(|_| VoiceError::new("Too many syllables in one note"))?;
-            if parts == 0 || (kind != 2 && syllables.iter().any(Vec::is_empty)) {
+            if parts == 0 || (kind != 2 && !blank && syllables.iter().any(Vec::is_empty)) {
                 return Err(VoiceError::new(format!("Note {} has no phonemes", note.id)));
             }
             for (part_index, mut tokens) in syllables.into_iter().enumerate() {

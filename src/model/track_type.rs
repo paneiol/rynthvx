@@ -9,6 +9,12 @@ pub(crate) struct TrackSource {
 }
 
 impl Track {
+    /// Whether switching this track's type back can restore a previously saved
+    /// source (the opposite type).
+    pub fn has_alternate_track_source(&self) -> bool {
+        self.alternate_track_source.is_some()
+    }
+
     pub fn switch_note_track_type(&mut self) -> Result<(), String> {
         if self.is_instrumental() {
             return Err("Audio tracks cannot be switched to voice or instrument tracks".into());

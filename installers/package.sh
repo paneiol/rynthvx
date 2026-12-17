@@ -10,6 +10,9 @@ arch=$(uname -m)
 if [[ ${CARGO_BUILD_TARGET:-} == aarch64-apple-darwin ]]; then
     build="$PWD/target/$CARGO_BUILD_TARGET/release"
     arch=arm64
+elif [[ ${CARGO_BUILD_TARGET:-} == x86_64-apple-darwin ]]; then
+    build="$PWD/target/$CARGO_BUILD_TARGET/release"
+    arch=x86_64
 fi
 if [[ $os == Darwin ]]; then
     lipo "$build/rynthvx" -verify_arch "$arch"

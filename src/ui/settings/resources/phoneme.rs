@@ -14,8 +14,12 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
         changed = true;
     }
     if open {
+        let default = super::default_folder(app, ui, crate::synthesis::install::phonemes_root());
         let mut remove = None;
         for (index, source) in sources.iter_mut().enumerate() {
+            if default.as_deref() == Some(source.as_path()) {
+                continue;
+            }
             let chips: Vec<&'static str> = DetectedPhonemeData::detect(source.as_path())
                 .into_iter()
                 .map(DetectedPhonemeData::label)

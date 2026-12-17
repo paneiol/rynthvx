@@ -133,6 +133,7 @@ impl Editor {
                 .max()
                 .unwrap_or(original.blick_absolute_begin.saturating_add(minimum))
         };
+        let minimum = minimum.min(end.saturating_sub(original.blick_absolute_begin).max(1));
         original.blick_absolute_end = end;
         let mut updated = original.clone();
         match kind {

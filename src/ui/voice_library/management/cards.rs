@@ -56,7 +56,8 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, entry: &VoiceCatalogEntry, state:
                 ),
             );
             tags_row(ui, entry, tags);
-            let current = app.voice_selection().as_ref() == Some(&catalog::selection(entry));
+            let current = !app.editor.current_track().is_instrument()
+                && app.voice_selection().as_ref() == Some(&catalog::selection(entry));
             let badge_rect = if compact {
                 Rect::from_min_max(
                     pos2(rect.left(), rect.bottom() - 34.0),

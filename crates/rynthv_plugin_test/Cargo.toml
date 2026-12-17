@@ -1,6 +1,6 @@
 [package]
 name = "rynthv_plugin_test"
-version = "1.2.2"
+version = "1.2.4"
 edition = "2024"
 publish = false
 

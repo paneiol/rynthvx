@@ -4,10 +4,11 @@ AppName=RynthVX
 AppVersion={#AppRelease}
 AppPublisher=ItsPoofy
 AppSupportURL=https://github.com/ItsPoofy/rynthvx/issues
-DefaultDirName={localappdata}\Programs\RynthVX
+DefaultDirName={commonpf64}\RynthVX
 DisableDirPage=yes
 DisableProgramGroupPage=yes
-PrivilegesRequired=lowest
+PrivilegesRequired=admin
+UsePreviousAppDir=no
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 SetupIconFile=..\assets\branding\app-icon.ico
@@ -30,11 +31,11 @@ Name: vst3; Description: "VST3 instrument and ARA plug-ins"; Types: full
 [Files]
 Source: "..\target\release\rynthvx.exe"; DestDir: "{app}"; Components: standalone; Flags: ignoreversion
 Source: "..\target\release\std-resources\*"; DestDir: "{app}\std-resources"; Components: standalone; Flags: ignoreversion recursesubdirs
-Source: "..\target\vst3\*"; DestDir: "{localappdata}\Programs\Common\VST3"; Components: vst3; Flags: ignoreversion recursesubdirs
+Source: "..\target\vst3\*"; DestDir: "{commoncf64}\VST3"; Components: vst3; Flags: ignoreversion recursesubdirs
 Source: "..\LICENSE"; DestDir: "{app}"
 
 [Icons]
-Name: "{userprograms}\RynthVX"; Filename: "{app}\rynthvx.exe"; Components: standalone
+Name: "{commonprograms}\RynthVX"; Filename: "{app}\rynthvx.exe"; Components: standalone
 
 [Code]
 function NextButtonClick(CurPageID: Integer): Boolean;

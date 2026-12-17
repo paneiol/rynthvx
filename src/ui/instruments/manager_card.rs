@@ -161,7 +161,7 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, entry: &Entry, state: &mut State)
             });
             let action_rect = Rect::from_min_max(rect.max - vec2(146., 36.), rect.max);
             let mut action = child(ui, action_rect, ui.id().with("load-instrument"));
-            let enabled = !changed && (!available || (!current && app.editor.current_track().is_instrument()));
+            let enabled = !changed && (!available || (!current && !app.editor.current_track().is_instrumental()));
             let button = resource_manager::action_button(
                 &mut action,
                 crate::i18n::t("Load Instrument"),
@@ -171,7 +171,10 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, entry: &Entry, state: &mut State)
             );
             if button.clicked() {
                 if available {
-                    app.editor.select_instrument(entry);
+                    app.commit_lyric();
+                    if let Err(error) = app.editor.load_instrument_product(entry) {
+                        app.error = Some(error);
+                    }
                 } else {
                     state.expanded = Some(entry.selection.database_id.clone());
                 }

@@ -31,7 +31,6 @@ pub(super) fn primary(
         && !(current && loading)
         && !(current && loaded)
         && !app.editor.current_track().is_instrumental()
-        && !app.editor.current_track().is_instrument()
         && !app.synthesis.library.is_scanning()
         && app.synthesis.library.settings_error().is_none();
     let outline = loaded || problem || missing_dictionary;
@@ -46,7 +45,7 @@ pub(super) fn primary(
         } else if current {
             app.reload_voice();
         } else {
-            app.select_voice(catalog::selection(entry));
+            app.load_voice_product(catalog::selection(entry));
         }
     }
 }

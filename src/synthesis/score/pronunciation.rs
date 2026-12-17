@@ -36,6 +36,10 @@ fn native_note_language(note: &NoteInput, group: Language, frontend: &LyricFront
 
 fn automatic(note: &NoteInput, language: Language, frontend: &LyricFrontend, european: bool,tree:&PreparedTree)
     -> Result<Vec<Vec<String>>> {
+    // A blank note still contributes its pitch and written duration.
+    if note.lyrics.trim().is_empty() {
+        return Ok(vec![Vec::new()]);
+    }
     if special::marker(&note.lyrics).is_some() {
         return Ok(vec![vec!["sil".into()]]);
     }

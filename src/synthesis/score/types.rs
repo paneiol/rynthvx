@@ -221,7 +221,8 @@ impl ExplicitScore {
                 || note.duration_seconds <= 0.0
                 || !note.pitch.is_finite()
                 || !(0.0..=127.0).contains(&note.pitch)
-                || (note.phones.is_empty() && note.kind != 2)
+                || (note.phones.is_empty() && note.kind != 2
+                    && !(note.kind == 0 && note.source_note_id.is_some() && note.parts == 1))
                 || note.parts == 0
                 || note.part_index >= note.parts
             {

@@ -197,6 +197,11 @@ impl Profile {
         for ancestor in self.path.ancestors().skip(1).take(4) {
             search_bases.push(ancestor.to_path_buf());
         }
+        #[cfg(windows)]
+        if let Some(documents) = crate::platform::documents_directory() {
+            search_bases.push(documents.join("OPSV/Dreamtonics/Synthesizer V Studio"));
+        }
+        search_bases.extend(crate::synthesis::install::apps::flat_resource_folders());
         for (_, root) in settings.scan_roots() {
             search_bases.push(root);
         }

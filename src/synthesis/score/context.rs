@@ -12,24 +12,22 @@ pub(super) struct ContextNotes {
 }
 
 pub(super) fn padded(score: &ExplicitScore, family: VoiceFamily, default_language: &str) -> Result<ContextNotes> {
-    Ok(match family {
+    let mut context = match family {
         VoiceFamily::R1Std | VoiceFamily::R2Std => return Err(VoiceError::new("STD banks use their dedicated score frontend")),
         VoiceFamily::Sv1 => padded_sv1(score),
-        VoiceFamily::Sv2Compatible | VoiceFamily::Sv2 => {
-            let mut context = padded_sv2(score);
-
-            if family == VoiceFamily::Sv2 {
-                let trailing = context.notes.len().checked_sub(1);
-                let leading_count = 1 + usize::from(context.has_alignment_prefix);
-                for (index, note) in context.notes.iter_mut().enumerate() {
-                    if index < leading_count || Some(index) == trailing {
-                        note.phones[0].language = default_language.to_owned();
-                    }
-                }
-            }
-            context
-        },
-    })
+        VoiceFamily::Sv2Compatible | VoiceFamily::Sv2 => padded_sv2(score),
+    };
+    let trailing = context.notes.len().checked_sub(1);
+    let leading_count = 1 + usize::from(context.has_alignment_prefix);
+    for (index, note) in context.notes.iter_mut().enumerate() {
+        if (index < leading_count || Some(index) == trailing)
+            && let Some(phone) = note.phones.first_mut()
+            && (family == VoiceFamily::Sv2 || phone.language.is_empty())
+        {
+            phone.language = default_language.to_owned();
+        }
+    }
+    Ok(context)
 }
 
 fn padded_sv1(score: &ExplicitScore) -> ContextNotes {

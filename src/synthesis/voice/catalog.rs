@@ -141,13 +141,17 @@ impl VoiceCatalog {
             .par_iter()
             .with_min_len(8)
             .map(|path| {
-                // A library category is a scan root in its own right. A copied
-                // Flat data tree can use all four levels before the singer folder.
+                // A category is a container even if it contains a manifest or
+                // other bank files alongside the individual singer folders.
                 let category = path.file_name().is_some_and(|name| {
                     crate::synthesis::install::Kind::VOICES.iter()
                         .any(|kind| name.eq_ignore_ascii_case(kind.label()))
                 });
-                scan_bank(path, &metadata, MAX_CONTAINER_DEPTH + usize::from(category))
+                if category {
+                    scan_container(path, &metadata, MAX_CONTAINER_DEPTH + 1, VoiceCatalog::default())
+                } else {
+                    scan_bank(path, &metadata, MAX_CONTAINER_DEPTH)
+                }
             })
             .collect();
         for found in results {
@@ -248,6 +252,15 @@ fn scan_bank(path: &Path, metadata: &MetadataIndex, remaining: usize) -> VoiceCa
             return catalog;
         }
     }
+    scan_container(path, metadata, remaining, catalog)
+}
+
+fn scan_container(
+    path: &Path,
+    metadata: &MetadataIndex,
+    remaining: usize,
+    mut catalog: VoiceCatalog,
+) -> VoiceCatalog {
     // Loose NOFS files and singer subfolders can coexist in one library.
     match super::nofs::paths(path) {
         Ok(paths) => {

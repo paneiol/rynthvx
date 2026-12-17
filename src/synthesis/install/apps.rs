@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 const PUBLISHER_FOLDER: &str = "Dreamtonics";
 const STUDIO: &str = "Synthesizer V Studio";
+const FLAT: &str = "Synthesizer V Studio Flat";
 const STUDIO_2: &str = "Synthesizer V Studio 2";
 const INSTRUMENT_X: &str = "Instrument X";
 const LIBRARY_FOLDER: &str = "databases";
@@ -19,7 +20,7 @@ const OFFICIAL_INSTALLS: &[(&str, Family)] = &[
     ("Synthesizer V Studio 2 Pro", Family::Studio2),
     ("Synthesizer V Studio Pro", Family::Studio1),
     ("Synthesizer V Studio Basic", Family::Studio1),
-    ("Synthesizer V Studio Flat", Family::Studio1),
+    (FLAT, Family::Studio1),
     (INSTRUMENT_X, Family::InstrumentX),
 ];
 
@@ -86,6 +87,18 @@ pub fn detect() -> Vec<FoundApp> {
 
 /// The official app installed in `install`, a folder the user chose, recognised by its contents.
 pub fn inspect(install: &Path) -> Option<FoundApp> {
+    let library = if install.file_name()?.eq_ignore_ascii_case(LIBRARY_FOLDER) {
+        install.to_owned()
+    } else {
+        install.join(LIBRARY_FOLDER)
+    };
+    if library.is_dir() && !library_items(Family::Studio1, &library).is_empty() {
+        let studio = library.parent()?;
+        let flat = studio.parent().and_then(Path::parent).and_then(Path::file_name)
+            .is_some_and(|name| name.eq_ignore_ascii_case("OPSV"));
+        let name = if flat { FLAT } else { STUDIO };
+        return Some(found_app(name.to_owned(), Family::Studio1, install.to_owned(), Some(library)));
+    }
     let resources = resources_folder(install);
     let family = if resources.join(STUDIO_2_PHONEMES).is_dir() {
         Family::Studio2
@@ -103,6 +116,29 @@ pub fn inspect(install: &Path) -> Option<FoundApp> {
     }.to_string_lossy().into_owned();
     let library = library_folder(family, install);
     Some(found_app(name, family, install.to_path_buf(), library))
+}
+
+/// Probe only Flat's resource directories without indexing its entire voice library.
+pub(crate) fn flat_resource_folders() -> Vec<PathBuf> {
+    #[cfg(windows)]
+    let parents = [
+        std::env::var_os("LOCALAPPDATA").map(|dir| PathBuf::from(dir).join("Programs")),
+        std::env::var_os("ProgramFiles").map(PathBuf::from),
+    ];
+    #[cfg(target_os = "macos")]
+    let parents = [
+        std::env::var_os("HOME").map(|dir| PathBuf::from(dir).join("Applications")),
+        Some(PathBuf::from("/Applications")),
+    ];
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let parents: [Option<PathBuf>; 0] = [];
+    parents.into_iter().flatten().filter(|dir| dir.is_absolute()).map(|dir| {
+        if cfg!(target_os = "macos") {
+            resources_folder(&dir.join(format!("{FLAT}.app")))
+        } else {
+            dir.join(FLAT)
+        }
+    }).collect()
 }
 
 fn resources_folder(install: &Path) -> PathBuf {
@@ -148,6 +184,14 @@ fn library_folder(family: Family, install: &Path) -> Option<PathBuf> {
     let (publisher, documents) = user_folders();
     let candidates: Vec<PathBuf> = match family {
         Family::Studio2 => publisher.map(|folder| folder.join(STUDIO_2).join(LIBRARY_FOLDER)).into_iter().collect(),
+        Family::Studio1 if install.file_stem().is_some_and(|name| name.eq_ignore_ascii_case(FLAT)) => {
+            let mut folders = Vec::new();
+            if let Some(root) = documents.as_deref().and_then(Path::parent) {
+                folders.push(root.join("OPSV").join(PUBLISHER_FOLDER).join(STUDIO).join(LIBRARY_FOLDER));
+            }
+            folders.push(resources_folder(install).join("data").join(PUBLISHER_FOLDER).join(STUDIO).join(LIBRARY_FOLDER));
+            folders
+        }
         Family::Studio1 => std::iter::once(resources_folder(install).join("data").join(PUBLISHER_FOLDER).join(STUDIO).join(LIBRARY_FOLDER))
             .chain(documents.map(|folder| folder.join(STUDIO).join(LIBRARY_FOLDER)))
             .collect(),
@@ -184,7 +228,7 @@ fn found_app(name: String, family: Family, install: PathBuf, library: Option<Pat
     let items = library.as_deref().map(|folder| library_items(family, folder)).unwrap_or_default();
     let phoneme_data = match family {
         Family::Studio2 => Some(resources.join(STUDIO_2_PHONEMES)),
-        Family::Studio1 => Some(resources.join(STUDIO_PHONEMES)),
+        Family::Studio1 => Some(resources.join(STUDIO_PHONEMES)).filter(|path| path.is_dir()),
         Family::InstrumentX => None,
     };
     let room_pack = (family == Family::InstrumentX)

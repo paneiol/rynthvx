@@ -59,7 +59,7 @@ impl Editor {
             vec![id]
         }
     }
-    fn reference_end(&self, reference: &GroupRef) -> i64 {
+    pub(crate) fn reference_end(&self, reference: &GroupRef) -> i64 {
         if reference.blick_absolute_end >= 0 {
             return reference.blick_absolute_end;
         }

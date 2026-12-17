@@ -12,7 +12,7 @@ repo = os.environ["GITHUB_REPOSITORY"]
 files = {
     "windows-2025": "RynthVX-windows-x86_64.exe",
     "ubuntu-24.04": "RynthVX-linux-x86_64.run",
-    "macos-15-intel": "RynthVX-macos-x86_64.pkg",
+    "macos-x86_64": "RynthVX-macos-x86_64.pkg",
     "macos-arm64": "RynthVX-macos-arm64.pkg",
 }
 

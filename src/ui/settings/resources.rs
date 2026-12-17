@@ -62,9 +62,19 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
         ],
         |ui| instruments::show(app, ui),
     );
-    group(ui, &[t("Pronunciation Models"), add, rescan], |ui| {
-        models::show(app, ui)
-    });
+    group(
+        ui,
+        &[
+            t("Pronunciation Models"),
+            t("+ Add File"),
+            add,
+            rescan,
+            "f0.dnni",
+            "R2 STD",
+            "Synthesizer V Studio Flat",
+        ],
+        |ui| models::show(app, ui),
+    );
     group(
         ui,
         &[
@@ -77,6 +87,25 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
         ],
         |ui| advanced::show(app, ui),
     );
+}
+
+fn default_folder(app: &mut App, ui: &mut Ui, root: Result<PathBuf, String>) -> Option<PathBuf> {
+    use layout::{FolderRow, RowAction, folder_row};
+    let path = match root {
+        Ok(path) => path,
+        Err(error) => {
+            crate::ui::resource_manager::error_label(ui, error);
+            return None;
+        }
+    };
+    let row = FolderRow {
+        is_default: true,
+        ..FolderRow::new(&path)
+    };
+    if let Some(RowAction::Show) = folder_row(ui, row) {
+        reveal(app, &path);
+    }
+    Some(path)
 }
 
 fn reveal(app: &mut App, path: &Path) {

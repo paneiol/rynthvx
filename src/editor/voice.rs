@@ -41,6 +41,21 @@ impl Editor {
         Ok(())
     }
 
+    pub fn load_voice_product(
+        &mut self,
+        singer: (&str, &str, VoiceRevision, VoiceFamily),
+        default_lyrics: &str,
+    ) -> Result<(), String> {
+        if !self.current_track().is_instrument() {
+            return self.set_track_voice(Some(singer));
+        }
+        self.switch_current_product(default_lyrics, |track| {
+            for reference in std::iter::once(&mut track.main_ref).chain(&mut track.groups) {
+                write_singer(&mut reference.database, Some(singer));
+            }
+        })
+    }
+
     pub fn set_track_voice(
         &mut self,
         singer: Option<(&str, &str, VoiceRevision, VoiceFamily)>,

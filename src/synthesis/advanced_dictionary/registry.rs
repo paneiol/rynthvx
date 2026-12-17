@@ -181,6 +181,10 @@ pub(crate) fn edit(remove: Option<&Path>, add: Option<&Path>) -> Result<Vec<Path
 pub(crate) fn scan(paths: &[PathBuf]) -> Catalog {
     let mut catalog = Catalog::default();
     let mut pending: Vec<_> = paths.iter().cloned().map(|p| (p, true)).collect();
+    match crate::synthesis::install::pronunciation_models_root() {
+        Ok(root) => pending.push((root, true)),
+        Err(error) => catalog.errors.push(error),
+    }
     let mut seen = BTreeSet::new();
     let mut duplicate = BTreeSet::new();
     while let Some((path, explicit)) = pending.pop() {

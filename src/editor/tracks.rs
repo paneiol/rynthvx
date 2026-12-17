@@ -2,6 +2,18 @@ use super::Editor;
 use crate::model::{EntityId, Group, Track, new_id};
 use std::collections::{BTreeMap, BTreeSet};
 
+fn assign_instrument(track: &mut Track, entry: &crate::synthesis::instruments::Entry) {
+    let config = track.instrument.as_mut().expect("instrument track");
+    config.selection = Some(entry.selection.clone());
+    track.main_ref.database = serde_json::json!({
+        "id": entry.selection.database_id,
+        "version": entry.selection.revision,
+        "name": entry.name,
+        "vendor": entry.vendor,
+        "backendType": "W",
+    });
+}
+
 impl Editor {
     pub fn add_instrument_track(&mut self){
         self.begin("Add Instrument Track");let mut track=Track::new(self.project.tracks.len());
@@ -10,15 +22,26 @@ impl Editor {
         self.track=track.id;self.reference=None;self.selected.clear();self.selected_tracks=BTreeSet::from([track.id]);self.track_anchor=track.id;self.track_focus=false;
         self.project.tracks.push(track);self.finish();
     }
-    pub fn select_instrument(&mut self,entry:&crate::synthesis::instruments::Entry){
-        let targets=self.track_edit_targets(self.track);
-        if !self.current_track().is_instrument(){return;
+    pub fn load_instrument_product(&mut self, entry: &crate::synthesis::instruments::Entry) -> Result<(), String> {
+        if self.current_track().is_instrument() {
+            self.select_instrument(entry);
+            return Ok(());
         }
+        self.switch_current_product("", |track| assign_instrument(track, entry))
+    }
+
+    pub fn select_instrument(&mut self, entry: &crate::synthesis::instruments::Entry) {
+        if !self.current_track().is_instrument() {
+            return;
+        }
+        let targets = self.track_edit_targets(self.track);
         self.begin("Select instrument");
-        for track in self.project.tracks.iter_mut().filter(|track|targets.contains(&track.id) && track.is_instrument()){
-            let config=track.instrument.as_mut().unwrap();config.selection=Some(entry.selection.clone());
-            track.main_ref.database=serde_json::json!({"id":entry.selection.database_id,"version":entry.selection.revision,"name":entry.name,"vendor":entry.vendor,"backendType":"W"});
-        }self.finish();
+        for track in &mut self.project.tracks {
+            if targets.contains(&track.id) && track.is_instrument() {
+                assign_instrument(track, entry);
+            }
+        }
+        self.finish();
     }
     pub fn select_track_header(&mut self, id: EntityId, toggle: bool, range: bool) {
         self.group_focus=false;
