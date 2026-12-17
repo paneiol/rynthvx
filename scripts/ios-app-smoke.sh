@@ -128,7 +128,9 @@ for _ in $(seq 1 40); do
   PID="$(xcrun simctl spawn "$SIM_UDID" launchctl list 2>/dev/null \
     | awk -v b="$BUNDLE_ID" '$1 ~ /^[0-9]+$/ && index($0, b) {print $1; exit}')"
   if [ -z "$PID" ] && [ -s "$OUT_DIR/console.log" ]; then
-    PID="$(sed -nE 's/^.*: ([0-9]+)[[:space:]]*$/\1/p' "$OUT_DIR/console.log" | head -1)"
+    # `head -1` would close the pipe early and make sed die with SIGPIPE,
+    # failing the whole step under `set -o pipefail`. awk reads to EOF instead.
+    PID="$(sed -nE 's/^.*: ([0-9]+)[[:space:]]*$/\1/p' "$OUT_DIR/console.log" | awk 'NR==1{print}')"
   fi
   [ -n "$PID" ] && break
   kill -0 "$CONSOLE_JOB" 2>/dev/null || break

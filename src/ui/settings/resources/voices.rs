@@ -29,10 +29,16 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
         match folder_row(ui, FolderRow::new(path_entry.as_path())) {
             Some(RowAction::Show) => super::reveal(app, path_entry.as_path()),
             Some(RowAction::Change) => {
-                if let Some(path) = super::pick_folder(Some(path_entry.as_path())) {
-                    *path_entry = path;
-                    changed = true;
-                }
+                let spec = crate::dialogs::DialogSpec::new().directory(path_entry.as_path());
+                app.pick_async(spec, crate::dialogs::PickMode::Folder, ui.ctx(), move |app, paths| {
+                    if let Some(path) = paths.and_then(|mut paths| paths.drain(..).next()) {
+                        let mut sources = app.synthesis.library.settings.voice_folders();
+                        if let Some(slot) = sources.get_mut(index) {
+                            *slot = path;
+                            app.synthesis.set_voice_sources(sources);
+                        }
+                    }
+                });
             }
             Some(RowAction::Remove) => remove = Some(index),
             None => {}

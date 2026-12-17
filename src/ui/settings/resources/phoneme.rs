@@ -43,10 +43,16 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
             match folder_row(ui, row) {
                 Some(RowAction::Show) => super::reveal(app, source.as_path()),
                 Some(RowAction::Change) => {
-                    if let Some(path) = super::pick_folder(Some(source.as_path())) {
-                        *source = path;
-                        changed = true;
-                    }
+                    let spec = crate::dialogs::DialogSpec::new().directory(source.as_path());
+                    app.pick_async(spec, crate::dialogs::PickMode::Folder, ui.ctx(), move |app, paths| {
+                        if let Some(path) = paths.and_then(|mut paths| paths.drain(..).next()) {
+                            let mut sources = app.synthesis.library.settings.phoneme_sources.clone();
+                            if let Some(slot) = sources.get_mut(index) {
+                                *slot = path;
+                                app.synthesis.set_phoneme_sources(sources);
+                            }
+                        }
+                    });
                 }
                 Some(RowAction::Remove) => remove = Some(index),
                 None => {}

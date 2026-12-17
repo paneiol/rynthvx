@@ -59,11 +59,17 @@ fn folders(app: &mut App, ui: &mut Ui, settings: &mut InstrumentSettings) {
         match folder_row(ui, FolderRow::new(&settings.sources[index])) {
             Some(RowAction::Show) => super::reveal(app, &settings.sources[index]),
             Some(RowAction::Change) => {
-                if let Some(path) = super::pick_folder(Some(&settings.sources[index])) {
-                    settings.sources.remove(index);
-                    add_source(settings, path);
-                    return;
-                }
+                let spec = crate::dialogs::DialogSpec::new().directory(&settings.sources[index]);
+                app.pick_async(spec, crate::dialogs::PickMode::Folder, ui.ctx(), move |app, paths| {
+                    if let Some(path) = paths.and_then(|mut paths| paths.drain(..).next()) {
+                        let mut settings = app.synthesis.library.settings.instruments.clone();
+                        if index < settings.sources.len() {
+                            settings.sources.remove(index);
+                            add_source(&mut settings, path);
+                            app.synthesis.set_instrument_settings(settings);
+                        }
+                    }
+                });
             }
             Some(RowAction::Remove) => remove = Some(index),
             None => {}
