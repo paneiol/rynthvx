@@ -371,6 +371,7 @@ routes the recovery-folder action through `platform::open_in_file_manager`.)
 | **6. Distribution** | CI produces unsigned simulator/device build artifacts + GitHub Release packaging; sideload instructions (AltStore/SideStore re-sign with personal Apple ID) | Unsigned device `.ipa` is already produced by CI (added in Phase 4); remaining: GitHub Release packaging and verified sideload instructions. No signing secrets in CI. |
 | **7. Library sources & companion downloads** | Small PC companion library server plus an iOS product manager with icons, names, installed state, revision selection, multi-select and batch download queues; selectable local-PC and user-configured Internet Archive sources; verified atomic installation into the app's Documents layout | **In progress:** PC companion server + `rynthvx-companion` CLI, HTTP catalog/file protocol with bearer pairing token, resumable BLAKE3-verified client, background batch queue staging in `Imports/` then atomic canonical install, and the Library Sources dialog (manual address/port/pairing code, search, installed state, per-revision and multi-select download, progress/cancel/retry) are implemented and unit/integration tested (`def3f4f`). Remaining: Bonjour/QR pairing, icon rendering in the dialog, Product Manager source switch, Internet Archive adapter. No third-party library content is bundled or republished by RynthVX. |
 | **8. Optional cloud project handoff** | Native Google Drive save/open with least-privilege OAuth, local-first cached projects, resumable sync, revision/conflict detection, and portable project/dependency manifests | Start on desktop, edit on iPad, and reopen on desktop with project data intact; offline and concurrent-edit conflicts never silently overwrite work. |
+| **9. Optional assisted cover import (Japanese-first)** | An opt-in song-to-cover workflow: user-supplied source separation, optional dereverb with A/B preview, Japanese vocal-to-notes/lyrics, review, then an instrumental audio track plus an editable vocal track. Models remain external user assets and the base app carries no model payload | A Japanese sample produces aligned instrumental audio and editable notes with romaji/kana lyrics; the user can review each stage, no English/Qwen model is required, unused features incur no model download, and on-device processing either fits the 8 GB iPad without Jetsam or has a working PC-companion fallback |
 
 ## Planned library sources, product manager, and PC companion
 
@@ -446,6 +447,66 @@ local work.
   gate is: save on desktop → open/edit/save on iPad → reopen on desktop with all
   notes, automation, settings, assets, and dependencies intact, including an
   offline edit conflict test.
+
+## Planned Japanese-first assisted cover import
+
+Add an optional **Import Song for Cover** workflow for turning a song into an
+editable starting point. This is an assisted transcription feature, not a promise
+of perfect one-click covers: backing vocals, harmonies, heavy effects and lyric
+recognition still require user review. Japanese is the initial target; English
+and the multi-gigabyte Qwen3-ASR path are explicitly not required for v1 of this
+phase.
+
+Proposed pipeline:
+
+1. Import the song and detect/confirm tempo and timeline alignment.
+2. Separate vocals and instrumental using a **user-supplied** Roformer
+   checkpoint or a smaller supported ONNX/MDX-Net separator. Start desktop
+   validation with the existing UVR CLI and InstVoc Duality model; on device,
+   evaluate small ONNX models first and Roformer-to-Core ML/ONNX conversion only
+   as a follow-up.
+3. Let the user preview the isolated vocal. Optionally run a user-supplied
+   dereverb model and A/B compare before choosing which version to transcribe;
+   dereverb is never mandatory because its artifacts can worsen recognition.
+4. Extract notes with GAME, then transcribe/align Japanese singing with
+   **RomajiASR + HubertFA or TiFA**. Support romaji/kana output and optional
+   reference lyrics to improve alignment. RMVPE pitch curves and kashi-g2p are
+   optional components, not mandatory downloads.
+5. Show editable notes, lyrics, tempo and octave for review, then create an
+   **instrumental audio track** and a **voice track with notes and lyrics**.
+   Keep the original/isolated vocal as an optional muted reference for timing
+   and correction. Reuse the existing audio import, tempo analysis, project
+   import and extracted-note insertion code for project assembly.
+
+Execution and packaging constraints:
+
+- **No models in the base app or public CI artifacts.** Every separator,
+  dereverb, note, ASR, alignment and G2P model is an external user-supplied
+  asset, with clear per-model install paths and no mandatory download for users
+  who never open this feature. Prefer lazy loading and the PC companion where
+  that avoids inflating the base app.
+- Prove quality first with the installed desktop UVR + Vocal2Midi headless CLI,
+  returning instrumental WAV + USTX/VSQX before attempting native mobile
+  inference. Vocal2Midi is Apache-2.0 and GAME/TiFA code is MIT, but model
+  weights have separate terms.
+- For on-device processing, load one heavy stage at a time and release it before
+  the next; use fixed audio chunks, bounded ASR context and FP16/Core ML/ONNX
+  execution where validated. Measure memory, thermal throttling and processing
+  time on the 8 GB iPad. A working PC-companion route is the fallback if native
+  conversion or memory use is impractical.
+- Do not require Qwen/English models for Japanese. The initial local model set
+  is approximately GAME 187 MiB, RomajiASR 181 MiB and HubertFA 399 MiB;
+  RMVPE (345 MiB), kashi-g2p (135 MiB), separator and dereverb are selected
+  separately rather than loaded together by default.
+- Keep processing local/private. Respect each model's license: the anvuew
+  dereverb weights are tagged GPL-3.0, while the InstVoc Duality registry entry
+  declares no license, so neither may be bundled or republished without an
+  explicit license review and permission.
+
+The first proof-of-concept gate is a desktop-assisted Japanese song converted
+into the two-track project. The on-device gate is the same workflow with
+stage-by-stage memory measurements, without requiring models the user chose not
+to install.
 
 ## Bundled resources — provenance caveat
 
