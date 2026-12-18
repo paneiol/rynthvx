@@ -1,0 +1,72 @@
+name: Windows build
+
+# Portable Windows x64 editor build for quick testing. This is deliberately
+# lighter than release.yml (which builds the four-platform release matrix,
+# VST3 bundles and the Inno Setup installer on version tags): it produces a
+# runnable `rynthvx.exe` + `std-resources` zip on every push that touches the
+# app. Use release.yml's manual dispatch for installers.
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feat/ios-ci-spike
+      - master
+    paths:
+      - ".github/workflows/windows.yml"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "build.rs"
+      - "rust-toolchain.toml"
+      - "src/**"
+      - "crates/**"
+      - "native/**"
+      - "vendor/**"
+      - "assets/**"
+      - "installers/**"
+      - "scripts/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - run: rustup show
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+          key: windows-portable
+
+      - name: Build editor (release)
+        run: cargo build --release --locked -p rynthvx --bin rynthvx
+
+      - name: Stage portable build
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $version = (Get-Content Cargo.toml | Select-String '^version = "([^"]+)"').Matches[0].Groups[1].Value
+          $stage = "dist/RynthVX-$version-windows-x86_64"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item -LiteralPath target/release/rynthvx.exe -Destination $stage
+          Copy-Item -LiteralPath target/release/std-resources -Destination $stage -Recurse
+          Copy-Item -LiteralPath LICENSE -Destination $stage
+          Get-ChildItem -Recurse $stage | Select-Object FullName, Length
+          Compress-Archive -Path $stage -DestinationPath "dist/RynthVX-$version-windows-x86_64-portable.zip" -Force
+          Get-Item "dist/RynthVX-$version-windows-x86_64-portable.zip" | Select-Object FullName, Length
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x86_64-portable
+          path: dist/*.zip
+          if-no-files-found: error
+          retention-days: 14
