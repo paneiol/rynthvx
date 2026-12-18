@@ -15,23 +15,30 @@ jobs:
     runs-on: macos-26-intel
     timeout-minutes: 15
     steps:
-      - name: Dump UIKit menu bar API
+      - name: Dump UIKit main menu API
         run: |
           set -o pipefail
           SDK=$(xcrun --sdk iphoneos --show-sdk-path)
-          echo "SDK=$SDK"
-          xcodebuild -version
           H="$SDK/System/Library/Frameworks/UIKit.framework/Headers"
-          echo "=== menu headers ==="
-          ls "$H" | grep -i menu || true
-          echo "=== grep MenuBar in UIKit headers ==="
-          grep -rn -i "menubar" "$H" | awk 'NR<=120' || true
-          echo "=== UIMenuBuilder / UIMenuSystem declarations ==="
-          for f in "$H"/*Menu*.h; do echo "--- $f"; grep -n -i "interface UIMenu\|UIMenuSystem\|UIMenuBuilder\|buildMenu\|menuBar" "$f" | awk 'NR<=80' || true; done
-          echo "=== responder/viewcontroller/windowscene/application menu APIs ==="
-          for f in UIResponder.h UIViewController.h UIWindowScene.h UIApplication.h UIWindow.h UIScene.h; do
-            echo "--- $f"
-            grep -n -i -B2 -A4 "menu" "$H/$f" 2>/dev/null | awk 'NR<=80' || true
+          echo "SDK=$SDK"
+          for f in UIMainMenuSystem.h UIMenuSystem.h UIMenuBuilder.h UIMenuDisplayPreferences.h; do
+            echo "=========== $f ==========="
+            cat "$H/$f" || true
           done
-          echo "=== grep MenuBar across SDK framework headers (names only) ==="
-          grep -rl -i "menubar" "$SDK/System/Library/Frameworks" --include="*.h" 2>/dev/null | awk 'NR<=30' || true
+          echo "=========== UIMenuElement.h ==========="
+          cat "$H/UIMenuElement.h" || true
+          echo "=========== UIMenu.h ==========="
+          cat "$H/UIMenu.h" || true
+          echo "=========== UIAction.h ==========="
+          cat "$H/UIAction.h" || true
+          echo "=========== UICommand.h ==========="
+          cat "$H/UICommand.h" || true
+          echo "=========== UICommandAlternate.h ==========="
+          cat "$H/UICommandAlternate.h" 2>/dev/null || true
+          echo "=========== grep menu in UIApplicationDelegate / UISceneDelegate / UIWindowScene ==========="
+          for f in UIApplicationDelegate.h UISceneDelegate.h UIWindowScene.h UIWindowSceneDelegate.h UIScene.h UIWindow.h UIViewController.h; do
+            echo "--- $f"
+            grep -n -i -B3 -A8 "menu" "$H/$f" 2>/dev/null | awk 'NR<=160' || true
+          done
+          echo "=========== any MainMenu / DisplayPreferences / ElementGroup / menu bar mentions across SDK headers ==========="
+          grep -rn -i "MainMenuSystem\|menuBar\|MenuBar\|showsMenu\|hidesMenu\|hideMenu" "$SDK/System/Library/Frameworks/UIKit.framework/Headers" | awk 'NR<=120' || true
