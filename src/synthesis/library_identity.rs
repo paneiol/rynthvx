@@ -104,6 +104,36 @@ pub(crate) fn has_dnni_file(dir: &Path) -> bool {
     })
 }
 
+/// Product id of a bank folder: the folder's own UUID when it has one,
+/// otherwise the id recorded in `meta.json` (bank root or any revision).
+///
+/// Voice loading uses this too, so a display-name bank resolves to the same
+/// identity as the catalog entry instead of its folder name.
+pub(crate) fn bank_id(bank: &Path) -> Option<uuid::Uuid> {
+    if let Some(name) = bank.file_name().and_then(|name| name.to_str())
+        && let Ok(id) = uuid::Uuid::parse_str(name.trim())
+    {
+        return Some(id);
+    }
+    bank_meta_id(bank, &revision_dirs(bank))
+}
+
+/// Deterministic fallback id when a bank has neither a UUID folder nor
+/// `meta.json`: derived from the model's vendor and display name when they are
+/// known, and from the folder name as a last resort.
+pub(crate) fn fallback_bank_id(bank: &Path, vendor: Option<&str>, name: Option<&str>) -> uuid::Uuid {
+    match (vendor, name) {
+        (Some(vendor), Some(name)) => synthetic_uuid("voice", &[vendor, name]),
+        _ => {
+            let folder = bank
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or_default();
+            synthetic_uuid("voice-folder", &[folder])
+        },
+    }
+}
+
 /// Product id from the product folder's `meta.json` or from one of its revision
 /// folders' `meta.json` files (whose `version_name` must match its folder).
 pub(crate) fn bank_meta_id(bank: &Path, revisions: &[(PathBuf, VoiceRevision)]) -> Option<uuid::Uuid> {
@@ -154,6 +184,43 @@ mod tests {
         assert!(meta_json_id(&dir, Some("205")).is_none());
         assert!(meta_json_id(&dir, None).is_some());
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn loading_a_display_name_bank_resolves_the_catalog_identity() {
+        let root = temp_dir("bank-load");
+        let bank = root.join("Kasane Teto AI 2");
+        let revision = bank.join("205");
+        fs::create_dir_all(&revision).unwrap();
+        fs::write(revision.join("model.dnni"), b"").unwrap();
+        fs::write(
+            revision.join("meta.json"),
+            r#"{"id":"7618226c-3784-43f1-a36e-2c522359a75b","version_name":"205"}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            bank_id(&bank).unwrap().to_string(),
+            "7618226c-3784-43f1-a36e-2c522359a75b"
+        );
+        assert_eq!(
+            fallback_bank_id(&bank, Some("AHS Co., Ltd."), Some("Kasane Teto AI 2")),
+            synthetic_uuid("voice", &["AHS Co., Ltd.", "Kasane Teto AI 2"])
+        );
+        assert_eq!(
+            fallback_bank_id(&bank, None, None),
+            synthetic_uuid("voice-folder", &["Kasane Teto AI 2"])
+        );
+
+        // Canonical UUID banks keep their existing identity.
+        let canonical = root
+            .join("7618226c-3784-43f1-a36e-2c522359a75b")
+            .join("205");
+        fs::create_dir_all(&canonical).unwrap();
+        assert_eq!(
+            bank_id(canonical.parent().unwrap()).unwrap().to_string(),
+            "7618226c-3784-43f1-a36e-2c522359a75b"
+        );
+        fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

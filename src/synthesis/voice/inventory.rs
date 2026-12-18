@@ -249,14 +249,11 @@ impl VoiceInventory {
                 directory.display()
             )));
         }
+        let bank = directory.parent().unwrap_or(directory);
+        let resolved = crate::synthesis::library_identity::bank_id(bank);
         let mut inventory = Self {
             standard:None,
-            database_id: directory
-                .parent()
-                .and_then(Path::file_name)
-                .and_then(|name| name.to_str())
-                .unwrap_or_default()
-                .to_owned(),
+            database_id: resolved.map(|id| id.to_string()).unwrap_or_default(),
             directory: directory.to_owned(),
             files: Vec::new(),
             configuration: None,
@@ -319,6 +316,20 @@ impl VoiceInventory {
             || "Unrecognized voice".to_owned(),
             |configuration| configuration.name.clone(),
         );
+        if resolved.is_none() {
+            // Display-name bank (`Kasane Teto AI 2/205`): the identity must
+            // match the catalog entry, not the folder name, or projects that
+            // reference the product UUID are rejected during synthesis.
+            let (vendor, name) = inventory
+                .configuration
+                .as_ref()
+                .map(|configuration| (configuration.vendor.as_str(), configuration.name.as_str()))
+                .unzip();
+            inventory.database_id = crate::synthesis::library_identity::fallback_bank_id(
+                bank, vendor, name,
+            )
+            .to_string();
+        }
         Ok(inventory)
     }
 }
