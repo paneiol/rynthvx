@@ -3,8 +3,8 @@ name: Windows build
 # Portable Windows x64 editor build for quick testing. This is deliberately
 # lighter than release.yml (which builds the four-platform release matrix,
 # VST3 bundles and the Inno Setup installer on version tags): it produces a
-# runnable `rynthvx.exe` + `std-resources` zip on every push that touches the
-# app. Use release.yml's manual dispatch for installers.
+# runnable `rynthvx.exe` + `rynthvx-companion.exe` + `std-resources` zip on
+# every push that touches the app. Use release.yml's manual dispatch for installers.
 
 on:
   workflow_dispatch:
@@ -50,6 +50,9 @@ jobs:
       - name: Build editor (release)
         run: cargo build --release --locked -p rynthvx --bin rynthvx
 
+      - name: Build companion CLI (release)
+        run: cargo build --release --locked -p rynthvx --bin rynthvx-companion
+
       - name: Stage portable build
         shell: pwsh
         run: |
@@ -58,6 +61,7 @@ jobs:
           $stage = "dist/RynthVX-$version-windows-x86_64"
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
           Copy-Item -LiteralPath target/release/rynthvx.exe -Destination $stage
+          Copy-Item -LiteralPath target/release/rynthvx-companion.exe -Destination $stage
           Copy-Item -LiteralPath target/release/std-resources -Destination $stage -Recurse
           Copy-Item -LiteralPath LICENSE -Destination $stage
           Get-ChildItem -Recurse $stage | Select-Object FullName, Length
