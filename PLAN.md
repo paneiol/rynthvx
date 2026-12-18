@@ -133,7 +133,7 @@ investing in polish.
   build's artifacts. Known cosmetic issue: no safe-area insets yet (status
   bar overlaps the menu row) — Phase 5.
 
-### Phase 5 native menu/safe-area implementation (device validation pending)
+### Phase 5 native menu/safe-area implementation (native menu verified on iPad)
 
 - `ios/RynthVX/Menu.m` installs a `UIMainMenuSystem` build handler at launch
   on iOS/iPadOS 26+, removes the default system menus, and builds the app,
@@ -149,7 +149,14 @@ investing in polish.
 - `App::draw_layout` paints the full viewport but lays out controls inside
   per-frame UIKit safe-area insets. When the native menu reports a successful
   build, the 27 pt egui menu row is omitted; it remains the fallback on older
-  iOS versions or if native setup fails. Real-iPad validation is still needed.
+  iOS versions or if native setup fails.
+- CI run `50357799582` passed simulator checks, the native app-shell launch and
+  the unsigned arm64 device build (`1c64969`); the Windows run `50357799314`
+  also passed. The user then confirmed on iPadOS 27.2.1 via LiveContainer
+  (2026-12-18) that the native iPadOS menu works. The iPhone simulator only
+  logged launch-observer installation and does not exercise the iPadOS menu
+  bar, so the physical iPad is the valid gate for this feature. A broader
+  per-action and external-keyboard shortcut sweep can continue as polish.
 
 ### Upstream sync (v1.2.2, `8ac73ef`)
 
