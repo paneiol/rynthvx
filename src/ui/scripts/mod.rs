@@ -129,6 +129,58 @@ pub fn menu(app:&mut App,ui:&mut Ui){
     });}
     if let Some(entry)=selected{start(app,&mut state,&entry,ui.ctx());ui.close();}app.scripts=state;
 }
+
+/// Native iPadOS menu mirror. Script discovery and execution stay in this
+/// module so the Chrome dispatcher does not need access to private job state.
+pub(crate) fn native_menu(app:&mut App)->Vec<crate::ui::chrome::ios_menu::Node>{
+    use crate::ui::chrome::ios_menu::Node;
+    let mut state=std::mem::take(&mut app.scripts);
+    if state.language!=Some(crate::i18n::language())&&state.scan.is_none()&& let Err(e)=state.scan(){app.error=Some(e);}
+    let mut children=vec![
+        Node::action("scripts.rescan",crate::i18n::t("Rescan"),true),
+        Node::action("scripts.open_folder",crate::i18n::t("Open Scripts Folder"),true),
+        Node::action("scripts.abort_all",crate::i18n::t("Abort All Running Scripts"),!state.running.is_empty()),
+        Node::separator(),
+        Node::header(crate::i18n::t("Launch Scripts")),
+    ];
+    let entry_node=|entry:&Entry|{
+        let running=entry.panel&&state.running.iter().any(|r|r.entry.path==entry.path);
+        Node::action(
+            format!("scripts/run/{}",entry.path.to_string_lossy()),
+            entry.name.clone(),
+            !running,
+        )
+    };
+    let mut categories=std::collections::BTreeSet::new();
+    for entry in state.entries.iter().filter(|e|!e.panel){
+        if entry.category.is_empty(){children.push(entry_node(entry));}
+        else{categories.insert(entry.category.clone());}
+    }
+    for category in categories{
+        let entries=state.entries.iter().filter(|e|!e.panel&&e.category==category)
+            .map(&entry_node).collect();
+        children.push(Node::submenu(format!("scripts/category/{category}"),category,true,entries));
+    }
+    app.scripts=state;
+    children
+}
+
+pub(crate) fn native_dispatch(app:&mut App,ctx:&Context,id:&str){
+    let mut state=std::mem::take(&mut app.scripts);
+    match id{
+        "scripts.rescan"=>{if let Err(e)=state.scan(){app.error=Some(e);}},
+        "scripts.open_folder"=>{if let Err(e)=actions::open_folder(){app.error=Some(e);}},
+        "scripts.abort_all"=>{state.abort();state.scan=None;},
+        _=>if let Some(path)=id.strip_prefix("scripts/run/"){
+            let path=PathBuf::from(path);
+            if let Some(entry)=state.entries.iter().find(|e|!e.panel&&e.path==path).cloned(){
+                start(app,&mut state,&entry,ctx);
+            }
+        },
+    }
+    app.scripts=state;
+}
+
 pub fn panel(app:&mut App,ui:&mut Ui){
     let mut state=std::mem::take(&mut app.scripts);
     let mut displayed=false;

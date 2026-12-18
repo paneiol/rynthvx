@@ -1,4 +1,5 @@
 pub(crate) mod edit;
+pub(crate) mod ios_menu;
 mod file;
 mod project;
 mod transport;

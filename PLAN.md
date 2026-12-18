@@ -133,6 +133,24 @@ investing in polish.
   build's artifacts. Known cosmetic issue: no safe-area insets yet (status
   bar overlaps the menu row) — Phase 5.
 
+### Phase 5 native menu/safe-area implementation (device validation pending)
+
+- `ios/RynthVX/Menu.m` installs a `UIMainMenuSystem` build handler at launch
+  on iOS/iPadOS 26+, removes the default system menus, and builds the app,
+  File, Edit, View, Modify, Articulation, Auto-Process, Project, Transport,
+  Scripts and Help menus from a Rust JSON snapshot. Inline sections preserve
+  separators/headers; enabled and checked states are rebuilt only on change.
+- `src/ui/chrome/ios_menu.rs` mirrors the existing egui actions with stable
+  command ids, including recent projects, export formats, voices, tracks,
+  groups, articulations and scripts. Native commands use the same modal guard
+  as keyboard shortcuts and wake egui through its repaint callback.
+- Native items intentionally have no `UIKeyCommand` equivalents in v1: egui
+  keeps handling all shortcuts, including text-field Cmd/Ctrl+A/C/V/X/Z.
+- `App::draw_layout` paints the full viewport but lays out controls inside
+  per-frame UIKit safe-area insets. When the native menu reports a successful
+  build, the 27 pt egui menu row is omitted; it remains the fallback on older
+  iOS versions or if native setup fails. Real-iPad validation is still needed.
+
 ### Upstream sync (v1.2.2, `8ac73ef`)
 
 Merged upstream `ada2679..8ac73ef` (25 commits: R3 voicebank settings,
@@ -336,7 +354,9 @@ routes the recovery-folder action through `platform::open_in_file_manager`.)
    (add explicit package UTIs to `Info.plist` if Files greys them out), and
    installing an unpacked package folder through the same path.
 5. Phase 5: touch ergonomics, safe areas, native iPadOS menu-bar integration,
-   Apple Pencil double-tap/squeeze shortcuts, ARM performance tuning.
+   note-selection commands (Select All Notes, Select All Notes Before/After
+   Playhead), note eraser, Apple Pencil double-tap/squeeze shortcuts, ARM
+   performance tuning.
 
 ## Phases
 
@@ -347,7 +367,7 @@ routes the recovery-folder action through `platform::open_in_file_manager`.)
 | **2. Bootable shell** | Xcode project (ObjC `main.m` launcher, Rust staticlib) with UIKit window, egui-winit + wgpu/Metal rendering; build with `CODE_SIGNING_ALLOWED=NO` for simulator, artifact uploaded | **Done** on arm64 simulator (Codemagic build #8): app launches, stays alive, renders the real editor UI. Safe-area/touch polish remains for Phase 5. |
 | **3. Audio** | `cpal` CoreAudio output, `AVAudioSession` category/interruptions/sample-rate glue, background audio (`UIBackgroundModes`), playback + WAV export; CoreMIDI input (USB-C class-compliant and Bluetooth LE-MIDI keyboards, hot-plug enumeration) | A project makes sound on a real device, exports a WAV, and a plugged-in keyboard can play/record notes. Simulator CI cannot validate physical MIDI/audio hardware — verified on a real iPad via sideload. |
 | **4. Data & import UX** | Sandbox layout `Documents/Voicebanks/` and `Documents/Instruments/`, Files app visibility (`UIFileSharingEnabled`), document-picker import (`UIDocumentPickerViewController`), pasteboard, context identity import; bundled phoneme/support resources | **Implemented** (`8fd6d3e`, `d53a251`): visible `Documents` layout, native pickers/alerts, UIPasteboard, unsigned device `.ipa` in CI. Launch and audible output are confirmed on iPad, and the corrected Teto bank works. Native-picker crash fix `3d226b8` (pause winit loop observers during nested UIKit run-loop pump) is pending device confirmation. Display-name scanning/import implemented (`a1619ec`): voicebank and instrument folders named by display name recover stable identities from `meta.json` or the DNNI configuration (otherwise a deterministic name-derived id) and install into the canonical `<id>/<revision>` layout; verified against the original `Kasane Teto AI 2/{201,205}` folder (both revisions scanned as `7618226c-...`, 0 warnings). Upstream v1.2.4 merged in `e4240a1`. Bundled Dreamtonics support data follows the provenance caveat below (release assets, not committed). |
-| **5. Parity & polish** | Touch piano-roll ergonomics, gestures, safe-area/insets, ARM performance/memory/thermal tuning, file-size trimming; **native iPadOS menu bar**: use UIKit `UIMenuBuilder`, `UICommand`, and `UIKeyCommand` to mirror RynthVX's menus, forward commands into the same Rust action dispatcher as the egui menu, and keep keyboard shortcuts plus enabled/checked state synchronized. On iPad, hide the egui menu bar whenever the native menu is active; retain egui only as a fallback where native menus are unavailable, never showing both; **note eraser**: an eraser mode where tapping/clicking a note deletes it with normal undo history, optionally activated by an Apple Pencil double-tap assignment; **Apple Pencil gestures**: double-tap (Pencil 2+) and squeeze (Pencil Pro) via `UIPencilInteraction`, each assignable to a user-chosen shortcut in settings (e.g. tool switch, erase, undo) through a small native shim forwarding events into the Rust app | Build is usable day-to-day on the user's iPad; the native menu replaces the egui bar without duplication, its actions/state match the shared Rust commands, and pencil double-tap/squeeze trigger their configured shortcuts. |
+| **5. Parity & polish** | Touch piano-roll ergonomics, gestures, safe-area/insets, ARM performance/memory/thermal tuning, file-size trimming; **native iPadOS menu bar**: use UIKit `UIMainMenuSystem`/`UIMenuBuilder` and keyless `UICommand` items to mirror RynthVX's menus, forward commands into the same Rust action dispatcher as the egui menu, and keep enabled/checked state synchronized while egui continues to own keyboard shortcuts (so UIKit cannot consume text-editing shortcuts). On iPad, hide the egui menu bar whenever the native menu is active; retain egui only as a fallback where native menus are unavailable, never showing both; **note-selection commands**: Select All Notes plus Select All Notes Before Playhead and Select All Notes After Playhead in the active piano-roll selection context, with corresponding menu entries/shortcuts; **note eraser**: an eraser mode where tapping/clicking a note deletes it with normal undo history, optionally activated by an Apple Pencil double-tap assignment; **Apple Pencil gestures**: double-tap (Pencil 2+) and squeeze (Pencil Pro) via `UIPencilInteraction`, each assignable to a user-chosen shortcut in settings (e.g. tool switch, erase, undo) through a small native shim forwarding events into the Rust app | Build is usable day-to-day on the user's iPad; the native menu replaces the egui bar without duplication, its actions/state match the shared Rust commands, and pencil double-tap/squeeze trigger their configured shortcuts. |
 | **6. Distribution** | CI produces unsigned simulator/device build artifacts + GitHub Release packaging; sideload instructions (AltStore/SideStore re-sign with personal Apple ID) | Unsigned device `.ipa` is already produced by CI (added in Phase 4); remaining: GitHub Release packaging and verified sideload instructions. No signing secrets in CI. |
 | **7. Library sources & companion downloads** | Small PC companion library server plus an iOS product manager with icons, names, installed state, revision selection, multi-select and batch download queues; selectable local-PC and user-configured Internet Archive sources; verified atomic installation into the app's Documents layout | **In progress:** PC companion server + `rynthvx-companion` CLI, HTTP catalog/file protocol with bearer pairing token, resumable BLAKE3-verified client, background batch queue staging in `Imports/` then atomic canonical install, and the Library Sources dialog (manual address/port/pairing code, search, installed state, per-revision and multi-select download, progress/cancel/retry) are implemented and unit/integration tested (`def3f4f`). Remaining: Bonjour/QR pairing, icon rendering in the dialog, Product Manager source switch, Internet Archive adapter. No third-party library content is bundled or republished by RynthVX. |
 | **8. Optional cloud project handoff** | Native Google Drive save/open with least-privilege OAuth, local-first cached projects, resumable sync, revision/conflict detection, and portable project/dependency manifests | Start on desktop, edit on iPad, and reopen on desktop with project data intact; offline and concurrent-edit conflicts never silently overwrite work. |

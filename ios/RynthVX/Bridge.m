@@ -40,7 +40,7 @@
 //   with a log line instead of a hang; the app uses worker threads
 //   everywhere (App::pick_async).
 
-#import <UIKit/UIKit.h>
+#import "BridgeInternal.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <CoreFoundation/CoreFoundation.h>
 #import <dispatch/dispatch.h>
@@ -64,7 +64,7 @@ static NSString *RynthvxDocumentsPath(void);
 // Diagnostics for native dialogs. Release builds have no console, and the
 // picker failures only happen on the device, so every presentation step is
 // appended to Documents/rynthvx-dialogs.log where the Files app can reach it.
-static void RynthvxDialogLog(NSString *format, ...) {
+void RynthvxDialogLog(NSString *format, ...) {
     va_list arguments;
     va_start(arguments, format);
     NSString *message = [[NSString alloc] initWithFormat:format arguments:arguments];
@@ -95,7 +95,7 @@ static NSString *RynthvxDocumentsPath(void) {
     return url.path;
 }
 
-static UIViewController *RynthvxTopViewController(void) {
+UIWindow *RynthvxAppWindow(void) {
     UIWindow *window = nil;
     // LiveContainer can expose more than one key window/scene to the guest
     // process. Presenting on anything other than winit's own window can leave
@@ -147,14 +147,18 @@ static UIViewController *RynthvxTopViewController(void) {
         window = UIApplication.sharedApplication.windows.firstObject;
     }
 #pragma clang diagnostic pop
-    UIViewController *controller = window.rootViewController;
+    return window;
+}
+
+static UIViewController *RynthvxTopViewController(void) {
+    UIViewController *controller = RynthvxAppWindow().rootViewController;
     while (controller.presentedViewController) {
         controller = controller.presentedViewController;
     }
     return controller;
 }
 
-static char *RynthvxCopyUTF8(NSString *string) {
+char *RynthvxCopyUTF8(NSString *string) {
     if (!string) {
         return NULL;
     }

@@ -164,13 +164,21 @@ impl App {
     /// Menu, transport, workspace and status bar filling `ui`. Also used to render
     /// theme thumbnails into an offscreen context.
     pub fn draw_layout(&mut self, ui: &mut Ui, seeked: bool) {
-        let rect = ui.max_rect();
-        ui.painter().rect_filled(rect, 0, ui::theme::BACKGROUND());
-        let menu = Rect::from_min_max(rect.min, pos2(rect.right(), rect.top() + 27.0));
-        ui::chrome::menus(self, &mut ui::child(ui, menu, "menu"));
+        let full = ui.max_rect();
+        ui.painter().rect_filled(full, 0, ui::theme::BACKGROUND());
+        let rect = ui::chrome::ios_menu::layout_rect(full);
+        // UIKit owns the iPadOS 26+ menu bar. Never draw a second egui menu
+        // beneath it; older iOS versions and setup failures retain the fallback.
+        let menu_bottom = if ui::chrome::ios_menu::native_active() {
+            rect.top()
+        } else {
+            let menu = Rect::from_min_max(rect.min, pos2(rect.right(), rect.top() + 27.0));
+            ui::chrome::menus(self, &mut ui::child(ui, menu, "menu"));
+            menu.bottom()
+        };
         let transport = Rect::from_min_max(
-            pos2(rect.left(), menu.bottom()),
-            pos2(rect.right(), menu.bottom() + 44.0),
+            pos2(rect.left(), menu_bottom),
+            pos2(rect.right(), menu_bottom + 44.0),
         );
         ui::transport::show(self, &mut ui::child(ui, transport, "transport"));
         let status_height = if self.preferences.show_status_bar {
@@ -651,6 +659,38 @@ impl App {
         }
     }
 
+    /// Whether workspace commands may run without crossing an egui modal or
+    /// another interaction that owns input. Also guards native UIKit commands.
+    pub(crate) fn menu_commands_allowed(&self, ctx: &Context) -> bool {
+        self.pending.is_none()
+            && self.dropped_project.is_none()
+            && !self.rocoflex.owns_keyboard(ctx)
+            && self.error.is_none()
+            && !self.settings
+            && !self.voice_manager
+            && !self.instrument_manager
+            && !self.library_sources.open
+            && !self.instrument_mixer
+            && self.first_run.is_none()
+            && self.unison_split.is_none()
+            && self.synthesis.context_import.dialog.is_none()
+            && !self.about
+            && !self.updater.visible()
+            && self.rename.is_none()
+            && self.time_edit.is_none()
+            && self.seek_measure.is_none()
+            && self.bpm_edit.is_none()
+            && self.fill_lyrics.is_none()
+            && self.modify_dialog.is_none()
+            && !self.preset_library.is_naming()
+            && !self.control_presets.is_naming()
+            && !self.scripts.has_dialog()
+            && self.midi_import.is_none()
+            && !self.recording.has_dialog()
+            && !self.project_import_has_dialog()
+            && !Popup::is_any_open(ctx)
+    }
+
     pub fn render_ui(&mut self, ui: &mut Ui) {
         ui::theme::set_accent(ui, self.editor.current_track().is_instrument());
         let ctx = ui.ctx().clone();
@@ -719,33 +759,8 @@ impl App {
             ctx.request_repaint_after(Duration::from_millis(16));
         }
         ui::transport::shortcuts(self, &ctx);
-        if self.pending.is_none()
-            && self.dropped_project.is_none()
-            && !self.rocoflex.owns_keyboard(&ctx)
-            && self.error.is_none()
-            && !self.settings
-            && !self.voice_manager
-            && !self.instrument_manager
-            && !self.library_sources.open
-            && !self.instrument_mixer
-            && self.first_run.is_none()
-            && self.unison_split.is_none()
-            && self.synthesis.context_import.dialog.is_none()
-            && !self.about && !self.updater.visible()
-            && self.rename.is_none()
-            && self.time_edit.is_none()
-            && self.seek_measure.is_none()
-            && self.bpm_edit.is_none()
-            && self.fill_lyrics.is_none()
-            && self.modify_dialog.is_none()
-            && !self.preset_library.is_naming()
-            && !self.control_presets.is_naming()
-            && !self.scripts.has_dialog()
-            && self.midi_import.is_none()
-            && !self.recording.has_dialog()
-            && !self.project_import_has_dialog()
-            && !Popup::is_any_open(&ctx)
-        {
+        ui::chrome::ios_menu::update(self, &ctx);
+        if self.menu_commands_allowed(&ctx) {
             ui::chrome::shortcuts(self, &ctx);
         }
         let title = format!(

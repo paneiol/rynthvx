@@ -4,6 +4,7 @@
 // Implemented by crates/ios_shell. winit calls UIApplicationMain from the
 // Rust event loop, so the launcher only forwards the process entry point.
 extern int rynthvx_ios_main(void);
+extern void rynthvx_ios_menu_boot(void);
 
 // RynthVX is a synthesizer, so configure the shared audio session for
 // playback before cpal/CoreMIDI initialize:
@@ -36,6 +37,7 @@ int main(int argc, char **argv) {
     (void)argv;
     @autoreleasepool {
         rynthvx_configure_audio_session();
+        rynthvx_ios_menu_boot();
         return rynthvx_ios_main();
     }
 }

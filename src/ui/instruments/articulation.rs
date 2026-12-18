@@ -513,6 +513,130 @@ pub fn menu(app: &mut App, ui: &mut Ui) {
     }
 }
 
+/// Native iPadOS menu mirror. Kept beside `menu` so both paths use exactly the
+/// same visibility, enabled and checked rules without exposing the articulation
+/// internals to the Chrome module.
+pub(crate) fn native_menu(app: &App) -> Vec<crate::ui::chrome::ios_menu::Node> {
+    use crate::ui::chrome::ios_menu::Node;
+
+    let instrument = app.editor.current_track().is_instrument();
+    let supported = if instrument { supported(app) } else { HashSet::new() };
+    let mut children = vec![
+        Node::action(
+            "articulation.clear",
+            crate::i18n::t("Clear Articulations"),
+            instrument && can_edit(app),
+        ),
+        Node::check(
+            "articulation.smart",
+            crate::i18n::t("Smart Articulations"),
+            instrument && super::smart::can_toggle(app),
+            instrument && super::smart::chosen(app),
+        ),
+    ];
+    if !instrument || supported.is_empty() {
+        return children;
+    }
+
+    let toggles: Vec<_> = TOGGLES
+        .into_iter()
+        .filter(|(name, ..)| shown(&supported, name))
+        .collect();
+    if !toggles.is_empty() {
+        children.push(Node::separator());
+        for (name, _, _) in toggles {
+            children.push(Node::check(
+                format!("articulation/toggle/{name}"),
+                label(name),
+                enabled(app, name),
+                chosen(app, name),
+            ));
+        }
+    }
+
+    let groups: Vec<_> = GROUPS
+        .iter()
+        .enumerate()
+        .filter(|(_, group)| items(group, &supported).len() >= 2)
+        .collect();
+    if !groups.is_empty() {
+        children.push(Node::separator());
+        for (group_index, group) in groups {
+            let current = value(app, group);
+            let mut others = active(app);
+            others.retain(|value| !group.items.iter().any(|(item, _)| item == value));
+            let blocked = rules::blocked(&others);
+            let items = items(group, &supported)
+                .into_iter()
+                .map(|(item, _)| {
+                    Node::check(
+                        format!("articulation/group/{group_index}/{item}"),
+                        label(item),
+                        can_edit(app) && !blocked.contains(item),
+                        current == Some(item),
+                    )
+                })
+                .collect();
+            children.push(Node::submenu(
+                format!("articulation/group/{group_index}"),
+                super::native_label(group.label),
+                true,
+                items,
+            ));
+        }
+    }
+    children
+}
+
+/// Handles ids emitted by `native_menu`; returns false for unrelated commands.
+pub(crate) fn native_dispatch(app: &mut App, id: &str) -> bool {
+    match id {
+        "articulation.clear" => {
+            if app.editor.current_track().is_instrument() {
+                clear(app);
+            }
+            true
+        }
+        "articulation.smart" => {
+            if super::smart::can_toggle(app) {
+                super::smart::toggle(app);
+            }
+            true
+        }
+        _ => {
+            if let Some(name) = id.strip_prefix("articulation/toggle/") {
+                if let Some(&(_, name)) = SHORTCUT_TOGGLES
+                    .iter()
+                    .find(|(_, candidate)| *candidate == name)
+                {
+                    if enabled(app, name) {
+                        toggle(app, name);
+                    }
+                }
+                return true;
+            }
+            if let Some(rest) = id.strip_prefix("articulation/group/") {
+                if let Some((group, item)) = rest.split_once('/')
+                    && let Ok(index) = group.parse::<usize>()
+                    && let Some(group) = GROUPS.get(index)
+                    && let Some(&(item, _)) = group.items.iter().find(|(name, _)| *name == item)
+                {
+                    let mut others = active(app);
+                    others.retain(|value| !group.items.iter().any(|(name, _)| name == value));
+                    if can_edit(app)
+                        && !rules::blocked(&others).contains(item)
+                        && value(app, group) != Some(item)
+                    {
+                        choose(app, group, item);
+                    }
+                }
+                return true;
+            }
+            false
+        }
+    }
+}
+
 pub fn note_symbols(
     ui: &Ui,
     names: &[String],
