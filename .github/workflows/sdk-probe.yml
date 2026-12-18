@@ -1,0 +1,37 @@
+name: SDK probe
+
+# Temporary: dump the iOS SDK's native menu bar API surface for the menu work.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/sdk-probe.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: macos-26-intel
+    timeout-minutes: 15
+    steps:
+      - name: Dump UIKit menu bar API
+        run: |
+          set -o pipefail
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          echo "SDK=$SDK"
+          xcodebuild -version
+          H="$SDK/System/Library/Frameworks/UIKit.framework/Headers"
+          echo "=== menu headers ==="
+          ls "$H" | grep -i menu || true
+          echo "=== grep MenuBar in UIKit headers ==="
+          grep -rn -i "menubar" "$H" | awk 'NR<=120' || true
+          echo "=== UIMenuBuilder / UIMenuSystem declarations ==="
+          for f in "$H"/*Menu*.h; do echo "--- $f"; grep -n -i "interface UIMenu\|UIMenuSystem\|UIMenuBuilder\|buildMenu\|menuBar" "$f" | awk 'NR<=80' || true; done
+          echo "=== responder/viewcontroller/windowscene/application menu APIs ==="
+          for f in UIResponder.h UIViewController.h UIWindowScene.h UIApplication.h UIWindow.h UIScene.h; do
+            echo "--- $f"
+            grep -n -i -B2 -A4 "menu" "$H/$f" 2>/dev/null | awk 'NR<=80' || true
+          done
+          echo "=== grep MenuBar across SDK framework headers (names only) ==="
+          grep -rl -i "menubar" "$SDK/System/Library/Frameworks" --include="*.h" 2>/dev/null | awk 'NR<=30' || true
