@@ -165,6 +165,7 @@ fn file_menu(app: &App, interactive: bool) -> Menu {
 fn edit_menu(app: &App, interactive: bool) -> Menu {
     let selected = edit::selected(app);
     let clipboard = selected && !app.editor.track_focus;
+    let notes = edit::notes_context(app);
     Menu::new(
         "edit",
         text("Edit"),
@@ -178,6 +179,17 @@ fn edit_menu(app: &App, interactive: bool) -> Menu {
             Node::action("edit.redo", text("Redo"), app.editor.can_redo()),
             Node::separator(),
             Node::action("edit.select_all", text("Select All"), true),
+            Node::action("edit.select_all_notes", text("Select All Notes"), notes),
+            Node::action(
+                "edit.select_notes_before",
+                text("Select All Notes Before Playhead"),
+                notes,
+            ),
+            Node::action(
+                "edit.select_notes_after",
+                text("Select All Notes After Playhead"),
+                notes,
+            ),
             Node::check(
                 "edit.sync_parameters",
                 text("Sync Parameters with Note Movement"),
@@ -589,6 +601,9 @@ fn dispatch(app: &mut App, ctx: &Context, id: &str) {
         "edit.undo" => app.editor.undo(),
         "edit.redo" => app.editor.redo(),
         "edit.select_all" => edit::select_all(app),
+        "edit.select_all_notes" => edit::select_all_notes(app),
+        "edit.select_notes_before" => edit::select_notes_before(app),
+        "edit.select_notes_after" => edit::select_notes_after(app),
         "edit.sync_parameters" => {
             app.preferences.sync_note_parameters = !app.preferences.sync_note_parameters;
         }

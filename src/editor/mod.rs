@@ -140,13 +140,26 @@ impl Editor {
         self.group().map_or(&[], |g| g.notes.as_slice())
     }
     pub fn select_all_notes(&mut self) {
+        self.select_visible_notes(|_| true);
+    }
+    /// Selects the active group's visible notes that end at or before `playhead`.
+    pub fn select_notes_before(&mut self, playhead: i64) {
+        self.select_visible_notes(|(_, end)| end <= playhead);
+    }
+    /// Selects the active group's visible notes that start at or after `playhead`.
+    pub fn select_notes_after(&mut self, playhead: i64) {
+        self.select_visible_notes(|(start, _)| start >= playhead);
+    }
+    fn select_visible_notes(&mut self, mut keep: impl FnMut((i64, i64)) -> bool) {
         self.selected = self
             .active_ref()
-            .map(|r| {
+            .map(|reference| {
                 self.notes()
                     .iter()
-                    .filter(|n| r.note_range(n).is_some())
-                    .map(|n| n.id)
+                    .filter_map(|note| {
+                        let (start, end) = reference.note_range(note)?;
+                        keep((start, end)).then_some(note.id)
+                    })
                     .collect()
             })
             .unwrap_or_default();
@@ -318,5 +331,61 @@ impl Editor {
         self.reference = Some(reference);
         self.selected.clear();
         self.reconcile();
+    }
+}
+
+#[cfg(test)]
+mod selection_tests {
+    use super::*;
+
+    #[test]
+    fn before_and_after_playhead_split_visible_notes() {
+        let mut project = Project::default();
+        let notes = vec![
+            Note::new(0, 10, 60),
+            Note::new(10, 10, 62),
+            Note::new(20, 10, 64),
+            Note::new(25, 10, 65),
+            Note::new(15, 10, 67),
+        ];
+        let ids: Vec<_> = notes.iter().map(|note| note.id).collect();
+        project.tracks[0].main_group.notes = notes;
+        let mut editor = Editor::new(project);
+
+        // A note ending at the playhead is before it; one starting at the
+        // playhead is after it; a note straddling it belongs to neither.
+        editor.select_notes_before(20);
+        assert_eq!(editor.selected, BTreeSet::from([ids[0], ids[1]]));
+        editor.select_notes_after(20);
+        assert_eq!(editor.selected, BTreeSet::from([ids[2], ids[3]]));
+        editor.select_notes_before(100);
+        assert_eq!(editor.selected.len(), 5);
+        editor.select_notes_after(100);
+        assert!(editor.selected.is_empty());
+    }
+
+    #[test]
+    fn playhead_selection_follows_group_offset_and_visible_range() {
+        let mut project = Project::default();
+        let notes = vec![
+            Note::new(0, 10, 60),
+            Note::new(10, 10, 62),
+            Note::new(20, 10, 64),
+        ];
+        let ids: Vec<_> = notes.iter().map(|note| note.id).collect();
+        project.tracks[0].main_group.notes = notes;
+        // Global positions become 10..20, 20..30 and 30..35 (clipped).
+        project.tracks[0].main_ref.blick_offset = 10;
+        project.tracks[0].main_ref.blick_absolute_end = 35;
+        let mut editor = Editor::new(project);
+
+        editor.select_notes_before(25);
+        assert_eq!(editor.selected, BTreeSet::from([ids[0]]));
+        editor.select_notes_after(25);
+        assert_eq!(editor.selected, BTreeSet::from([ids[2]]));
+        editor.select_notes_before(35);
+        assert_eq!(editor.selected, BTreeSet::from([ids[0], ids[1], ids[2]]));
+        editor.select_all_notes();
+        assert_eq!(editor.selected, BTreeSet::from([ids[0], ids[1], ids[2]]));
     }
 }

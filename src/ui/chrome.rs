@@ -211,6 +211,16 @@ fn edit_menu_items(app: &mut App, ui: &mut Ui, ctx: &Context) {
     if item(ui, crate::i18n::t("Select All"), "Ctrl+A", true) {
         edit::select_all(app);
     }
+    let notes_context = edit::notes_context(app);
+    if item(ui, crate::i18n::t("Select All Notes"), "Ctrl+Shift+A", notes_context) {
+        edit::select_all_notes(app);
+    }
+    if item(ui, crate::i18n::t("Select All Notes Before Playhead"), "Shift+Alt+←", notes_context) {
+        edit::select_notes_before(app);
+    }
+    if item(ui, crate::i18n::t("Select All Notes After Playhead"), "Shift+Alt+→", notes_context) {
+        edit::select_notes_after(app);
+    }
     ui.checkbox(&mut app.preferences.sync_note_parameters, crate::i18n::t("Sync Parameters with Note Movement"));
     if item(ui, crate::i18n::t("Unselect"), "Esc", true) {
         edit::clear(app);
@@ -457,6 +467,17 @@ pub fn shortcuts(app: &mut App, ctx: &Context) {
     }
     if command(Key::A, ctrl) {
         edit::select_all(app);
+    }
+    if edit::notes_context(app) {
+        if command(Key::A, shift) {
+            edit::select_all_notes(app);
+        }
+        if command(Key::ArrowLeft, Modifiers::SHIFT | Modifiers::ALT) {
+            edit::select_notes_before(app);
+        }
+        if command(Key::ArrowRight, Modifiers::SHIFT | Modifiers::ALT) {
+            edit::select_notes_after(app);
+        }
     }
     if command(Key::D, ctrl) {
         edit::duplicate(app);

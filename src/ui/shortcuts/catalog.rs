@@ -48,6 +48,25 @@ pub(crate) const ALL: &[Shortcut] = &[
         false
     ),
     shortcut!("select-all", "Edit", "Select All", A, true, false, false),
+    shortcut!("select-all-notes", "Edit", "Select All Notes", A, true, true, false),
+    shortcut!(
+        "select-notes-before",
+        "Edit",
+        "Select All Notes Before Playhead",
+        ArrowLeft,
+        false,
+        true,
+        true
+    ),
+    shortcut!(
+        "select-notes-after",
+        "Edit",
+        "Select All Notes After Playhead",
+        ArrowRight,
+        false,
+        true,
+        true
+    ),
     shortcut!("duplicate", "Edit", "Duplicate", D, true, false, false),
     shortcut!("delete", "Edit", "Delete", Delete, false, false, false),
     shortcut!("lyrics", "Edit", "Insert Lyrics", L, true, false, false),

@@ -43,6 +43,16 @@ pub(crate) fn can_paste(app: &App) -> bool {
     }
 }
 
+pub(super) fn notes_context(app: &App) -> bool {
+    !app.editor.current_track().is_instrumental()
+        && !dynamics::active(app)
+        && !app.editor.track_focus
+        && !app.editor.group_focus
+        && !phonemes::phoneme_active(app)
+        && !lanes::parameter_active(app)
+        && !anchors(app)
+}
+
 pub(super) fn select_all(app: &mut App) {
     if dynamics::active(app) { dynamics::select_all(app); return; }
     if app.editor.track_focus {app.editor.selected_tracks=app.editor.project.tracks.iter().map(|t|t.id).collect();return;}
@@ -56,6 +66,26 @@ pub(super) fn select_all(app: &mut App) {
         piano::anchor_select_all(app);
     } else {
         app.editor.select_all_notes();
+    }
+}
+
+pub(super) fn select_all_notes(app: &mut App) {
+    if notes_context(app) {
+        app.editor.select_all_notes();
+    }
+}
+
+pub(super) fn select_notes_before(app: &mut App) {
+    if notes_context(app) {
+        let playhead = app.editor.transport.position;
+        app.editor.select_notes_before(playhead);
+    }
+}
+
+pub(super) fn select_notes_after(app: &mut App) {
+    if notes_context(app) {
+        let playhead = app.editor.transport.position;
+        app.editor.select_notes_after(playhead);
     }
 }
 

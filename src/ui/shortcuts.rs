@@ -89,3 +89,31 @@ pub(crate) fn menu_label(ctx: &Context, text: &str) -> String {
         })
         .unwrap_or_else(|| crate::ui::chrome::shortcut_text(text))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_shortcuts_are_unique_and_include_note_selection() {
+        let mut seen = BTreeMap::new();
+        for shortcut in ALL {
+            if let Some(binding) = shortcut.default {
+                let label = binding.label();
+                if let Some(previous) = seen.insert(label.clone(), shortcut.id) {
+                    panic!(
+                        "{} and {} share the default shortcut {}",
+                        previous, shortcut.id, label
+                    );
+                }
+            }
+        }
+        for id in ["select-all-notes", "select-notes-before", "select-notes-after"] {
+            assert!(
+                ALL.iter()
+                    .any(|shortcut| shortcut.id == id && shortcut.default.is_some()),
+                "missing default binding for {id}"
+            );
+        }
+    }
+}

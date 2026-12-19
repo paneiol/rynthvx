@@ -168,6 +168,20 @@ investing in polish.
   notes removes them in the same editor transaction, producing one normal undo
   entry per stroke. Existing instrument-note behavior is unchanged.
 
+### Phase 5 note-selection commands (implemented, device validation pending)
+
+- `Editor::select_all_notes`, `select_notes_before(playhead)` and
+  `select_notes_after(playhead)` operate on the active group's visible notes.
+  Before/after use whole-note ranges (ending at/before or starting at/after the
+  playhead), so a note straddling the playhead belongs to neither.
+- The Edit menu (egui and the native iPadOS menu snapshot) exposes **Select All
+  Notes** (`Ctrl+Shift+A`), **Select All Notes Before Playhead**
+  (`Shift+Alt+←`) and **Select All Notes After Playhead** (`Shift+Alt+→`).
+  They are enabled only in the piano-roll note context: not during track/group
+  focus, dynamics, parameter-lane, phoneme or pitch-anchor contexts, and not on
+  audio tracks. Defaults live in the shortcut catalog and are handled by
+  `chrome::shortcuts` and `ios_menu::dispatch`.
+
 ### Upstream sync (v1.2.2, `8ac73ef`)
 
 Merged upstream `ada2679..8ac73ef` (25 commits: R3 voicebank settings,
