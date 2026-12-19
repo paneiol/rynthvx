@@ -158,6 +158,53 @@ mod tests {
     }
 
     #[test]
+    fn large_file_download_survives_a_full_send_buffer() {
+        let root = temp_root("large");
+        let shared = fixture(&root);
+        // A payload far larger than any socket send buffer. On Windows the
+        // accepted connection used to inherit the listener's non-blocking
+        // mode, so `write_all` failed with WSAEWOULDBLOCK once the buffer
+        // filled and downloads were cut off after a few hundred KiB.
+        let revision_dir = shared.join("Instruments").join(PRODUCT_ID).join("201");
+        let mut payload = INSTRUMENT_DNNI.to_vec();
+        payload.extend((0..4_000_000u32).map(|index| (index % 251) as u8));
+        fs::write(revision_dir.join("model.dnni"), &payload).unwrap();
+
+        let token = generate_token();
+        let state = ServerState::new("Test PC", &token, &[shared]);
+        let mut handle = server::start("127.0.0.1:0", state).unwrap();
+        let port = handle.local_addr().port();
+        let client = SourceClient::new("127.0.0.1", port, &format_token(&token));
+        let catalog = client.catalog().unwrap();
+        let product = catalog.products[0].clone();
+        let revision = product.revisions[0].revision;
+        let file = product.revisions[0]
+            .files
+            .iter()
+            .find(|file| file.path == "model.dnni")
+            .unwrap();
+        assert_eq!(file.size, payload.len() as u64);
+
+        let staging = root.join("large-stage");
+        let cancel = AtomicBool::new(false);
+        let mut last = (0, 0);
+        client
+            .download_revision(
+                &product,
+                revision,
+                &staging,
+                &cancel,
+                &mut |done, total| last = (done, total),
+            )
+            .unwrap();
+        assert_eq!(last, (product.revisions[0].bytes, product.revisions[0].bytes));
+        assert_eq!(fs::read(staging.join("model.dnni")).unwrap(), payload);
+
+        handle.stop();
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn queue_downloads_and_installs_into_the_library() {
         let root = temp_root("queue");
         let shared = fixture(&root);

@@ -93,7 +93,9 @@ pub fn start(bind: &str, state: ServerState) -> Result<ServerHandle, String> {
                 Ok((stream, _)) => {
                     let state = state.clone();
                     thread::spawn(move || {
-                        let _ = handle_connection(stream, &state);
+                        if let Err(error) = handle_connection(stream, &state) {
+                            eprintln!("[rynthvx-companion] connection failed: {error}");
+                        }
                     });
                 }
                 Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
@@ -111,6 +113,13 @@ pub fn start(bind: &str, state: ServerState) -> Result<ServerHandle, String> {
 }
 
 fn handle_connection(mut stream: TcpStream, state: &ServerState) -> Result<(), String> {
+    // The listener is polled non-blockingly, and Windows lets accepted
+    // sockets inherit that mode (Unix resets it). Without switching back to
+    // blocking, `write_all` fails with `WSAEWOULDBLOCK` as soon as the send
+    // buffer fills and large downloads are cut off at a few hundred KiB.
+    stream
+        .set_nonblocking(false)
+        .map_err(|error| format!("Cannot configure connection: {error}"))?;
     let _ = stream.set_read_timeout(Some(Duration::from_secs(15)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(60)));
     let Some(request) = http::read_request(&mut stream)? else {
