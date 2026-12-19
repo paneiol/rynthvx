@@ -6,6 +6,7 @@
 extern int rynthvx_ios_main(void);
 extern void rynthvx_ios_menu_boot(void);
 extern void rynthvx_ios_pencil_boot(void);
+extern void rynthvx_ios_input_boot(void);
 
 // RynthVX is a synthesizer, so configure the shared audio session for
 // playback before cpal/CoreMIDI initialize:
@@ -40,6 +41,7 @@ int main(int argc, char **argv) {
         rynthvx_configure_audio_session();
         rynthvx_ios_menu_boot();
         rynthvx_ios_pencil_boot();
+        rynthvx_ios_input_boot();
         return rynthvx_ios_main();
     }
 }

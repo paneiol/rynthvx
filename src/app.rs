@@ -627,6 +627,11 @@ impl App {
     }
 }
 impl eframe::App for App {
+    fn raw_input_hook(&mut self, ctx: &eframe::egui::Context, raw_input: &mut eframe::egui::RawInput) {
+        ui::ios_input::register_context(ctx);
+        ui::ios_input::apply_raw_input(raw_input);
+    }
+
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         self.view.sync_timeline_bounds(&self.editor);
         self.render_ui(ui);

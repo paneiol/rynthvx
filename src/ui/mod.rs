@@ -26,6 +26,7 @@ pub mod recording;
 pub mod modify_dialogs;
 pub mod unison_split;
 pub mod panels;
+pub(crate) mod ios_input;
 pub(crate) mod pencil;
 pub mod piano;
 pub mod plugin_bar;

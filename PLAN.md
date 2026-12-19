@@ -225,19 +225,46 @@ investing in polish.
 - Device check: double-tap and squeeze trigger their assigned actions, Toggle
   Eraser restores the previous tool, and the choices survive an app restart.
 
-### Phase 5 mouse, trackpad, and hardware keyboard support (planned)
+### Phase 5 mouse, trackpad, and hardware keyboard support (implemented, device validation pending)
 
-- Support iPadOS pointer devices (mouse/trackpad) cleanly alongside touch and
-  Apple Pencil: hover feedback, cursor hints, right-click / secondary-click
-  context menus, drag-to-select/edit, scroll-wheel / two-finger trackpad pan
-  and pinch/modifier zoom in the piano roll and arrangement.
-- Complete external/hardware keyboard support on iPadOS: verify egui shortcut
-  handling across all editor commands (`Cmd`/`Ctrl` mappings, text-field
-  copy/paste/undo, spacebar transport, arrows/modifiers for note selection and
-  nudging) without UIKit swallowing editor shortcuts.
-- **Note:** native iPadOS menu items stay keyless in v1 so egui keeps owning
-  keyboard shortcuts; revisit `UIKeyCommand` only if a shortcut cannot reach
-  winit/egui directly.
+- Audited `vendor/winit/src/platform_impl/ios/view.rs`: vendored winit 0.30.13
+  only delivers `UITouch` (primary pointer) and `UIKeyInput` (`insertText:` /
+  `deleteBackward`), with no hover, scroll-wheel/trackpad scroll, secondary
+  button, or `pressesBegan:`/`pressesEnded:` hardware-key handling.
+- Implemented native bridge following the `Pencil.m` / `src/ui/pencil.rs`
+  pattern (no `vendor/winit` edits required):
+  - `src/ui/ios_input.rs` (registered in `src/ui/mod.rs`): bounded queue
+    (limit 256), USB HID usage (`UIKeyboardHIDUsage`) -> `egui::Key` mapper,
+    Shift/Ctrl/Alt/Cmd modifier decoding (`command` set for Cmd or Ctrl),
+    repaint wake via `register_context`, and `apply_raw_input` draining into
+    `egui::RawInput::events`. Exported C ABI functions under
+    `#[cfg(target_os = "ios")]`: `rynthvx_ios_pointer_hover`,
+    `rynthvx_ios_pointer_scroll`, `rynthvx_ios_pointer_zoom`,
+    `rynthvx_ios_pointer_secondary`, `rynthvx_ios_key_event`,
+    `rynthvx_ios_set_modifiers`.
+  - `src/app.rs`: `eframe::App::raw_input_hook` registers the `Context` and
+    calls `ui::ios_input::apply_raw_input(raw_input)`.
+  - `ios/RynthVX/Input.m` (booted from `ios/RynthVX/main.m` via
+    `rynthvx_ios_input_boot()`): attaches non-interfering gesture recognizers
+    to `WinitUIView` (`shouldRecognizeSimultaneouslyWithGestureRecognizer:`
+    returns `YES`): `UIHoverGestureRecognizer` (hover), scroll-only
+    `UIPanGestureRecognizer` (`allowedScrollTypesMask = UIScrollTypeMaskAll`,
+    `allowedTouchTypes = @[]`, `maximumNumberOfTouches = 0`), and
+    `UILongPressGestureRecognizer` (`buttonMaskRequired =
+    UIEventButtonMaskSecondary`, `minimumPressDuration = 0.0`). Also hooks
+    `pressesBegan:withEvent:` / `pressesEnded:withEvent:` /
+    `pressesCancelled:withEvent:` on `WinitUIView`, forwarding `UIKey.keyCode`
+    and `modifierFlags` while still calling the original IMP.
+- `cargo test --lib` passed (246 passed, 0 failed; includes 4 new
+  `ui::ios_input::tests::*`). Objective-C (`ios/RynthVX/Input.m`) still needs
+  macOS CI compilation + physical iPad validation.
+- **Pending device checks:** hover feedback, right-click context menus,
+  scroll-wheel / two-finger trackpad pan, `Cmd`/`Ctrl` shortcuts, spacebar
+  transport, arrows/modifiers note selection & nudging, and verifying text
+  fields don't double-insert keys from both `insertText:` and `UIPress`.
+- **Remaining:** trackpad pinch-to-zoom (`rynthvx_ios_pointer_zoom` is exported
+  on Rust side but not yet wired in `Input.m`); native iPadOS menu items stay
+  keyless in v1 so egui keeps owning keyboard shortcuts.
 
 ### Upstream sync (v1.2.2, `8ac73ef`)
 
