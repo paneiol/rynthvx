@@ -158,6 +158,24 @@ investing in polish.
   bar, so the physical iPad is the valid gate for this feature. A broader
   per-action and external-keyboard shortcut sweep can continue as polish.
 
+### Instrument controller v1 fallback & iPad resource setup (verified on iPad)
+
+- Cherry-picked `004f731` onto `feat/ios-ci-spike` as `deae31e`
+  (`fix(instruments): fall back to v1 performance controller protocol`) so the
+  app works with older protocol-v1 `instrument_controller.wasm` bundles instead
+  of failing with `"Unsupported instrument controller protocol"`.
+- `cargo test --lib` passed (242 passed, 0 failed); pushed to `origin`
+  (CI runs: iOS `50494728847`, Windows `50494728907`).
+- Physical iPad setup confirmed working on LiveContainer (2026-12-19):
+  - **Local instrument performance:** copying `instrument_controller.wasm`
+    (182,523 bytes) into
+    `<App Container>/Library/Application Support/RynthV/models/instrument-performance/`
+    unlocks **Offline Performance (Experimental)** and lets `Jazz Alto Saxophone 1`
+    render cleanly with no auxiliary `.dnni` required.
+  - **R3 AI 2 phoneme data:** copying `clf-data2/` (must contain
+    `phoneme-table.tsv`, from Synthesizer V Studio 2 Violet rather than 2 Pro's
+    `clf-data/`) into `Documents/Phonemes/` allows Kasane Teto AI 2 to load.
+
 ### Phase 5 vocal note eraser (implemented, device validation pending)
 
 - Reused the existing instrument-note eraser for vocal groups instead of adding
