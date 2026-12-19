@@ -40,7 +40,12 @@ impl GraphicsBackend {
         match self {
             Self::DirectX12 if cfg!(windows) => wgpu::Backends::DX12,
             Self::Vulkan if cfg!(any(windows, target_os = "linux")) => wgpu::Backends::VULKAN,
-            _ if cfg!(windows) => wgpu::Backends::DX12 | wgpu::Backends::VULKAN,
+            // Automatic must not include Vulkan on Windows: some Intel Vulkan
+            // drivers crash while creating the device at startup (e.g. with an
+            // OBS graphics hook present), and wgpu may pick Vulkan over DX12
+            // when both are requested. DirectX 12 is the Windows default;
+            // Vulkan remains available as an explicit choice.
+            _ if cfg!(windows) => wgpu::Backends::DX12,
             _ if cfg!(target_os = "linux") => wgpu::Backends::VULKAN | wgpu::Backends::GL,
             _ => wgpu::Backends::METAL,
         }
@@ -58,6 +63,26 @@ impl GraphicsBackend {
 
 pub struct GraphicsInfo {
     pub preference_at_start: GraphicsBackend,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::GraphicsBackend;
+
+    #[test]
+    fn automatic_backend_avoids_vulkan_on_windows() {
+        #[cfg(windows)]
+        {
+            assert_eq!(GraphicsBackend::Auto.backends(), wgpu::Backends::DX12);
+            assert_eq!(GraphicsBackend::DirectX12.backends(), wgpu::Backends::DX12);
+            assert_eq!(GraphicsBackend::Vulkan.backends(), wgpu::Backends::VULKAN);
+        }
+        #[cfg(not(windows))]
+        {
+            let automatic = GraphicsBackend::Auto.backends();
+            assert!(automatic.contains(wgpu::Backends::METAL) ^ automatic.contains(wgpu::Backends::VULKAN));
+        }
+    }
 }
 
 impl GraphicsInfo {
