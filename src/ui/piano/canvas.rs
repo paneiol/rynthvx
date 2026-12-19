@@ -134,7 +134,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         && !app.view_pan.is_active()
     {
         let instrument = app.editor.current_track().is_instrument();
-        let erase = instrument && app.piano_tool.erasing();
+        let erase = app.piano_tool.erasing();
         let pitch_pencil = instrument && app.piano_tool == super::Tool::PitchDraw;
         if !erase && !pitch_pencil {
             super::context_menu::prepare(app, ui, &response, canvas, &groups);

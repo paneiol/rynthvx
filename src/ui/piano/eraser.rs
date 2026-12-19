@@ -25,9 +25,14 @@ pub(super) fn interaction(
     if app.gesture.is_none()
         && !app.editor.is_editing()
         && let Some((button, pos)) = crate::ui::graph_surface::pencil_press(ui, response, canvas)
-        && let Some(reference) = app.editor.reference
+        && let Some(reference) = super::scene::hit_note(app, groups, canvas, pos)
+            .map(|(reference, _)| reference.id)
+            .or(app.editor.reference)
     {
         press = Some(pos);
+        // Vocal tracks can show several groups at once. Start the stroke in
+        // the group actually hit, rather than only the previously active one.
+        app.editor.select_reference(app.editor.track, reference);
         app.editor.begin(crate::i18n::t("Delete Note"));
         app.gesture = Some(Gesture::NoteErase(Stroke {
             reference,

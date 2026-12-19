@@ -540,6 +540,11 @@ pub fn shortcuts(app: &mut App, ctx: &Context) {
             app.show_pitch = true;
             app.status.clear();
         }
+        if command(Key::Num5, Modifiers::ALT) {
+            app.commit_lyric();
+            app.piano_tool = super::piano::Tool::NoteErase;
+            app.status.clear();
+        }
     }
     if super::lanes::parameter_keyboard(app,ctx) {return;}
     if edit::notes_selected(app) {

@@ -158,6 +158,16 @@ investing in polish.
   bar, so the physical iPad is the valid gate for this feature. A broader
   per-action and external-keyboard shortcut sweep can continue as polish.
 
+### Phase 5 vocal note eraser (implemented, device validation pending)
+
+- Reused the existing instrument-note eraser for vocal groups instead of adding
+  a parallel implementation. Vocal tracks now expose the eraser toolbar button
+  and `Alt+5`; `NoteErase` is no longer reset to the draw tool each frame.
+- A press selects the vocal group actually hit before starting the stroke, so
+  erasing works across the multi-group piano roll. Dragging over additional
+  notes removes them in the same editor transaction, producing one normal undo
+  entry per stroke. Existing instrument-note behavior is unchanged.
+
 ### Upstream sync (v1.2.2, `8ac73ef`)
 
 Merged upstream `ada2679..8ac73ef` (25 commits: R3 voicebank settings,

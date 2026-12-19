@@ -11,8 +11,8 @@ use eframe::egui::*;
 
 pub fn toolbar(app: &mut App, ui: &mut Ui) {
     ui.style_mut().always_scroll_the_only_direction = true;
-    if !app.editor.current_track().is_instrument() && app.piano_tool.erasing() {
-        app.piano_tool = if app.piano_tool.is_pitch() { super::Tool::PitchDraw } else { super::Tool::NoteDraw };
+    if !app.editor.current_track().is_instrument() && app.piano_tool == super::Tool::PitchErase {
+        app.piano_tool = super::Tool::PitchDraw;
     }
     let rect = ui.max_rect();
     let zoom = Rect::from_center_size(pos2(rect.right() - 16.0, rect.center().y), vec2(24.0, 24.0));
@@ -205,7 +205,7 @@ fn tool_group(ui: &mut Ui, id: &str, count: usize, buttons: impl FnOnce(&mut Ui)
 }
 
 fn editing_tools(app: &mut App, ui: &mut Ui) {
-    tool_group(ui, "piano-editing-tools", 4, |ui| {
+    tool_group(ui, "piano-editing-tools", 5, |ui| {
         if ui
             .add(
                 IconButton::new(Icon::NoteSelect, crate::i18n::t("Edit Notes (Alt+1)"))
@@ -240,6 +240,24 @@ fn editing_tools(app: &mut App, ui: &mut Ui) {
         {
             app.commit_lyric();
             app.piano_tool = super::Tool::NoteDraw;
+            app.status.clear();
+        }
+        if ui
+            .add(
+                IconButton::new(Icon::Eraser, crate::i18n::t("Erase Notes (Alt+5)"))
+                    .control_hint(hint_with_shortcut(
+                        "Eraser Tool",
+                        "Alt+5",
+                        "Erase the note under the cursor; drag over notes to erase more.",
+                    ))
+                    .size(vec2(40.0, 24.0))
+                    .grouped()
+                    .selected(app.piano_tool == super::Tool::NoteErase),
+            )
+            .clicked()
+        {
+            app.commit_lyric();
+            app.piano_tool = super::Tool::NoteErase;
             app.status.clear();
         }
         if ui
