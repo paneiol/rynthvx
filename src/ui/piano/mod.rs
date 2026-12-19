@@ -37,7 +37,7 @@ use std::collections::BTreeSet;
 pub use toolbar::toolbar;
 pub(crate) use toolbar::instrument_command;
 pub const TOOLBAR_HEIGHT: f32 = 32.0;
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tool {
     #[default]
     NoteSelect,

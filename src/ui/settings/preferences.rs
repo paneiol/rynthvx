@@ -7,6 +7,10 @@ use std::path::Path;
 pub struct Preferences {
     pub editor: super::editor::EditorPreferences,
     pub shortcuts: crate::ui::shortcuts::Shortcuts,
+    /// Action run by Apple Pencil double-tap (2nd generation and later).
+    pub pencil_double_tap: crate::ui::pencil::PencilAction,
+    /// Action run by Apple Pencil Pro squeeze.
+    pub pencil_squeeze: crate::ui::pencil::PencilAction,
     pub language: crate::i18n::Language,
     pub graphics_backend: super::GraphicsBackend,
     pub zoom: f32,
@@ -74,6 +78,8 @@ impl Default for Preferences {
         Self {
             editor: Default::default(),
             shortcuts: Default::default(),
+            pencil_double_tap: Default::default(),
+            pencil_squeeze: Default::default(),
             language: Default::default(),
             graphics_backend: super::GraphicsBackend::platform_default(),
             zoom: 1.0,
@@ -240,6 +246,26 @@ mod tests {
         assert_eq!(prefs.render_cache_max_gb, 500);
         assert_eq!(prefs.live_preview_max_notes, 1);
         assert_eq!(prefs.live_preview_max_quarters, 16);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn pencil_actions_default_off_and_load_from_preferences() {
+        let dir = std::env::temp_dir().join(format!("rynthvx-prefs-pencil-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("preferences.json");
+        std::fs::write(&path, "{}").unwrap();
+        let defaults = Preferences::load(&path).unwrap();
+        assert_eq!(defaults.pencil_double_tap, crate::ui::pencil::PencilAction::Off);
+        assert_eq!(defaults.pencil_squeeze, crate::ui::pencil::PencilAction::Off);
+        std::fs::write(
+            &path,
+            r#"{"pencil_double_tap":"toggle_eraser","pencil_squeeze":"undo"}"#,
+        )
+        .unwrap();
+        let loaded = Preferences::load(&path).unwrap();
+        assert_eq!(loaded.pencil_double_tap, crate::ui::pencil::PencilAction::ToggleEraser);
+        assert_eq!(loaded.pencil_squeeze, crate::ui::pencil::PencilAction::Undo);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -89,6 +89,8 @@ pub struct App {
     pub about: bool,
     pub dynamics_selection: ui::instruments::dynamics::Selection,
     pub piano_tool: ui::piano::Tool,
+    /// Tool to restore when an Apple Pencil gesture toggles the eraser off.
+    pub pencil_previous_tool: Option<ui::piano::Tool>,
     pub piano_anchor: ui::piano::AnchorSelection,
     pub parameter_lane: ui::lanes::ParameterSelection,
     pub phoneme_focus: Option<(EntityId, Option<EntityId>)>,
@@ -304,6 +306,7 @@ impl App {
             about: false,
             dynamics_selection: Default::default(),
             piano_tool: ui::piano::Tool::NoteSelect,
+            pencil_previous_tool: None,
             piano_anchor: ui::piano::AnchorSelection::default(),
             parameter_lane: Default::default(),
             phoneme_focus: None,
@@ -760,6 +763,7 @@ impl App {
         }
         ui::transport::shortcuts(self, &ctx);
         ui::chrome::ios_menu::update(self, &ctx);
+        ui::pencil::update(self, &ctx);
         if self.menu_commands_allowed(&ctx) {
             ui::chrome::shortcuts(self, &ctx);
         }

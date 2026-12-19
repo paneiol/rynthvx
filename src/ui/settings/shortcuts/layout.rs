@@ -89,6 +89,54 @@ pub(super) fn row(ui: &mut Ui, label: &str, binding: &str, editable: bool) -> Re
     response
 }
 
+// Dropdown row for assignments that hold an action instead of a key binding
+// (Apple Pencil double-tap and squeeze). Compiled on every platform so the
+// layout stays type-checked off iOS; the shortcuts page only shows it on iOS.
+pub(super) fn action_row(
+    ui: &mut Ui,
+    label: &str,
+    hint: &str,
+    id_salt: &'static str,
+    value: &mut crate::ui::pencil::PencilAction,
+) {
+    use crate::ui::pencil::PencilAction;
+    let width = ui.available_width();
+    let button_width = KEY_WIDTH.min(width * 0.5);
+    let text = ui.painter().layout(
+        label.to_owned(),
+        TextStyle::Body.resolve(ui.style()),
+        MUTED(),
+        (width - button_width - 12.0).max(1.0),
+    );
+    let (rect, response) = ui.allocate_exact_size(
+        vec2(width, CONTROL_HEIGHT.max(text.size().y) + 8.0),
+        Sense::hover(),
+    );
+    ui.painter().galley(
+        pos2(rect.left(), rect.center().y - text.size().y * 0.5),
+        text,
+        MUTED(),
+    );
+    let control_rect = Rect::from_center_size(
+        pos2(rect.right() - button_width * 0.5, rect.center().y),
+        vec2(button_width, CONTROL_HEIGHT),
+    );
+    let mut control = child(ui, control_rect, response.id.with("action"));
+    control.with_layout(Layout::right_to_left(Align::Center), |ui| {
+        crate::ui::theme::dropdown(id_salt)
+            .width(ui.available_width())
+            .truncate()
+            .selected_text(crate::i18n::t(value.label()))
+            .show_ui(ui, |ui| {
+                for action in PencilAction::ALL {
+                    ui.selectable_value(value, action, crate::i18n::t(action.label()));
+                }
+            });
+    });
+    response.on_hover_text(hint);
+    ui.add_space(8.0);
+}
+
 pub(super) fn style(ui: &mut Ui) {
     ui.spacing_mut().item_spacing.y = 0.0;
     let visuals = ui.visuals_mut();

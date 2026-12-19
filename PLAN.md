@@ -182,6 +182,31 @@ investing in polish.
   audio tracks. Defaults live in the shortcut catalog and are handled by
   `chrome::shortcuts` and `ios_menu::dispatch`.
 
+### Phase 5 Apple Pencil gestures (implemented, device validation pending)
+
+- `ios/RynthVX/Pencil.m` (booted from `main.m`) attaches one
+  `UIPencilInteraction` to winit's root view once the winit window becomes
+  visible/key (retried on app activation). Double-tap (kind 0) and squeeze
+  (kind 1) go through `rynthvx_ios_pencil_event` in `src/ui/pencil.rs`; squeeze
+  acts on `UIPencilInteractionPhaseEnded`. iOS 17.5+ uses
+  `pencilInteraction:didReceiveTap:` / `pencilInteraction:didReceiveSqueeze:`;
+  the legacy `pencilInteractionDidTap:` covers iOS 15-17.4 and is ignored on
+  17.5+ so one double-tap cannot enqueue twice.
+- `pencil::update` polls the bounded gesture queue right after the native menu
+  poll and uses `App::menu_commands_allowed`, so gestures never fire through a
+  modal. Actions: Off, Undo, Redo, Play / Pause, Toggle Eraser (restores the
+  previous non-eraser tool; `PitchErase` on instrument pitch tools, `NoteErase`
+  elsewhere), Switch Tool (select <-> draw within the active family), Loop
+  Playback, Metronome.
+- Settings > Shortcuts gains an iOS-only **Apple Pencil** section with
+  **Double Tap** and **Squeeze** dropdowns persisted as
+  `preferences.pencil_double_tap` / `preferences.pencil_squeeze` (default Off;
+  existing preferences without the fields load as Off). Rows come from
+  `shortcuts::layout::action_row`, which is compiled on desktop too so the
+  layout stays type-checked locally.
+- Device check: double-tap and squeeze trigger their assigned actions, Toggle
+  Eraser restores the previous tool, and the choices survive an app restart.
+
 ### Upstream sync (v1.2.2, `8ac73ef`)
 
 Merged upstream `ada2679..8ac73ef` (25 commits: R3 voicebank settings,

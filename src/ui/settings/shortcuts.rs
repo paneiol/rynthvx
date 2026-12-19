@@ -140,10 +140,70 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
         }
         layout::row(ui, name, &keys, false);
     }
+    pencil_section(
+        app,
+        ui,
+        global,
+        &query,
+        &mut shown,
+        category.is_empty() && !heading,
+    );
     if !shown && !global {
         ui.weak(crate::i18n::t("No Matching Shortcuts"));
     }
     ui.ctx().data_mut(|data| data.insert_temp(id, state));
+}
+
+/// Apple Pencil double-tap and squeeze assignments. The rows only appear on
+/// iOS; the function itself compiles on every target so desktop builds check
+/// the layout types as well.
+fn pencil_section(
+    app: &mut App,
+    ui: &mut Ui,
+    global: bool,
+    query: &str,
+    shown: &mut bool,
+    first: bool,
+) {
+    if !cfg!(target_os = "ios") {
+        return;
+    }
+    let group = crate::i18n::t("Apple Pencil");
+    let rows = [
+        (
+            "Double Tap",
+            "pencil-double-tap-action",
+            "Double-tap Apple Pencil (2nd generation or later).",
+        ),
+        ("Squeeze", "pencil-squeeze-action", "Squeeze Apple Pencil Pro."),
+    ];
+    let mut heading = false;
+    for (index, (name, id, hint)) in rows.into_iter().enumerate() {
+        let value = if index == 0 {
+            &mut app.preferences.pencil_double_tap
+        } else {
+            &mut app.preferences.pencil_squeeze
+        };
+        let name = crate::i18n::t(name);
+        let hint = crate::i18n::t(hint);
+        let action = crate::i18n::t(value.label());
+        if global && !super::search::include(ui, &[name, hint, group, action]) {
+            continue;
+        }
+        if !query.is_empty()
+            && !format!("{group} {name} {action} {hint}")
+                .to_lowercase()
+                .contains(query)
+        {
+            continue;
+        }
+        *shown = true;
+        if !heading {
+            layout::section(ui, group, first);
+            heading = true;
+        }
+        layout::action_row(ui, name, hint, id, value);
+    }
 }
 
 fn capture(app: &mut App, ui: &Ui, state: &mut State) {
