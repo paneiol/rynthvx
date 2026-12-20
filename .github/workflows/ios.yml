@@ -1,0 +1,20 @@
+name: iOS build + smoke
+
+# Stub so GitHub shows the "Run workflow" button. The real workflow lives on
+# feat/ios-ci-spike: choose that branch in the Run workflow dropdown and GitHub
+# runs that branch's version of this file instead of this stub.
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: Attach the built device IPA to the iOS-beta-release prerelease
+        type: boolean
+        default: false
+
+jobs:
+  stub:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo "Select the feat/ios-ci-spike branch to run the real iOS workflow."
