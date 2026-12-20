@@ -5,6 +5,7 @@ pub fn canvas(
     rect: Rect,
     icon: Option<Icon>,
     id: impl std::hash::Hash + std::fmt::Debug,
+    sense: Sense,
 ) -> (Rect, Response) {
     let canvas = Rect::from_min_max(rect.min + vec2(GUTTER, 0.0), rect.max);
     ui.painter().rect_filled(rect, 0, PANEL());
@@ -18,7 +19,7 @@ pub fn canvas(
             TEXT(),
         );
     }
-    let response = ui.interact(canvas, ui.id().with(id), Sense::click_and_drag());
+    let response = ui.interact(canvas, ui.id().with(id), sense);
     (canvas, response)
 }
 

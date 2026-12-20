@@ -38,6 +38,12 @@ investing in polish.
   override the runner, simulator Rust target, and architecture together.
 - Optional fallback/cross-check: `codemagic.yaml` (Codemagic free tier, 250 Mac
   mini M2 min/month, Xcode 27.0, native arm64 simulator builds).
+- **Beta release published (2026-12-19):** GitHub prerelease
+  [`iOS-beta-release`](https://github.com/paneiol/rynthvx/releases/tag/iOS-beta-release)
+  ("iOS v0.1.0-beta") with the unsigned sideload IPA
+  `RynthVX-0.1.0-beta-unsigned.ipa` (17,517,252 bytes). Later CI builds are
+  still downloaded from run artifacts and are not attached to the release
+  automatically.
 - Phase 0 is **complete**: run **49565434792** (`972cdb6`) passed both the
   simulator check (`--lib --tests --bin rynthvx`, `aarch64-apple-ios-sim`)
   and the device library check (`--lib`, `aarch64-apple-ios`). Fixed in
@@ -243,7 +249,7 @@ investing in polish.
     `rynthvx_ios_pointer_secondary`, `rynthvx_ios_key_event`,
     `rynthvx_ios_set_modifiers`.
   - `src/app.rs`: `eframe::App::raw_input_hook` registers the `Context` and
-    calls `ui::ios_input::apply_raw_input(raw_input)`.
+    calls `ui::ios_input::apply_raw_input(ctx, raw_input)`.
   - `ios/RynthVX/Input.m` (booted from `ios/RynthVX/main.m` via
     `rynthvx_ios_input_boot()`): attaches non-interfering gesture recognizers
     to `WinitUIView` (`shouldRecognizeSimultaneouslyWithGestureRecognizer:`
@@ -270,6 +276,44 @@ investing in polish.
 - **Remaining:** trackpad pinch-to-zoom (`rynthvx_ios_pointer_zoom` is exported
   on Rust side but not yet wired in `Input.m`); native iPadOS menu items stay
   keyless in v1 so egui keeps owning keyboard shortcuts.
+
+### Phase 5 note copy/paste fix and piano-roll Pan tool (`6a8b7da`, device validation pending)
+
+- **Copy/paste root cause:** copying notes writes the full payload through
+  `clipboard::transport`, whose `path()` had no iOS branch, so every copy failed
+  with "Clipboard directory is unavailable." iOS now uses the app container's
+  `Library/Application Support/Dreamtonics/shared/clipboard`, like macOS.
+- **Hardware shortcuts:** the `ios_input` bridge injects raw `Key` events, so
+  egui-winit never turned Cmd/Ctrl+C/X/V into clipboard events. `drain_into_raw_input`
+  now emits `Event::Copy` / `Event::Cut` for those chords and returns whether a
+  paste was requested; `apply_raw_input(ctx, raw_input)` then sends
+  `ViewportCommand::RequestPaste`. Shift/Alt variants still pass through as keys.
+- **Known limit:** egui-winit has no `arboard` backend on iOS, so copy/paste works
+  inside RynthVX only. Sharing text with other apps would need the existing
+  `UIPasteboard` bridge (`os_clipboard.rs`) wired into the normal copy/paste path.
+- **Pan tool:** `piano::Tool::Pan` (hand icon `assets/icons/hand.svg`, `Alt+6`,
+  button at the end of the vocal-track editing tools). A primary-button or touch
+  drag on the piano canvas pans the view horizontally and vertically; note
+  select/draw/erase, pitch tools and the context menu are skipped while it is
+  active. Status bar hint "Pan the Piano Roll"; `alternate_tool(Pan)` returns to
+  `NoteSelect`.
+- **Pan tool follow-up (uncommitted, device validation pending):** the instrument
+  piano roll has a Pan button too (tool group is now 4 buttons); `Alt+6` is in the
+  shortcut catalog (`pan-tool`) and the chrome Alt-number list. While the tool is
+  active, `view_pan.tool` makes the parameter lanes, graph surfaces, phoneme lane
+  and instrument dynamics lane use `Sense::hover()` so a drag pans instead of
+  editing. The arrangement view does not follow the tool.
+- **Pinch zoom:** `timeline::scroll` zooms the time axis around the pointer.
+  `pinch_factor` multiplies raw `Event::Zoom` events and otherwise falls back to
+  egui's two-finger `multi_touch().zoom_delta` (clamped 0.5-2.0 per frame).
+  `Input.m` gains a `UIPinchGestureRecognizer` that forwards per-step scale to
+  `rynthvx_ios_pointer_zoom`; nothing called winit's `recognize_pinch_gesture`, so
+  trackpad pinch never reached egui before. Raw events win over the multi-touch
+  fallback, so a pinch is never applied twice.
+- **Decided against:** cross-app paste through `UIPasteboard`.
+- **CI hang guard:** run `50633720525` stalled for ~90 min in "Ensure Rust and
+  iOS targets" and needed a force-cancel plus re-run. `ios.yml` now sets
+  `timeout-minutes` on the job (150) and on every step.
 
 ### Upstream sync (v1.2.2, `8ac73ef`)
 
@@ -488,7 +532,7 @@ routes the recovery-folder action through `platform::open_in_file_manager`.)
 | **3. Audio** | `cpal` CoreAudio output, `AVAudioSession` category/interruptions/sample-rate glue, background audio (`UIBackgroundModes`), playback + WAV export; CoreMIDI input (USB-C class-compliant and Bluetooth LE-MIDI keyboards, hot-plug enumeration) | A project makes sound on a real device, exports a WAV, and a plugged-in keyboard can play/record notes. Simulator CI cannot validate physical MIDI/audio hardware — verified on a real iPad via sideload. |
 | **4. Data & import UX** | Sandbox layout `Documents/Voicebanks/` and `Documents/Instruments/`, Files app visibility (`UIFileSharingEnabled`), document-picker import (`UIDocumentPickerViewController`), pasteboard, context identity import; bundled phoneme/support resources | **Implemented** (`8fd6d3e`, `d53a251`): visible `Documents` layout, native pickers/alerts, UIPasteboard, unsigned device `.ipa` in CI. Launch and audible output are confirmed on iPad, and the corrected Teto bank works. Native-picker crash fix `3d226b8` (pause winit loop observers during nested UIKit run-loop pump) is pending device confirmation. Display-name scanning/import implemented (`a1619ec`): voicebank and instrument folders named by display name recover stable identities from `meta.json` or the DNNI configuration (otherwise a deterministic name-derived id) and install into the canonical `<id>/<revision>` layout; verified against the original `Kasane Teto AI 2/{201,205}` folder (both revisions scanned as `7618226c-...`, 0 warnings). Upstream v1.2.4 merged in `e4240a1`. Bundled Dreamtonics support data follows the provenance caveat below (release assets, not committed). |
 | **5. Parity & polish** | Touch piano-roll ergonomics, gestures, safe-area/insets, ARM performance/memory/thermal tuning, file-size trimming; **native iPadOS menu bar**: use UIKit `UIMainMenuSystem`/`UIMenuBuilder` and keyless `UICommand` items to mirror RynthVX's menus, forward commands into the same Rust action dispatcher as the egui menu, and keep enabled/checked state synchronized while egui continues to own keyboard shortcuts (so UIKit cannot consume text-editing shortcuts). On iPad, hide the egui menu bar whenever the native menu is active; retain egui only as a fallback where native menus are unavailable, never showing both; **note-selection commands**: Select All Notes plus Select All Notes Before Playhead and Select All Notes After Playhead in the active piano-roll selection context, with corresponding menu entries/shortcuts; **note eraser**: an eraser mode where tapping/clicking a note deletes it with normal undo history, optionally activated by an Apple Pencil double-tap assignment; **Apple Pencil gestures**: double-tap (Pencil 2+) and squeeze (Pencil Pro) via `UIPencilInteraction`, each assignable to a user-chosen shortcut in settings (e.g. tool switch, erase, undo) through a small native shim forwarding events into the Rust app; **mouse/trackpad & hardware keyboard support**: pointer hover/right-click/scroll-wheel/trackpad pan-and-zoom alongside touch/Pencil, plus full external-keyboard shortcut handling (`Cmd`/`Ctrl` mappings, text editing, transport, arrows/modifiers) without UIKit swallowing shortcuts | Build is usable day-to-day on the user's iPad; the native menu replaces the egui bar without duplication, its actions/state match the shared Rust commands, pencil double-tap/squeeze trigger their configured shortcuts, and mouse/trackpad + hardware keyboard work cleanly on iPad. |
-| **6. Distribution** | CI produces unsigned simulator/device build artifacts + GitHub Release packaging; sideload instructions (AltStore/SideStore re-sign with personal Apple ID) | Unsigned device `.ipa` is already produced by CI (added in Phase 4); remaining: GitHub Release packaging and verified sideload instructions. No signing secrets in CI. |
+| **6. Distribution** | CI produces unsigned simulator/device build artifacts + GitHub Release packaging; sideload instructions (AltStore/SideStore re-sign with personal Apple ID) | Unsigned device `.ipa` is already produced by CI (added in Phase 4). **Beta published:** prerelease `iOS-beta-release` ("iOS v0.1.0-beta", 2026-12-19) carries `RynthVX-0.1.0-beta-unsigned.ipa`. Remaining: automate attaching CI IPAs to releases and verified sideload instructions. No signing secrets in CI. |
 | **7. Library sources & companion downloads** | Small PC companion library server plus an iOS product manager with icons, names, installed state, revision selection, multi-select and batch download queues; selectable local-PC and user-configured Internet Archive sources; verified atomic installation into the app's Documents layout | **In progress:** PC companion server + `rynthvx-companion` CLI, HTTP catalog/file protocol with bearer pairing token, resumable BLAKE3-verified client, background batch queue staging in `Imports/` then atomic canonical install, and the Library Sources dialog (manual address/port/pairing code, search, installed state, per-revision and multi-select download, progress/cancel/retry) are implemented and unit/integration tested (`def3f4f`). Remaining: Bonjour/QR pairing, icon rendering in the dialog, Product Manager source switch, Internet Archive adapter. No third-party library content is bundled or republished by RynthVX. |
 | **8. Optional cloud project handoff** | Native Google Drive save/open with least-privilege OAuth, local-first cached projects, resumable sync, revision/conflict detection, and portable project/dependency manifests | Start on desktop, edit on iPad, and reopen on desktop with project data intact; offline and concurrent-edit conflicts never silently overwrite work. |
 | **9. Optional assisted cover import (Japanese-first)** | An opt-in song-to-cover workflow: user-supplied source separation, optional dereverb with A/B preview, Japanese vocal-to-notes/lyrics, review, then an instrumental audio track plus an editable vocal track. Models remain external user assets and the base app carries no model payload | A Japanese sample produces aligned instrumental audio and editable notes with romaji/kana lyrics; the user can review each stage, no English/Qwen model is required, unused features incur no model download, and on-device processing either fits the 8 GB iPad without Jetsam or has a working PC-companion fallback |

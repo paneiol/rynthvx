@@ -337,7 +337,7 @@ fn instrument_tools(app: &mut App, ui: &mut Ui) {
             "Erase the note under the cursor; drag over notes to erase more.",
         ]
     };
-    tool_group(ui, "instrument-editing-tools", 3, |ui| {
+    tool_group(ui, "instrument-editing-tools", 4, |ui| {
         for (index, (icon, title, shortcut)) in [
             (
                 if pitch {
@@ -366,10 +366,26 @@ fn instrument_tools(app: &mut App, ui: &mut Ui) {
                 .control_hint(hint_with_shortcut(title, shortcut, descriptions[index]))
                 .size(vec2(40.0, 24.0))
                 .grouped()
-                .selected(app.piano_tool.action() == index);
+                .selected(app.piano_tool != super::Tool::Pan && app.piano_tool.action() == index);
             if ui.add(button).clicked() {
                 next = Some(index + 2);
             }
+        }
+        if ui
+            .add(
+                IconButton::new(Icon::Hand, crate::i18n::t("Pan Tool"))
+                    .control_hint(hint_with_shortcut(
+                        "Pan Tool",
+                        "Alt+6",
+                        "Drag to move around the piano roll without editing anything.",
+                    ))
+                    .size(vec2(40.0, 24.0))
+                    .grouped()
+                    .selected(app.piano_tool == super::Tool::Pan),
+            )
+            .clicked()
+        {
+            next = Some(5);
         }
     });
     if let Some(command) = next {
@@ -377,10 +393,16 @@ fn instrument_tools(app: &mut App, ui: &mut Ui) {
     }
 }
 
-// The title menu and tool buttons share the Alt+1 through Alt+5 mapping.
+// The title menu and tool buttons share the Alt+1 through Alt+6 mapping.
 pub(crate) fn instrument_command(app: &mut App, command: usize) {
     use super::Tool;
     if app.gesture.is_some() || app.editor.is_editing() {
+        return;
+    }
+    if command == 5 {
+        app.commit_lyric();
+        app.piano_tool = Tool::Pan;
+        app.status.clear();
         return;
     }
     let pitch = match command {

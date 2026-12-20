@@ -534,7 +534,7 @@ pub fn shortcuts(app: &mut App, ctx: &Context) {
         edit::clear(app);
     }
     if app.editor.current_track().is_instrument() {
-        for (index, key) in [Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5].into_iter().enumerate() {
+        for (index, key) in [Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6].into_iter().enumerate() {
             if command(key, Modifiers::ALT) {
                 super::piano::instrument_command(app, index);
             }

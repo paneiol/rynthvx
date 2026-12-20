@@ -16,7 +16,13 @@ pub(crate) fn finish_released(app: &mut App, ctx: &Context) {
 }
 pub fn show(app: &mut App, ui: &mut Ui) {
     let r = ui.max_rect();
-    let (canvas, response) = crate::ui::graph_surface::canvas(ui, r, None, "dynamics-canvas");
+    let (canvas, response) = crate::ui::graph_surface::canvas(
+        ui,
+        r,
+        None,
+        "dynamics-canvas",
+        if app.view_pan.tool { Sense::hover() } else { Sense::click_and_drag() },
+    );
     timeline::scroll(
         ui,
         &response,

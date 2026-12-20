@@ -249,6 +249,7 @@ pub(crate) const ALL: &[Shortcut] = &[
         true
     ),
     shortcut!("instrument-eraser", "Tools", "Eraser Tool", Num5, false, false, true),
+    shortcut!("pan-tool", "Tools", "Pan Tool", Num6, false, false, true),
     unassigned!("art-clear", "Articulation", "Clear Articulations"),
     unassigned!("art-smart", "Articulation", "Smart Articulations"),
     unassigned!("art-trill", "Articulation", "Trill"),

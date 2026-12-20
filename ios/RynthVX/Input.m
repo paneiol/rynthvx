@@ -7,6 +7,7 @@
 //   - UIHoverGestureRecognizer -> rynthvx_ios_pointer_hover
 //   - UIPanGestureRecognizer (scroll-wheel/trackpad only) -> rynthvx_ios_pointer_scroll
 //   - UILongPressGestureRecognizer (secondary button, 0s) -> rynthvx_ios_pointer_secondary
+//   - UIPinchGestureRecognizer (trackpad / touch) -> rynthvx_ios_pointer_zoom
 //   - pressesBegan/Ended/Cancelled on WinitUIView -> rynthvx_ios_key_event
 
 #import "BridgeInternal.h"
@@ -17,6 +18,7 @@
 extern void rynthvx_ios_pointer_hover(float x, float y, uint32_t modifiers);
 extern void rynthvx_ios_pointer_scroll(float dx, float dy, uint32_t modifiers);
 extern void rynthvx_ios_pointer_secondary(float x, float y, int pressed, uint32_t modifiers);
+extern void rynthvx_ios_pointer_zoom(float delta, uint32_t modifiers);
 extern void rynthvx_ios_key_event(int hid_usage, int pressed, int repeat, uint32_t modifiers);
 extern void rynthvx_ios_set_modifiers(uint32_t modifiers);
 
@@ -122,6 +124,7 @@ static __weak UIView *RynthvxInputView;
 static UIHoverGestureRecognizer *RynthvxHoverRecognizer;
 static UIPanGestureRecognizer *RynthvxScrollRecognizer;
 static UILongPressGestureRecognizer *RynthvxSecondaryRecognizer;
+static UIPinchGestureRecognizer *RynthvxPinchRecognizer;
 static id RynthvxInputKeyObserver;
 static id RynthvxInputVisibleObserver;
 static id RynthvxInputActiveObserver;
@@ -188,6 +191,24 @@ static id RynthvxInputActiveObserver;
     }
 }
 
+- (void)handlePinch:(UIPinchGestureRecognizer *)recognizer {
+    if (!recognizer.view) {
+        return;
+    }
+    if (recognizer.state == UIGestureRecognizerStateBegan ||
+        recognizer.state == UIGestureRecognizerStateChanged) {
+        // scale is cumulative since the gesture began; send the per-step
+        // factor and reset so egui receives incremental zoom events.
+        CGFloat scale = recognizer.scale;
+        recognizer.scale = 1.0;
+        if (scale > 0.0 && scale != 1.0) {
+            uint32_t mods = RynthvxEncodeModifiers(recognizer.modifierFlags);
+            RynthvxLastModifiers = mods;
+            rynthvx_ios_pointer_zoom((float)scale, mods);
+        }
+    }
+}
+
 - (void)handleSecondary:(UILongPressGestureRecognizer *)recognizer {
     UIView *view = recognizer.view;
     if (!view) {
@@ -233,6 +254,7 @@ static void RynthvxInputAttach(void) {
         if (RynthvxHoverRecognizer) [RynthvxInputView removeGestureRecognizer:RynthvxHoverRecognizer];
         if (RynthvxScrollRecognizer) [RynthvxInputView removeGestureRecognizer:RynthvxScrollRecognizer];
         if (RynthvxSecondaryRecognizer) [RynthvxInputView removeGestureRecognizer:RynthvxSecondaryRecognizer];
+        if (RynthvxPinchRecognizer) [RynthvxInputView removeGestureRecognizer:RynthvxPinchRecognizer];
     }
 
     UIHoverGestureRecognizer *hover =
@@ -266,6 +288,18 @@ static void RynthvxInputAttach(void) {
     secondary.delegate = RynthvxInputHandlerInstance;
     [view addGestureRecognizer:secondary];
     RynthvxSecondaryRecognizer = secondary;
+
+    // Pinch (trackpad and touch screen). Raw zoom events take priority over
+    // egui's multi-touch fallback in timeline.rs, so a touch pinch is never
+    // applied twice.
+    UIPinchGestureRecognizer *pinch =
+        [[UIPinchGestureRecognizer alloc] initWithTarget:RynthvxInputHandlerInstance
+                                                  action:@selector(handlePinch:)];
+    pinch.cancelsTouchesInView = NO;
+    pinch.delaysTouchesBegan = NO;
+    pinch.delegate = RynthvxInputHandlerInstance;
+    [view addGestureRecognizer:pinch];
+    RynthvxPinchRecognizer = pinch;
 
     RynthvxInputView = view;
     RynthvxInstallKeyHooksIfNeeded(view.class);

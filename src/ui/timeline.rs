@@ -48,8 +48,16 @@ pub fn reveal(view:&mut Viewport,width:f32,position:i64) {
 
 pub fn scroll(ui: &Ui, response: &Response, rect: Rect, view: &mut Viewport, zoom: std::ops::RangeInclusive<f32>, settings: &super::settings::EditorPreferences) -> f32 {
     if !response.contains_pointer() { return 0.0; }
-    let delta = wheel_delta(ui, rect.height());
     let (modifiers, pointer) = ui.input(|input| (input.modifiers, input.pointer.hover_pos()));
+    // Touch-screen and trackpad pinch: zoom the time axis around the pointer.
+    let pinch = pinch_factor(ui);
+    if pinch != 1.0 {
+        let x = pointer.map_or(rect.center().x, |pointer| pointer.x);
+        let anchor = beat_at(rect, view, x);
+        view.beat_width = (view.beat_width * pinch).clamp(*zoom.start(), *zoom.end());
+        view.start = (anchor - f64::from(x - rect.left()) / f64::from(view.beat_width)).max(view.min_start);
+    }
+    let delta = wheel_delta(ui, rect.height());
     if settings.horizontal_zoom.matches(modifiers) && delta.y != 0.0 {
         let x = pointer.map_or(rect.center().x, |pointer| pointer.x);
         let anchor = beat_at(rect, view, x);
@@ -67,6 +75,24 @@ pub fn scroll(ui: &Ui, response: &Response, rect: Rect, view: &mut Viewport, zoo
         return if settings.vertical_navigation_reversed { -delta.y } else { delta.y };
     }
     0.0
+}
+
+/// Pinch zoom this frame: raw trackpad pinch events, else the two-finger
+/// touch-screen gesture. egui's own `zoom_delta` also folds in Ctrl+wheel,
+/// which this app already handles through its settings.
+fn pinch_factor(ui: &Ui) -> f32 {
+    ui.input(|i| {
+        let raw = i.raw.events.iter().fold(1.0, |product, event| match event {
+            Event::Zoom(factor) if factor.is_finite() && *factor > 0.0 => product * *factor,
+            _ => product,
+        });
+        if raw != 1.0 {
+            return raw;
+        }
+        i.multi_touch()
+            .map_or(1.0, |touch| touch.zoom_delta)
+            .clamp(0.5, 2.0)
+    })
 }
 
 pub fn wheel_delta(ui: &Ui, page_height: f32) -> Vec2 {

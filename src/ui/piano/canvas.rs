@@ -54,15 +54,9 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         app.gesture.is_none() && app.group_gesture.is_none() && !vertical_zoom,
     );
     let response = ui.interact(canvas, Id::new("piano-canvas"), Sense::click_and_drag());
-    // The Pan tool turns any primary-button or touch drag into a view pan.
-    let tool_panning = app.piano_tool == super::Tool::Pan
-        && app.gesture.is_none()
-        && app.group_gesture.is_none()
-        && !vertical_zoom
-        && response.dragged_by(PointerButton::Primary);
-    let pan = if tool_panning { response.drag_delta() } else { pan };
-    if app.piano_tool == super::Tool::Pan && ui.is_enabled() && response.hovered() {
-        ui.ctx().set_cursor_icon(if tool_panning { CursorIcon::Grabbing } else { CursorIcon::Grab });
+    // While the Pan tool is selected, `view_pan` captures plain drags itself.
+    if app.view_pan.tool && !app.view_pan.is_active() && ui.is_enabled() && response.hovered() {
+        ui.ctx().set_cursor_icon(CursorIcon::Grab);
     }
     app.view.piano.start =
         (app.view.piano.start - pan.x as f64 / app.view.piano.beat_width as f64).max(app.view.piano.min_start);
@@ -73,7 +67,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     }
     let vertical = if vertical_zoom || matches!(app.gesture, Some(Gesture::Pitch(_) | Gesture::Anchor(_))) {
         0.0
-    } else if app.view_pan.is_active() || tool_panning {
+    } else if app.view_pan.is_active() {
         pan.y
     } else if ui.is_enabled()
         && ui.rect_contains_pointer(Rect::from_min_max(

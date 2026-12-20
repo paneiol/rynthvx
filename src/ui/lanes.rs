@@ -91,7 +91,8 @@ pub fn show(app: &mut App, ui: &mut Ui, id: u64) {
     let response = ui.interact(
         canvas,
         Id::new(("parameter-canvas", id)),
-        Sense::click_and_drag(),
+        // The Pan tool pans the lane instead of drawing on it.
+        if app.view_pan.tool { Sense::hover() } else { Sense::click_and_drag() },
     );
     if response.clicked() || response.drag_started() || response.secondary_clicked(){app.editor.track_focus=false;}
     if response.hovered() || response.dragged() {
