@@ -12,6 +12,11 @@ name: iOS build + smoke
 
 on:
   workflow_dispatch:
+    inputs:
+      publish_release:
+        description: Attach the built device IPA to the iOS-beta-release prerelease
+        type: boolean
+        default: false
   push:
     branches:
       - feat/ios-ci-spike
@@ -152,6 +157,36 @@ jobs:
             ios-ipa-package.log
             build/ios-device/*.ipa
           if-no-files-found: warn
+
+  # Opt-in: only a manual run with publish_release=true touches the release,
+  # so ordinary pushes never replace the published IPA.
+  ios-release:
+    needs: ios-device
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    concurrency: ios-beta-release
+    steps:
+      - uses: actions/download-artifact@v4
+        timeout-minutes: 5
+        with:
+          name: ios-device-ipa
+          path: ipa
+      - name: Attach IPA to the iOS-beta-release prerelease
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          IPA=$(ls ipa/build/ios-device/*.ipa ipa/*.ipa 2>/dev/null | head -1)
+          test -n "$IPA"
+          gh release view iOS-beta-release >/dev/null
+          gh release upload iOS-beta-release "$IPA" --clobber
+          gh release edit iOS-beta-release \
+            --notes "Unsigned sideload IPA built from ${GITHUB_SHA:0:7} (run ${GITHUB_RUN_ID})."
 
   ios-check:
     runs-on: ${{ vars.RYNTHVX_IOS_RUNNER || 'macos-26-intel' }}
