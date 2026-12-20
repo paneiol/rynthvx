@@ -311,6 +311,11 @@ investing in polish.
   trackpad pinch never reached egui before. Raw events win over the multi-touch
   fallback, so a pinch is never applied twice.
 - **Decided against:** cross-app paste through `UIPasteboard`.
+- **CI split:** `ios.yml` now has two parallel jobs. `ios-device` builds and
+  uploads the IPA (`ios-device-ipa`, ~25 min); `ios-check` keeps the simulator
+  checks, smoke test and app-shell launch (`ios-smoke-results`). The IPA no
+  longer waits on or depends on the simulator steps, and the redundant device
+  `cargo check` was dropped because the Release build compiles the same code.
 - **CI hang guard:** run `50633720525` stalled for ~90 min in "Ensure Rust and
   iOS targets" and needed a force-cancel plus re-run. `ios.yml` now sets
   `timeout-minutes` on the job (150) and on every step.
@@ -396,7 +401,7 @@ routes the recovery-folder action through `platform::open_in_file_manager`.)
   `.github/workflows/ios.yml` and `codemagic.yaml` now also build
   `aarch64-apple-ios` Release (`LTO=false`, 16 codegen units, debuginfo off)
   with `scripts/build-ios-app.sh` and upload the `.ipa` artifact
-  (`ios-smoke-results` on GitHub Actions, `build/ios-device/*.ipa` on
+  (`ios-device-ipa` on GitHub Actions, `build/ios-device/*.ipa` on
   Codemagic) for AltStore/SideStore sideloading.
 - Host `cargo check -p rynthvx --lib --bins --tests` is clean and
   `cargo test -p rynthvx --lib` passes (206). The iOS-only Rust modules were

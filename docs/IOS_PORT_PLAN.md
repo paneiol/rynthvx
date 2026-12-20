@@ -258,7 +258,7 @@ afterwards. A new IPA from CI run 50060743508 is pending on-device validation.
   (`LTO=false`, 16 codegen units, no debuginfo) with
   `scripts/build-ios-app.sh` and package it with
   `scripts/package-ios-ipa.sh` as `RynthVX-<version>-<build>-unsigned.ipa`
-  (GitHub artifact `ios-smoke-results`, Codemagic `build/ios-device/*.ipa`).
+  (GitHub artifact `ios-device-ipa`, Codemagic `build/ios-device/*.ipa`).
 - No signing identities, provisioning profiles, or App Store Connect
   credentials are involved at any phase.
 - Simulator builds cannot validate real audio hardware, GPU
@@ -351,7 +351,7 @@ re-signed locally with the user's own free Apple ID.
    - **GitHub Actions (primary, free for public repos):** open the latest
      successful run of "iOS build + smoke" on `feat/ios-ci-spike` (Intel runner,
      x86_64 simulator checks, arm64 device IPA), download the
-     `ios-smoke-results` artifact, unzip it, and locate
+     `ios-device-ipa` artifact, unzip it, and locate
      `build/ios-device/RynthVX-1.2.2-1-unsigned.ipa`. Check the run's
      `ios-scene-manifest.log` before replacing the older device IPA.
    - **Codemagic (optional fallback, 250 free M2 min/month):** start the

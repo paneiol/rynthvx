@@ -1,10 +1,12 @@
 name: iOS build + smoke
 
-# Compile for iOS simulator/device targets, run a real x86_64 iOS Simulator
-# smoke test (identity context selftest + optional real-voicebank render),
-# build/launch the native app shell (audio/MIDI probe), and produce an
-# unsigned arm64 Release .ipa for sideloading. Runs on GitHub's Intel
-# `macos-26-intel` runner (free for public repositories).
+# Two parallel jobs on GitHub's Intel `macos-26-intel` runner (free for public
+# repositories):
+#   ios-device  builds the unsigned arm64 Release .ipa for sideloading (the
+#               long pole, ~25 min), independent of the simulator checks.
+#   ios-check   compiles for the iOS simulator, runs the x86_64 simulator smoke
+#               test (identity context selftest + optional real-voicebank
+#               render) and launches the native app shell (audio/MIDI probe).
 # No signing, no publication - artifacts are logs, reports, a short WAV and
 # an unsigned .ipa. See docs/IOS_PORT_PLAN.md.
 
@@ -31,22 +33,133 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  ios-check:
+  ios-device:
     # Intel pool (14 GB) has far better capacity than the arm64 pools; it
-    # executes x86_64 iOS Simulator binaries natively and still cross-builds
-    # the arm64 device IPA. The `xcode-27` and `macos-26` arm64 labels both
-    # failed to acquire a hosted runner ("not acquired by Runner of type
-    # hosted even after multiple attempts", 15 min queue each time).
-    #
-    # Overrides without editing this file (repository variables):
-    #   RYNTHVX_IOS_RUNNER      e.g. macos-26 / xcode-27 for Apple Silicon
-    #   RYNTHVX_IOS_SIM_TARGET  e.g. aarch64-apple-ios-sim on those runners
-    #   RYNTHVX_IOS_SIM_ARCH    e.g. arm64 on those runners
+    # cross-builds the arm64 device IPA. The `xcode-27` and `macos-26` arm64
+    # labels both failed to acquire a hosted runner ("not acquired by Runner of
+    # type hosted even after multiple attempts", 15 min queue each time).
+    # Override without editing this file: repository variable RYNTHVX_IOS_RUNNER.
     runs-on: ${{ vars.RYNTHVX_IOS_RUNNER || 'macos-26-intel' }}
-    # Healthy runs take ~45-60 min. A hung step (e.g. rustup stalling for 90 min)
-    # should fail fast instead of holding the runner, so the job and every step
-    # carry a timeout.
-    timeout-minutes: 150
+    # Healthy runs take ~25 min. A hung step (e.g. rustup stalling for 90 min)
+    # should fail fast instead of holding the runner.
+    timeout-minutes: 120
+    steps:
+      - name: Select Xcode 27 if available (else newest installed)
+        timeout-minutes: 5
+        run: |
+          XCODE_APP=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | sort -V | tail -1)
+          if [ -z "$XCODE_APP" ]; then
+            XCODE_APP=$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -1)
+          fi
+          echo "Selecting $XCODE_APP"
+          sudo xcode-select -s "$XCODE_APP/Contents/Developer"
+          xcodebuild -version
+
+      - uses: actions/checkout@v4
+        timeout-minutes: 5
+
+      - name: Ensure Rust and iOS device target
+        timeout-minutes: 10
+        run: |
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain none
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          fi
+          rustup target add aarch64-apple-ios
+          rustc --version
+          cargo --version
+
+      - name: Cache Cargo registry and target
+        uses: actions/cache@v4
+        timeout-minutes: 10
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          # Separate from the simulator job's cache: the two jobs build
+          # different targets and profiles, so sharing one would just thrash it.
+          key: ${{ runner.os }}-${{ runner.arch }}-ios-device-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-ios-device-
+
+      - name: Create iOS clang wrapper for native C builds
+        timeout-minutes: 5
+        run: |
+          cat > "$HOME/cc-ios-device" <<'EOF'
+          #!/bin/sh
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          exec clang -arch arm64 -isysroot "$SDK" -miphoneos-version-min=15.0 "$@"
+          EOF
+          chmod +x "$HOME/cc-ios-device"
+
+      - name: Install XcodeGen for the native app shell
+        timeout-minutes: 10
+        run: |
+          # Install the pinned universal (x86_64+arm64) release zip instead
+          # of `brew install`, so the version is deterministic and no
+          # source build is ever needed.
+          XCODEGEN_VERSION=2.49.1
+          mkdir -p "$RUNNER_TEMP/xcodegen"
+          curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" \
+            "https://github.com/yonaskolb/XcodeGen/releases/download/${XCODEGEN_VERSION}/xcodegen.zip"
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/xcodegen"
+          bash "$RUNNER_TEMP/xcodegen/xcodegen/install.sh" "$HOME/.local"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/xcodegen" --version
+
+      # Unsigned arm64 Release device build, packaged as an .ipa for
+      # sideloading with AltStore/SideStore (which re-sign it locally with a
+      # personal Apple ID). No signing credentials are used in CI.
+      - name: Build unsigned arm64 device app (Release)
+        timeout-minutes: 90
+        env:
+          CARGO_PROFILE_RELEASE_LTO: "false"
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+          CARGO_PROFILE_RELEASE_DEBUG: "0"
+        run: |
+          set -o pipefail
+          RYNTHVX_IOS_TARGET=aarch64-apple-ios RYNTHVX_IOS_ARCH=arm64 \
+          RYNTHVX_IOS_SDK=iphoneos RYNTHVX_IOS_CONFIGURATION=Release \
+          RYNTHVX_IOS_CC="$HOME/cc-ios-device" CARGO_JOBS=3 \
+            bash scripts/build-ios-app.sh 2>&1 | tee ios-app-device-build.log
+
+      - name: Verify iOS 27 scene lifecycle metadata
+        timeout-minutes: 5
+        run: |
+          APP_PATH="$PWD/target/ios-app/Release-iphoneos/RynthVX.app"
+          plutil -extract UIApplicationSceneManifest xml1 -o - \
+            "$APP_PATH/Info.plist" | tee ios-scene-manifest.log
+          test "$(plutil -extract \
+            UIApplicationSceneManifest.UIApplicationSupportsMultipleScenes \
+            raw -o - "$APP_PATH/Info.plist")" = false
+
+      - name: Package unsigned device IPA
+        timeout-minutes: 10
+        run: |
+          set -o pipefail
+          bash scripts/package-ios-ipa.sh target/ios-app/Release-iphoneos/RynthVX.app build/ios-device 2>&1 | tee ios-ipa-package.log
+
+      - name: Upload device IPA
+        if: always()
+        timeout-minutes: 15
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-device-ipa
+          path: |
+            ios-app-device-build.log
+            ios-scene-manifest.log
+            ios-ipa-package.log
+            build/ios-device/*.ipa
+          if-no-files-found: warn
+
+  ios-check:
+    runs-on: ${{ vars.RYNTHVX_IOS_RUNNER || 'macos-26-intel' }}
+    # Healthy runs take ~25 min.
+    timeout-minutes: 120
+    # Repository variable overrides for Apple Silicon runners:
+    #   RYNTHVX_IOS_SIM_TARGET  e.g. aarch64-apple-ios-sim
+    #   RYNTHVX_IOS_SIM_ARCH    e.g. arm64
     env:
       RYNTHVX_IOS_SIM_TARGET: ${{ vars.RYNTHVX_IOS_SIM_TARGET || 'x86_64-apple-ios' }}
       RYNTHVX_IOS_SIM_ARCH: ${{ vars.RYNTHVX_IOS_SIM_ARCH || 'x86_64' }}
@@ -75,7 +188,7 @@ jobs:
             curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain none
             echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
           fi
-          rustup target add "$RYNTHVX_IOS_SIM_TARGET" aarch64-apple-ios
+          rustup target add "$RYNTHVX_IOS_SIM_TARGET"
           rustc --version
           cargo --version
 
@@ -108,12 +221,6 @@ jobs:
           exec clang -arch x86_64 -isysroot "$SDK" -mios-simulator-version-min=15.0 "$@"
           EOF
           chmod +x "$HOME/cc-ios-sim-x86_64"
-          cat > "$HOME/cc-ios-device" <<'EOF'
-          #!/bin/sh
-          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
-          exec clang -arch arm64 -isysroot "$SDK" -miphoneos-version-min=15.0 "$@"
-          EOF
-          chmod +x "$HOME/cc-ios-device"
 
       - name: Check simulator target (lib, tests, main binary)
         timeout-minutes: 60
@@ -122,13 +229,6 @@ jobs:
           CC="$HOME/cc-ios-sim-$RYNTHVX_IOS_SIM_ARCH" \
             cargo check -p rynthvx --lib --tests --bin rynthvx \
             --target "$RYNTHVX_IOS_SIM_TARGET" -j 2 2>&1 | tee ios-sim-check.log
-
-      - name: Check device target (lib only)
-        timeout-minutes: 60
-        run: |
-          set -o pipefail
-          CC="$HOME/cc-ios-device" cargo check -p rynthvx --lib \
-            --target aarch64-apple-ios -j 2 2>&1 | tee ios-device-check.log
 
       - name: Build rynthvx-synth for iOS Simulator
         timeout-minutes: 60
@@ -205,9 +305,6 @@ jobs:
       - name: Install XcodeGen for the native app shell
         timeout-minutes: 10
         run: |
-          # Install the pinned universal (x86_64+arm64) release zip instead
-          # of `brew install`, so the version is deterministic and no
-          # source build is ever needed.
           XCODEGEN_VERSION=2.49.1
           mkdir -p "$RUNNER_TEMP/xcodegen"
           curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" \
@@ -232,38 +329,6 @@ jobs:
           set -o pipefail
           bash scripts/ios-app-smoke.sh 2>&1 | tee ios-app-smoke.log
 
-      # Unsigned arm64 Release device build, packaged as an .ipa for
-      # sideloading with AltStore/SideStore (which re-sign it locally with a
-      # personal Apple ID). No signing credentials are used in CI.
-      - name: Build unsigned arm64 device app (Release)
-        timeout-minutes: 90
-        env:
-          CARGO_PROFILE_RELEASE_LTO: "false"
-          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
-          CARGO_PROFILE_RELEASE_DEBUG: "0"
-        run: |
-          set -o pipefail
-          RYNTHVX_IOS_TARGET=aarch64-apple-ios RYNTHVX_IOS_ARCH=arm64 \
-          RYNTHVX_IOS_SDK=iphoneos RYNTHVX_IOS_CONFIGURATION=Release \
-          RYNTHVX_IOS_CC="$HOME/cc-ios-device" CARGO_JOBS=3 \
-            bash scripts/build-ios-app.sh 2>&1 | tee ios-app-device-build.log
-
-      - name: Verify iOS 27 scene lifecycle metadata
-        timeout-minutes: 5
-        run: |
-          APP_PATH="$PWD/target/ios-app/Release-iphoneos/RynthVX.app"
-          plutil -extract UIApplicationSceneManifest xml1 -o - \
-            "$APP_PATH/Info.plist" | tee ios-scene-manifest.log
-          test "$(plutil -extract \
-            UIApplicationSceneManifest.UIApplicationSupportsMultipleScenes \
-            raw -o - "$APP_PATH/Info.plist")" = false
-
-      - name: Package unsigned device IPA
-        timeout-minutes: 10
-        run: |
-          set -o pipefail
-          bash scripts/package-ios-ipa.sh target/ios-app/Release-iphoneos/RynthVX.app build/ios-device 2>&1 | tee ios-ipa-package.log
-
       - name: Upload build and smoke results
         if: always()
         timeout-minutes: 15
@@ -272,15 +337,10 @@ jobs:
           name: ios-smoke-results
           path: |
             ios-sim-check.log
-            ios-device-check.log
             ios-sim-build.log
             ios-sim-test-build.log
             ios-app-build.log
             ios-app-smoke.log
-            ios-app-device-build.log
-            ios-scene-manifest.log
-            ios-ipa-package.log
-            build/ios-device/*.ipa
             target/ios-smoke-out/*.log
             target/ios-smoke-out/*.json
             target/ios-smoke-out/*.wav
