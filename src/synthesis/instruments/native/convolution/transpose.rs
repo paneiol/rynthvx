@@ -260,6 +260,13 @@ fn eval_scalar8_slice(
         }
         return;
     }
+    #[cfg(target_arch = "aarch64")]
+    if std::arch::is_aarch64_feature_detected!("neon") {
+        unsafe {
+            neon::scalar8(range, batch_in, first, t_local, tp_count, packed, bias, dst);
+        }
+        return;
+    }
     let q_start = range.start / 8;
     let q_end = (range.end - 1) / 8 + 1;
     for q in q_start..q_end {
@@ -495,6 +502,74 @@ mod avx {
                     _mm256_storeu_ps(tmp.as_mut_ptr(), sum);
                     dst[block_start + p_lo - range.start..block_start + p_hi - range.start]
                         .copy_from_slice(&tmp[p_lo..p_hi]);
+                }
+            }
+        }
+    }
+}
+
+#[cfg(target_arch = "aarch64")]
+mod neon {
+    use std::{arch::aarch64::*, ops::Range};
+
+    #[inline]
+    unsafe fn reduce_pair(low: float32x4_t, high: float32x4_t, bias: f32) -> f32 {
+        unsafe {
+            // ((l0+l1)+(l2+l3)) + ((l4+l5)+(l6+l7)) + bias, matching the scalar order.
+            let ab = vpaddq_f32(low, high);
+            let sums = vpadd_f32(vget_low_f32(ab), vget_high_f32(ab));
+            (vget_lane_f32(sums, 0) + vget_lane_f32(sums, 1)) + bias
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) unsafe fn scalar8(
+        range: Range<usize>,
+        batch_in: &[f32],
+        first: usize,
+        t_local: usize,
+        tp_count: usize,
+        packed: &[f32],
+        bias: f32,
+        dst: &mut [f32],
+    ) {
+        let q_start = range.start / 8;
+        let q_end = (range.end - 1) / 8 + 1;
+        // Each q block covers all eight output phases from the same inputs,
+        // so full and chunked range evaluation stay bit-identical.
+        unsafe {
+            let zero = vdupq_n_f32(0.);
+            for q in q_start..q_end {
+                let block_start = q * 8;
+                let tp_lo = (q as isize - first as isize - t_local as isize + 1).max(0) as usize;
+                let tp_hi = ((q as isize - first as isize + 1).max(0) as usize).min(tp_count);
+                let mut acc = [zero; 16];
+                for tp in tp_lo..tp_hi {
+                    let ti = q - first - tp;
+                    let x = batch_in.as_ptr().add(ti * 8);
+                    let x0 = vld1q_f32(x);
+                    let x1 = vld1q_f32(x.add(4));
+                    let w_ptr = packed.as_ptr().add(tp * 64);
+                    for p in 0..8 {
+                        let w = w_ptr.add(p * 8);
+                        let w0 = vld1q_f32(w);
+                        let w1 = vld1q_f32(w.add(4));
+                        acc[p * 2] = vfmaq_f32(acc[p * 2], x0, w0);
+                        acc[p * 2 + 1] = vfmaq_f32(acc[p * 2 + 1], x1, w1);
+                    }
+                }
+                let mut sums = [0f32; 8];
+                for p in 0..8 {
+                    sums[p] = reduce_pair(acc[p * 2], acc[p * 2 + 1], bias);
+                }
+                let p_lo = range.start.saturating_sub(block_start);
+                let p_hi = (range.end - block_start).min(8);
+                if p_lo == 0 && p_hi == 8 {
+                    dst[block_start - range.start..block_start - range.start + 8]
+                        .copy_from_slice(&sums);
+                } else {
+                    dst[block_start + p_lo - range.start..block_start + p_hi - range.start]
+                        .copy_from_slice(&sums[p_lo..p_hi]);
                 }
             }
         }

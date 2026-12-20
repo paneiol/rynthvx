@@ -33,6 +33,11 @@ pub(super) fn gated(filter: &[f32], gate: &[f32], output: &mut [f32], normalized
         // The function reads and writes disjoint, equally sized slices.
         completed = unsafe { avx::gated(filter, gate, output, normalized) };
     }
+    #[cfg(target_arch = "aarch64")]
+    if std::arch::is_aarch64_feature_detected!("neon") {
+        // NEON is baseline on every supported Apple ARM64 target.
+        completed = unsafe { neon::gated(filter, gate, output, normalized) };
+    }
     for index in completed..output.len() {
         let probability = sigmoid(gate[index], normalized);
         output[index] = if normalized {
@@ -53,6 +58,10 @@ pub(super) fn gru_step(projected: &[f32], recurrent: &[f32], hidden: &mut [f32])
     if std::is_x86_feature_detected!("avx") && std::is_x86_feature_detected!("fma") {
         completed = unsafe { avx::gru_step(projected, recurrent, hidden) };
     }
+    #[cfg(target_arch = "aarch64")]
+    if std::arch::is_aarch64_feature_detected!("neon") {
+        completed = unsafe { neon::gru_step(projected, recurrent, hidden) };
+    }
     for index in completed..width {
         let reset = sigmoid(projected[index] + recurrent[index], false);
         let update = sigmoid(projected[width + index] + recurrent[width + index], true);
@@ -69,6 +78,10 @@ pub(super) fn apply(opcode: u16, input: &[f32], output: &mut [f32]) {
         #[cfg(target_arch = "x86_64")]
         if std::is_x86_feature_detected!("avx") && std::is_x86_feature_detected!("fma") {
             completed = unsafe { avx::apply_slice(opcode, src, dst) };
+        }
+        #[cfg(target_arch = "aarch64")]
+        if std::arch::is_aarch64_feature_detected!("neon") {
+            completed = unsafe { neon::apply_slice(opcode, src, dst) };
         }
         match opcode {
             0x600 => {
@@ -117,7 +130,16 @@ fn reciprocal_seed(value: f32) -> f32 {
         // SSE is part of the x86-64 baseline. Use the same reciprocal seed as RCPPS.
         unsafe { _mm_cvtss_f32(_mm_rcp_ss(_mm_set_ss(value))) }
     }
-    #[cfg(not(target_arch = "x86_64"))]
+    #[cfg(target_arch = "aarch64")]
+    {
+        use std::arch::aarch64::{vdupq_n_f32, vgetq_lane_f32, vrecpeq_f32};
+        // The vector path uses the same estimate and refinements as x86.
+        unsafe {
+            let estimate = vrecpeq_f32(vdupq_n_f32(value));
+            vgetq_lane_f32(estimate, 0)
+        }
+    }
+    #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
     {
         value.recip()
     }
@@ -314,6 +336,171 @@ mod avx {
                     }
                 }
                 _ => unreachable!("Unsupported AVX activation"),
+            }
+        }
+        completed
+    }
+}
+
+#[cfg(target_arch = "aarch64")]
+mod neon {
+    use super::{SIGMOID_CONSTANT, SIGMOID_DENOMINATOR, SIGMOID_NUMERATOR, TANH_DENOMINATOR};
+    use std::arch::aarch64::*;
+
+    // Mirrors the AVX formulas lane for lane, with FRECPE as the reciprocal seed
+    // and the same two FMA refinements.
+    #[inline]
+    unsafe fn sigmoid(value: float32x4_t, normalized: bool) -> float32x4_t {
+        unsafe {
+            let lower = vdupq_n_f32(-16.);
+            let value = if normalized {
+                vmaxq_f32(value, lower)
+            } else {
+                vmaxq_f32(lower, value)
+            };
+            let value = vminq_f32(value, vdupq_n_f32(16.));
+            let square = vmulq_f32(value, value);
+            let two = vdupq_n_f32(2.);
+            let mut denominator = vdupq_n_f32(264.);
+            for coefficient in SIGMOID_DENOMINATOR {
+                denominator = vfmaq_f32(vdupq_n_f32(coefficient), denominator, square);
+            }
+            let seed = vrecpeq_f32(denominator);
+            let reciprocal = vmulq_f32(vfmaq_f32(two, vnegq_f32(seed), denominator), seed);
+            let negative_reciprocal =
+                vmulq_f32(vfmaq_f32(vnegq_f32(two), denominator, reciprocal), reciprocal);
+            let mut numerator = vaddq_f32(value, vdupq_n_f32(132.));
+            for coefficient in SIGMOID_NUMERATOR {
+                numerator = vfmaq_f32(vdupq_n_f32(coefficient), numerator, value);
+            }
+            let numerator = vfmaq_f32(
+                vnegq_f32(vdupq_n_f32(SIGMOID_CONSTANT)),
+                vnegq_f32(numerator),
+                value,
+            );
+            let probability = vmulq_f32(negative_reciprocal, numerator);
+            vminq_f32(
+                vmaxq_f32(probability, vdupq_n_f32(0.)),
+                vdupq_n_f32(1.),
+            )
+        }
+    }
+
+    #[inline]
+    unsafe fn tanh(value: float32x4_t) -> float32x4_t {
+        unsafe {
+            let value = vminq_f32(
+                vmaxq_f32(vdupq_n_f32(-7.), value),
+                vdupq_n_f32(7.),
+            );
+            let square = vmulq_f32(value, value);
+            let two = vdupq_n_f32(2.);
+            let mut denominator = vdupq_n_f32(45.);
+            for coefficient in TANH_DENOMINATOR {
+                denominator = vfmaq_f32(vdupq_n_f32(coefficient), denominator, square);
+            }
+            let seed = vrecpeq_f32(denominator);
+            let reciprocal = vmulq_f32(seed, vfmaq_f32(two, vnegq_f32(seed), denominator));
+            let numerator = vfmaq_f32(
+                vdupq_n_f32(135135.),
+                vaddq_f32(square, vdupq_n_f32(990.)),
+                square,
+            );
+            let numerator = vfmaq_f32(vdupq_n_f32(4729725.), numerator, square);
+            let numerator = vfmaq_f32(
+                vnegq_f32(vdupq_n_f32(34459424.)),
+                vnegq_f32(numerator),
+                square,
+            );
+            let value = vmulq_f32(vmulq_f32(numerator, value), reciprocal);
+            let value = vmulq_f32(
+                value,
+                vfmaq_f32(vnegq_f32(two), denominator, reciprocal),
+            );
+            vminq_f32(
+                vmaxq_f32(value, vdupq_n_f32(-1.)),
+                vdupq_n_f32(1.),
+            )
+        }
+    }
+
+    pub(super) unsafe fn gated(
+        filter: &[f32],
+        gate: &[f32],
+        output: &mut [f32],
+        normalized: bool,
+    ) -> usize {
+        let completed = output.len() / 4 * 4;
+        // Each iteration stays inside the slices and owns its output lanes.
+        unsafe {
+            let mut index = 0;
+            while index < completed {
+                let filter = vld1q_f32(filter.as_ptr().add(index));
+                let gate = vld1q_f32(gate.as_ptr().add(index));
+                let probability = sigmoid(gate, normalized);
+                let value = if normalized {
+                    vmulq_f32(vmulq_f32(gate, filter), probability)
+                } else {
+                    vmulq_f32(tanh(filter), probability)
+                };
+                vst1q_f32(output.as_mut_ptr().add(index), value);
+                index += 4;
+            }
+        }
+        completed
+    }
+
+    pub(super) unsafe fn gru_step(
+        projected: &[f32],
+        recurrent: &[f32],
+        hidden: &mut [f32],
+    ) -> usize {
+        let width = hidden.len();
+        let completed = width / 4 * 4;
+        // Each channel depends only on its previous value and its three gates.
+        unsafe {
+            let mut index = 0;
+            while index < completed {
+                let projected_reset = vld1q_f32(projected.as_ptr().add(index));
+                let recurrent_reset = vld1q_f32(recurrent.as_ptr().add(index));
+                let reset = sigmoid(vaddq_f32(projected_reset, recurrent_reset), false);
+                let projected_update = vld1q_f32(projected.as_ptr().add(width + index));
+                let recurrent_update = vld1q_f32(recurrent.as_ptr().add(width + index));
+                let update = sigmoid(vaddq_f32(projected_update, recurrent_update), true);
+                let projected_candidate = vld1q_f32(projected.as_ptr().add(2 * width + index));
+                let recurrent_candidate = vld1q_f32(recurrent.as_ptr().add(2 * width + index));
+                let candidate = tanh(vfmaq_f32(projected_candidate, recurrent_candidate, reset));
+                let previous = vld1q_f32(hidden.as_ptr().add(index));
+                let next = vfmaq_f32(
+                    candidate,
+                    vsubq_f32(previous, candidate),
+                    update,
+                );
+                vst1q_f32(hidden.as_mut_ptr().add(index), next);
+                index += 4;
+            }
+        }
+        completed
+    }
+
+    pub(super) unsafe fn apply_slice(
+        opcode: u16,
+        src: &[f32],
+        dst: &mut [f32],
+    ) -> usize {
+        let completed = dst.len() / 4 * 4;
+        unsafe {
+            let mut index = 0;
+            while index < completed {
+                let v = vld1q_f32(src.as_ptr().add(index));
+                let out = match opcode {
+                    0x600 => sigmoid(v, false),
+                    0x601 => tanh(v),
+                    0x602 => vmulq_f32(v, sigmoid(v, true)),
+                    _ => unreachable!("Unsupported NEON activation"),
+                };
+                vst1q_f32(dst.as_mut_ptr().add(index), out);
+                index += 4;
             }
         }
         completed

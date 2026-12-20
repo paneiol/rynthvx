@@ -250,8 +250,13 @@ investing in polish.
     returns `YES`): `UIHoverGestureRecognizer` (hover), scroll-only
     `UIPanGestureRecognizer` (`allowedScrollTypesMask = UIScrollTypeMaskAll`,
     `allowedTouchTypes = @[]`, `maximumNumberOfTouches = 0`), and
-    `UILongPressGestureRecognizer` (`buttonMaskRequired =
-    UIEventButtonMaskSecondary`, `minimumPressDuration = 0.0`). Also hooks
+    `UILongPressGestureRecognizer` (`allowedTouchTypes =
+    @[@(UITouchTypeIndirectPointer)]`, `minimumPressDuration = 0.0`,
+    `numberOfTouchesRequired = 1`). `UIGestureRecognizer` has no
+    `buttonMaskRequired` property, so `RynthvxInputHandler` filters the
+    secondary recognizer with `event.buttonMask` in
+    `gestureRecognizer:shouldReceiveEvent:` and `buttonMask` in
+    `gestureRecognizerShouldBegin:`. Also hooks
     `pressesBegan:withEvent:` / `pressesEnded:withEvent:` /
     `pressesCancelled:withEvent:` on `WinitUIView`, forwarding `UIKey.keyCode`
     and `modifierFlags` while still calling the original IMP.

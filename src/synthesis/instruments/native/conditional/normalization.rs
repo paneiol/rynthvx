@@ -8,6 +8,11 @@ pub(super) fn normalize(row: &mut [f32], weights: &[f32], epsilon: f32) {
         unsafe { avx::normalize(row, weights, epsilon) };
         return;
     }
+    #[cfg(target_arch = "aarch64")]
+    if std::arch::is_aarch64_feature_detected!("neon") {
+        unsafe { neon::normalize(row, weights, epsilon) };
+        return;
+    }
     let vector_end = row.len() / 8 * 8;
     let mut lanes = [0_f32; 8];
     for block in row[..vector_end].as_chunks::<8>().0 {
@@ -88,6 +93,60 @@ mod avx {
                     row.as_mut_ptr().add(index),
                     _mm256_mul_ps(scaled_weight, values),
                 );
+            }
+            for (value, weight) in row[vector_end..].iter_mut().zip(&weights[vector_end..]) {
+                *value = (scale * *value) * *weight;
+            }
+        }
+    }
+}
+
+#[cfg(target_arch = "aarch64")]
+mod neon {
+    use std::arch::aarch64::*;
+
+    #[inline]
+    pub(super) unsafe fn normalize(row: &mut [f32], weights: &[f32], epsilon: f32) {
+        unsafe {
+            let vector_end = row.len() / 8 * 8;
+            let mut low = vdupq_n_f32(0.);
+            let mut high = vdupq_n_f32(0.);
+            let mut index = 0;
+            while index < vector_end {
+                let first = vld1q_f32(row.as_ptr().add(index));
+                let second = vld1q_f32(row.as_ptr().add(index + 4));
+                low = vfmaq_f32(low, first, first);
+                high = vfmaq_f32(high, second, second);
+                index += 8;
+            }
+            // Same reduction order as the scalar/AVX path:
+            // ((l0+l4)+(l1+l5)) + ((l2+l6)+(l3+l7)).
+            let halves = vaddq_f32(low, high);
+            let pairs = vpaddq_f32(halves, halves);
+            let mut sum = vgetq_lane_f32(pairs, 0) + vgetq_lane_f32(pairs, 1);
+            let mut tail = vector_end;
+            if row.len() - tail >= 4 {
+                let values = &row[tail..tail + 4];
+                sum = (values[0].mul_add(values[0], sum) + values[2] * values[2])
+                    + (values[1] * values[1] + values[3] * values[3]);
+                tail += 4;
+            }
+            for value in &row[tail..] {
+                sum = value.mul_add(*value, sum);
+            }
+            let scale = super::inverse_rms(sum / row.len() as f32 + epsilon);
+            let scale_vector = vdupq_n_f32(scale);
+            let mut index = 0;
+            while index < vector_end {
+                let weight_low = vld1q_f32(weights.as_ptr().add(index));
+                let weight_high = vld1q_f32(weights.as_ptr().add(index + 4));
+                let value_low = vld1q_f32(row.as_ptr().add(index));
+                let value_high = vld1q_f32(row.as_ptr().add(index + 4));
+                let scaled_low = vmulq_f32(vmulq_f32(scale_vector, weight_low), value_low);
+                let scaled_high = vmulq_f32(vmulq_f32(scale_vector, weight_high), value_high);
+                vst1q_f32(row.as_mut_ptr().add(index), scaled_low);
+                vst1q_f32(row.as_mut_ptr().add(index + 4), scaled_high);
+                index += 8;
             }
             for (value, weight) in row[vector_end..].iter_mut().zip(&weights[vector_end..]) {
                 *value = (scale * *value) * *weight;

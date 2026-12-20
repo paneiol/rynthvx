@@ -107,6 +107,21 @@ impl Linear {
             }
             return;
         }
+        #[cfg(target_arch = "aarch64")]
+        if std::arch::is_aarch64_feature_detected!("neon") {
+            unsafe {
+                match rows {
+                    1 => neon::patch_block::<1>(self, input, channels, positions, output),
+                    2 => neon::patch_block::<2>(self, input, channels, positions, output),
+                    3 => neon::patch_block::<3>(self, input, channels, positions, output),
+                    4 => neon::patch_block::<4>(self, input, channels, positions, output),
+                    5 => neon::patch_block::<5>(self, input, channels, positions, output),
+                    6 => neon::patch_block::<6>(self, input, channels, positions, output),
+                    _ => unreachable!("Packed convolution row block"),
+                }
+            }
+            return;
+        }
         let taps = self.input / channels;
         for row in 0..rows {
             for channel in 0..self.output {
@@ -136,6 +151,21 @@ impl Linear {
                     4 => avx::block::<4>(self, input, output),
                     5 => avx::block::<5>(self, input, output),
                     6 => avx::block::<6>(self, input, output),
+                    _ => unreachable!("Packed linear row block"),
+                }
+            }
+            return;
+        }
+        #[cfg(target_arch = "aarch64")]
+        if std::arch::is_aarch64_feature_detected!("neon") {
+            unsafe {
+                match rows {
+                    1 => neon::block_one(self, input, output),
+                    2 => neon::block::<2>(self, input, output),
+                    3 => neon::block::<3>(self, input, output),
+                    4 => neon::block::<4>(self, input, output),
+                    5 => neon::block::<5>(self, input, output),
+                    6 => neon::block::<6>(self, input, output),
                     _ => unreachable!("Packed linear row block"),
                 }
             }
@@ -260,6 +290,217 @@ mod avx {
                         std::ptr::copy_nonoverlapping(tail.as_ptr(), destination, model.output - channel);
                     }
                 }
+            }
+        }
+    }
+}
+
+#[cfg(target_arch = "aarch64")]
+mod neon {
+    use super::Linear;
+    use std::arch::aarch64::*;
+
+    #[inline]
+    unsafe fn store16(destination: *mut f32, lanes: [float32x4_t; 4], full: bool, valid: usize) {
+        unsafe {
+            if full {
+                vst1q_f32(destination, lanes[0]);
+                vst1q_f32(destination.add(4), lanes[1]);
+                vst1q_f32(destination.add(8), lanes[2]);
+                vst1q_f32(destination.add(12), lanes[3]);
+            } else {
+                let mut tail = [0f32; 16];
+                vst1q_f32(tail.as_mut_ptr(), lanes[0]);
+                vst1q_f32(tail.as_mut_ptr().add(4), lanes[1]);
+                vst1q_f32(tail.as_mut_ptr().add(8), lanes[2]);
+                vst1q_f32(tail.as_mut_ptr().add(12), lanes[3]);
+                std::ptr::copy_nonoverlapping(tail.as_ptr(), destination, valid);
+            }
+        }
+    }
+
+    #[inline]
+    unsafe fn load_bias(ptr: *const f32) -> [float32x4_t; 4] {
+        unsafe {
+            [
+                vld1q_f32(ptr),
+                vld1q_f32(ptr.add(4)),
+                vld1q_f32(ptr.add(8)),
+                vld1q_f32(ptr.add(12)),
+            ]
+        }
+    }
+
+    #[inline(always)]
+    unsafe fn one_row_tiles<const TILES: usize>(
+        model: &Linear,
+        input: &[f32],
+        output: &mut [f32],
+        channel: usize,
+    ) {
+        unsafe {
+            let mut acc: [[float32x4_t; 4]; TILES] = std::array::from_fn(|tile| {
+                load_bias(model.bias.as_ptr().add(channel + tile * 16))
+            });
+            let mut weights: [*const f32; TILES] = std::array::from_fn(|tile| {
+                model
+                    .weights
+                    .as_ptr()
+                    .add((channel + tile * 16) * model.input)
+            });
+            for index in 0..model.input {
+                let x = vdupq_n_f32(*input.get_unchecked(index));
+                for tile in 0..TILES {
+                    let w = weights[tile];
+                    let w0 = vld1q_f32(w);
+                    let w1 = vld1q_f32(w.add(4));
+                    let w2 = vld1q_f32(w.add(8));
+                    let w3 = vld1q_f32(w.add(12));
+                    weights[tile] = w.add(16);
+                    acc[tile][0] = vfmaq_f32(acc[tile][0], w0, x);
+                    acc[tile][1] = vfmaq_f32(acc[tile][1], w1, x);
+                    acc[tile][2] = vfmaq_f32(acc[tile][2], w2, x);
+                    acc[tile][3] = vfmaq_f32(acc[tile][3], w3, x);
+                }
+            }
+            for tile in 0..TILES {
+                let at = channel + tile * 16;
+                store16(
+                    output.as_mut_ptr().add(at),
+                    acc[tile],
+                    at + 16 <= model.output,
+                    model.output - at,
+                );
+            }
+        }
+    }
+
+    pub(super) unsafe fn block_one(model: &Linear, input: &[f32], output: &mut [f32]) {
+        // Recurrent GRU projections run one row at a time. Four output tiles
+        // per pass give 16 independent FMA chains, hiding NEON latency.
+        unsafe {
+            let mut channel = 0;
+            while channel + 64 <= model.output {
+                one_row_tiles::<4>(model, input, output, channel);
+                channel += 64;
+            }
+            if channel + 32 <= model.output {
+                one_row_tiles::<2>(model, input, output, channel);
+                channel += 32;
+            }
+            while channel < model.output {
+                one_row_tiles::<1>(model, input, output, channel);
+                channel += 16;
+            }
+        }
+    }
+
+    pub(super) unsafe fn block<const ROWS: usize>(
+        model: &Linear,
+        input: &[f32],
+        output: &mut [f32],
+    ) {
+        // Same packed 16-channel tiles and per-channel FMA order as the x86 path:
+        // biases seed each accumulator, inputs advance in order with fused FMAs.
+        unsafe {
+            let mut channel = 0;
+            while channel < model.output {
+                let mut acc = [load_bias(model.bias.as_ptr().add(channel)); ROWS];
+                let weights = model.weights.as_ptr().add(channel * model.input);
+                for index in 0..model.input {
+                    let w = weights.add(index * 16);
+                    let w0 = vld1q_f32(w);
+                    let w1 = vld1q_f32(w.add(4));
+                    let w2 = vld1q_f32(w.add(8));
+                    let w3 = vld1q_f32(w.add(12));
+                    for row in 0..ROWS {
+                        let x = vdupq_n_f32(*input.get_unchecked(row * model.input + index));
+                        acc[row][0] = vfmaq_f32(acc[row][0], w0, x);
+                        acc[row][1] = vfmaq_f32(acc[row][1], w1, x);
+                        acc[row][2] = vfmaq_f32(acc[row][2], w2, x);
+                        acc[row][3] = vfmaq_f32(acc[row][3], w3, x);
+                    }
+                }
+                for row in 0..ROWS {
+                    let destination = output.as_mut_ptr().add(row * model.output + channel);
+                    store16(
+                        destination,
+                        acc[row],
+                        channel + 16 <= model.output,
+                        model.output - channel,
+                    );
+                }
+                channel += 16;
+            }
+        }
+    }
+
+    pub(super) unsafe fn patch_block<const ROWS: usize>(
+        model: &Linear,
+        input: &[f32],
+        channels: usize,
+        positions: &[usize],
+        output: &mut [f32],
+    ) {
+        let taps = model.input / channels;
+        // Positions were checked by the convolution view before this call.
+        // Missing source frames skip the corresponding native filter tap.
+        unsafe {
+            let mut channel = 0;
+            while channel < model.output {
+                let mut acc = [load_bias(model.bias.as_ptr().add(channel)); ROWS];
+                let weights = model.weights.as_ptr().add(channel * model.input);
+                for tap in 0..taps {
+                    let mut pos = [0usize; ROWS];
+                    for row in 0..ROWS {
+                        pos[row] = *positions.get_unchecked(row * taps + tap);
+                    }
+                    let w_base = weights.add(tap * channels * 16);
+                    if pos.iter().all(|&p| p != usize::MAX) {
+                        for index in 0..channels {
+                            let w = w_base.add(index * 16);
+                            let w0 = vld1q_f32(w);
+                            let w1 = vld1q_f32(w.add(4));
+                            let w2 = vld1q_f32(w.add(8));
+                            let w3 = vld1q_f32(w.add(12));
+                            for row in 0..ROWS {
+                                let x = vdupq_n_f32(*input.get_unchecked(pos[row] + index));
+                                acc[row][0] = vfmaq_f32(acc[row][0], w0, x);
+                                acc[row][1] = vfmaq_f32(acc[row][1], w1, x);
+                                acc[row][2] = vfmaq_f32(acc[row][2], w2, x);
+                                acc[row][3] = vfmaq_f32(acc[row][3], w3, x);
+                            }
+                        }
+                    } else {
+                        for index in 0..channels {
+                            let w = w_base.add(index * 16);
+                            let w0 = vld1q_f32(w);
+                            let w1 = vld1q_f32(w.add(4));
+                            let w2 = vld1q_f32(w.add(8));
+                            let w3 = vld1q_f32(w.add(12));
+                            for row in 0..ROWS {
+                                if pos[row] == usize::MAX {
+                                    continue;
+                                }
+                                let x = vdupq_n_f32(*input.get_unchecked(pos[row] + index));
+                                acc[row][0] = vfmaq_f32(acc[row][0], w0, x);
+                                acc[row][1] = vfmaq_f32(acc[row][1], w1, x);
+                                acc[row][2] = vfmaq_f32(acc[row][2], w2, x);
+                                acc[row][3] = vfmaq_f32(acc[row][3], w3, x);
+                            }
+                        }
+                    }
+                }
+                for row in 0..ROWS {
+                    let destination = output.as_mut_ptr().add(row * model.output + channel);
+                    store16(
+                        destination,
+                        acc[row],
+                        channel + 16 <= model.output,
+                        model.output - channel,
+                    );
+                }
+                channel += 16;
             }
         }
     }
