@@ -117,7 +117,38 @@ static void RynthvxInstallKeyHooksIfNeeded(Class viewClass) {
 @interface RynthvxInputHandler : NSObject <UIGestureRecognizerDelegate>
 @end
 
+static RynthvxInputHandler *RynthvxInputHandlerInstance;
+static __weak UIView *RynthvxInputView;
+static UIHoverGestureRecognizer *RynthvxHoverRecognizer;
+static UIPanGestureRecognizer *RynthvxScrollRecognizer;
+static UILongPressGestureRecognizer *RynthvxSecondaryRecognizer;
+static id RynthvxInputKeyObserver;
+static id RynthvxInputVisibleObserver;
+static id RynthvxInputActiveObserver;
+
 @implementation RynthvxInputHandler
+
+// UIGestureRecognizer has no "required button" property (buttonMask reports
+// the last event only), so filter events in the delegate instead. Only the
+// secondary-click long press checks the button mask; hover and scroll pass
+// everything through.
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer
+       shouldReceiveEvent:(UIEvent *)event {
+    if (gestureRecognizer == RynthvxSecondaryRecognizer) {
+        if (gestureRecognizer.state != UIGestureRecognizerStatePossible) {
+            return YES;
+        }
+        return (event.buttonMask & UIEventButtonMaskSecondary) != 0;
+    }
+    return YES;
+}
+
+- (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)gestureRecognizer {
+    if (gestureRecognizer == RynthvxSecondaryRecognizer) {
+        return (gestureRecognizer.buttonMask & UIEventButtonMaskSecondary) != 0;
+    }
+    return YES;
+}
 
 - (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer
     shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)other {
@@ -176,15 +207,6 @@ static void RynthvxInstallKeyHooksIfNeeded(Class viewClass) {
 
 @end
 
-static RynthvxInputHandler *RynthvxInputHandlerInstance;
-static __weak UIView *RynthvxInputView;
-static UIHoverGestureRecognizer *RynthvxHoverRecognizer;
-static UIPanGestureRecognizer *RynthvxScrollRecognizer;
-static UILongPressGestureRecognizer *RynthvxSecondaryRecognizer;
-static id RynthvxInputKeyObserver;
-static id RynthvxInputVisibleObserver;
-static id RynthvxInputActiveObserver;
-
 static void RynthvxInputAttach(void) {
     if (![NSThread isMainThread]) {
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -235,7 +257,8 @@ static void RynthvxInputAttach(void) {
     UILongPressGestureRecognizer *secondary =
         [[UILongPressGestureRecognizer alloc] initWithTarget:RynthvxInputHandlerInstance
                                                       action:@selector(handleSecondary:)];
-    secondary.buttonMaskRequired = UIEventButtonMaskSecondary;
+    secondary.allowedTouchTypes = @[@(UITouchTypeIndirectPointer)];
+    secondary.numberOfTouchesRequired = 1;
     secondary.minimumPressDuration = 0.0;
     secondary.allowableMovement = CGFLOAT_MAX;
     secondary.cancelsTouchesInView = NO;
