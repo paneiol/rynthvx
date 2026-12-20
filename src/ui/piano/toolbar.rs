@@ -205,7 +205,7 @@ fn tool_group(ui: &mut Ui, id: &str, count: usize, buttons: impl FnOnce(&mut Ui)
 }
 
 fn editing_tools(app: &mut App, ui: &mut Ui) {
-    tool_group(ui, "piano-editing-tools", 5, |ui| {
+    tool_group(ui, "piano-editing-tools", 6, |ui| {
         if ui
             .add(
                 IconButton::new(Icon::NoteSelect, crate::i18n::t("Edit Notes (Alt+1)"))
@@ -297,6 +297,24 @@ fn editing_tools(app: &mut App, ui: &mut Ui) {
             app.commit_lyric();
             app.piano_tool = super::Tool::PitchDraw;
             app.show_pitch = true;
+            app.status.clear();
+        }
+        if ui
+            .add(
+                IconButton::new(Icon::Hand, crate::i18n::t("Pan Tool (Alt+6)"))
+                    .control_hint(hint_with_shortcut(
+                        "Pan Tool",
+                        "Alt+6",
+                        "Drag to move around the piano roll without editing anything.",
+                    ))
+                    .size(vec2(40.0, 24.0))
+                    .grouped()
+                    .selected(app.piano_tool == super::Tool::Pan),
+            )
+            .clicked()
+        {
+            app.commit_lyric();
+            app.piano_tool = super::Tool::Pan;
             app.status.clear();
         }
     });

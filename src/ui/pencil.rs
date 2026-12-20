@@ -146,6 +146,7 @@ fn eraser_for(app: &App) -> Tool {
 fn alternate_tool(tool: Tool) -> Tool {
     match tool {
         Tool::NoteSelect => Tool::NoteDraw,
+        Tool::Pan => Tool::NoteSelect,
         Tool::NoteDraw | Tool::NoteErase => Tool::NoteSelect,
         Tool::PitchAnchor => Tool::PitchDraw,
         Tool::PitchDraw | Tool::PitchErase => Tool::PitchAnchor,
@@ -303,6 +304,7 @@ mod tests {
         assert_eq!(alternate_tool(Tool::NoteSelect), Tool::NoteDraw);
         assert_eq!(alternate_tool(Tool::NoteDraw), Tool::NoteSelect);
         assert_eq!(alternate_tool(Tool::NoteErase), Tool::NoteSelect);
+        assert_eq!(alternate_tool(Tool::Pan), Tool::NoteSelect);
         assert_eq!(alternate_tool(Tool::PitchAnchor), Tool::PitchDraw);
         assert_eq!(alternate_tool(Tool::PitchDraw), Tool::PitchAnchor);
         assert_eq!(alternate_tool(Tool::PitchErase), Tool::PitchAnchor);

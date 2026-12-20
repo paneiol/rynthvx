@@ -3,7 +3,7 @@ use std::{fs, io::Read, path::PathBuf};
 fn path() -> Result<PathBuf, String> {
     #[cfg(windows)]
     let root = std::env::var_os("APPDATA").map(PathBuf::from);
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
     let root =
         std::env::var_os("HOME").map(|p| PathBuf::from(p).join("Library/Application Support"));
     #[cfg(target_os = "linux")]
@@ -11,7 +11,7 @@ fn path() -> Result<PathBuf, String> {
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
         .or_else(|| std::env::var_os("HOME").map(|p| PathBuf::from(p).join(".config")));
-    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+    #[cfg(not(any(windows, target_os = "macos", target_os = "ios", target_os = "linux")))]
     let root: Option<PathBuf> = None;
     root.filter(|p| p.is_absolute())
         .map(|p| p.join("Dreamtonics/shared/clipboard"))

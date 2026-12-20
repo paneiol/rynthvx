@@ -97,6 +97,7 @@ fn actions(bar: &mut paint::Bar, target: Target, app: &App) {
             bar.hint(&["Drag"], "Select Notes");
             bar.hint(&["Ctrl", "Drag"], "Draw Notes");
         }
+        Target::Piano(Tool::Pan) => bar.hint(&["Drag"], "Pan the Piano Roll"),
         Target::Piano(Tool::NoteErase) => bar.hint(&["Drag"], "Delete Note"),
         Target::Piano(Tool::PitchErase) => bar.hint(&["Drag"], "Erase Freehand Pitch"),
         Target::Piano(Tool::NoteDraw) => {

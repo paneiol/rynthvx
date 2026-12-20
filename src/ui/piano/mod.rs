@@ -46,6 +46,7 @@ pub enum Tool {
     PitchDraw,
     NoteErase,
     PitchErase,
+    Pan,
 }
 impl Tool {
     pub fn is_pitch(self) -> bool {
@@ -53,7 +54,7 @@ impl Tool {
     }
     fn action(self) -> usize {
         match self {
-            Self::NoteSelect | Self::PitchAnchor => 0,
+            Self::NoteSelect | Self::PitchAnchor | Self::Pan => 0,
             Self::NoteDraw | Self::PitchDraw => 1,
             Self::NoteErase | Self::PitchErase => 2,
         }

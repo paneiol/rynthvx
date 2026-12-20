@@ -170,7 +170,10 @@ fn push_event(queue: &mut VecDeque<QueuedEvent>, event: QueuedEvent) {
     queue.push_back(event);
 }
 
-fn drain_into_raw_input(queue: &mut VecDeque<QueuedEvent>, raw_input: &mut RawInput) {
+/// Returns true when a hardware Cmd/Ctrl+V was seen; the caller must then
+/// request a paste because egui-winit never sees these injected key events.
+fn drain_into_raw_input(queue: &mut VecDeque<QueuedEvent>, raw_input: &mut RawInput) -> bool {
+    let mut paste_requested = false;
     while let Some(item) = queue.pop_front() {
         match item {
             QueuedEvent::Hover { x, y, modifiers: _ } => {
@@ -220,6 +223,23 @@ fn drain_into_raw_input(queue: &mut VecDeque<QueuedEvent>, raw_input: &mut RawIn
             } => {
                 let mods = decode_modifiers(modifiers);
                 if let Some(key) = hid_usage_to_egui_key(hid_usage) {
+                    if pressed && mods.command && !mods.alt && !mods.shift {
+                        match key {
+                            Key::C => {
+                                raw_input.events.push(Event::Copy);
+                                continue;
+                            }
+                            Key::X => {
+                                raw_input.events.push(Event::Cut);
+                                continue;
+                            }
+                            Key::V => {
+                                paste_requested = true;
+                                continue;
+                            }
+                            _ => {}
+                        }
+                    }
                     raw_input.events.push(Event::Key {
                         key,
                         physical_key: Some(key),
@@ -232,6 +252,7 @@ fn drain_into_raw_input(queue: &mut VecDeque<QueuedEvent>, raw_input: &mut RawIn
             QueuedEvent::Modifiers(_) => {}
         }
     }
+    paste_requested
 }
 
 fn queue() -> &'static Mutex<VecDeque<QueuedEvent>> {
@@ -265,11 +286,15 @@ fn enqueue(event: QueuedEvent) {
 
 /// Drains queued iPadOS pointer and keyboard events into `raw_input`.
 /// Called from `eframe::App::raw_input_hook`.
-pub fn apply_raw_input(raw_input: &mut RawInput) {
+pub fn apply_raw_input(ctx: &Context, raw_input: &mut RawInput) {
+    let mut paste = false;
     if let Ok(mut q) = queue().lock()
         && !q.is_empty()
     {
-        drain_into_raw_input(&mut q, raw_input);
+        paste = drain_into_raw_input(&mut q, raw_input);
+    }
+    if paste {
+        ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaste);
     }
 }
 
