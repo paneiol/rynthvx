@@ -3,7 +3,8 @@ use super::widgets::*;
 use crate::app::App;
 use eframe::egui::*;
 pub use preferences::{
-    EditorPreferences, EraseBehavior, GroupPaste, ImportCleanupHandling, PastePosition, WheelModifier,
+    EditorPreferences, EraseBehavior, GroupPaste, ImportCleanupHandling, PastePosition, ToolbarPosition,
+    WheelModifier,
 };
 
 pub(super) fn show(app: &mut App, ui: &mut Ui) {
@@ -30,6 +31,18 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
                 (ImportCleanupHandling::AlwaysAsk, "Always Ask"),
                 (ImportCleanupHandling::AlwaysCleanUp, "Clean Up Automatically"),
                 (ImportCleanupHandling::KeepManual, "Process Manually"),
+            ],
+        );
+    });
+    section(ui, crate::i18n::t("Layout"));
+    row(ui, crate::i18n::t("Piano Roll Toolbar Position"), |ui| {
+        choose(
+            ui,
+            "piano-toolbar-position",
+            &mut app.preferences.editor.toolbar_position,
+            &[
+                (ToolbarPosition::Top, "Top (Default)"),
+                (ToolbarPosition::Bottom, "Bottom"),
             ],
         );
     });

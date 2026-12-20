@@ -228,11 +228,24 @@ fn editor(app: &mut App, ui: &mut Ui, seeked: bool) {
 }
 fn piano_stack(app: &mut App, ui: &mut Ui) {
     let rect = ui.max_rect();
-    let toolbar = Rect::from_min_size(rect.min, vec2(rect.width(), super::piano::TOOLBAR_HEIGHT));
-    let tabs = Rect::from_min_max(
-        pos2(rect.left(), (rect.bottom() - super::lane_tabs::HEIGHT).max(toolbar.bottom())),
-        rect.max,
-    );
+    // The toolbar sits at the top of the panel by default, or at the bottom
+    // (within thumb reach on a tall iPad); the lane tabs stay next to it.
+    let (toolbar, tabs, content_top) = if app.preferences.editor.toolbar_position.is_bottom() {
+        let height = super::piano::TOOLBAR_HEIGHT.min(rect.height());
+        let toolbar = Rect::from_min_max(pos2(rect.left(), rect.bottom() - height), rect.max);
+        let tabs = Rect::from_min_max(
+            pos2(rect.left(), (toolbar.top() - super::lane_tabs::HEIGHT).max(rect.top())),
+            pos2(rect.right(), toolbar.top()),
+        );
+        (toolbar, tabs, rect.top())
+    } else {
+        let toolbar = Rect::from_min_size(rect.min, vec2(rect.width(), super::piano::TOOLBAR_HEIGHT));
+        let tabs = Rect::from_min_max(
+            pos2(rect.left(), (rect.bottom() - super::lane_tabs::HEIGHT).max(toolbar.bottom())),
+            rect.max,
+        );
+        (toolbar, tabs, toolbar.bottom())
+    };
     ui.painter().rect_filled(rect, 4, PANEL());
     super::piano::toolbar(app, &mut child(ui, toolbar, "piano-toolbar"));
     if app.piano_collapsed || rect.height() <= super::piano::TOOLBAR_HEIGHT {
@@ -260,23 +273,23 @@ fn piano_stack(app: &mut App, ui: &mut Ui) {
     };
     let mut phonemes: f32 = if show_native_lane { 100.0 } else { 0.0 };
     if instrument {
-        let budget = (tabs.top() - toolbar.bottom() - 160.0).max(0.0);
+        let budget = (tabs.top() - content_top - 160.0).max(0.0);
         let lower_scale = (budget / (wave + phonemes).max(1.0)).min(1.0);
         wave *= lower_scale;
         phonemes *= lower_scale;
     }
-    let available = (tabs.top() - toolbar.bottom() - 125.0 - phonemes - wave).max(0.0);
+    let available = (tabs.top() - content_top - 125.0 - phonemes - wave).max(0.0);
     let scale = if desired > available {
         available / desired.max(1.0)
     } else {
         1.0
     };
-    let mut y = (tabs.top() - desired * scale - phonemes - wave).max(toolbar.bottom());
+    let mut y = (tabs.top() - desired * scale - phonemes - wave).max(content_top);
     super::piano::show(
         app,
         &mut child(
             ui,
-            Rect::from_min_max(pos2(rect.left(), toolbar.bottom()), pos2(rect.right(), y)),
+            Rect::from_min_max(pos2(rect.left(), content_top), pos2(rect.right(), y)),
             "piano",
         ),
     );

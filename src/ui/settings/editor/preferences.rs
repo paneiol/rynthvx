@@ -39,6 +39,19 @@ pub enum EraseBehavior {
     RemovePoints,
 }
 
+/// Where the piano-roll toolbar (tools, toggles, grid, zoom) sits in its panel.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ToolbarPosition {
+    #[default]
+    Top,
+    Bottom,
+}
+impl ToolbarPosition {
+    pub fn is_bottom(self) -> bool {
+        self == Self::Bottom
+    }
+}
+
 #[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ImportCleanupHandling {
     #[default]
@@ -79,6 +92,7 @@ pub struct EditorPreferences {
     pub simplify_freehand_curves: bool,
     pub snap_points_to_zero: bool,
     pub automatic_language_detection: bool,
+    pub toolbar_position: ToolbarPosition,
 }
 impl Default for EditorPreferences {
     fn default() -> Self {
@@ -112,6 +126,7 @@ impl Default for EditorPreferences {
             simplify_freehand_curves: true,
             snap_points_to_zero: false,
             automatic_language_detection: false,
+            toolbar_position: ToolbarPosition::Top,
         }
     }
 }
