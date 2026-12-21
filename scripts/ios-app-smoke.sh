@@ -125,8 +125,11 @@ for _ in $(seq 1 40); do
   # `simctl launch --console` buffers its "bundle: pid" line when stdout is
   # redirected to a file (it only flushes when the app exits, which is
   # exactly when we no longer need it), so ask launchd for the PID instead.
+  # awk must read to EOF: exiting on the first match would close the pipe
+  # while launchctl is still writing, and SIGPIPE would fail the step under
+  # `set -o pipefail` (exit 141).
   PID="$(xcrun simctl spawn "$SIM_UDID" launchctl list 2>/dev/null \
-    | awk -v b="$BUNDLE_ID" '$1 ~ /^[0-9]+$/ && index($0, b) {print $1; exit}')"
+    | awk -v b="$BUNDLE_ID" '$1 ~ /^[0-9]+$/ && index($0, b) {if (!found) print $1; found = 1}')"
   if [ -z "$PID" ] && [ -s "$OUT_DIR/console.log" ]; then
     # `head -1` would close the pipe early and make sed die with SIGPIPE,
     # failing the whole step under `set -o pipefail`. awk reads to EOF instead.

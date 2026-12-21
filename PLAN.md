@@ -323,6 +323,37 @@ investing in polish.
   iOS targets" and needed a force-cancel plus re-run. `ios.yml` now sets
   `timeout-minutes` on the job (150) and on every step.
 
+### Piano-roll toolbar position, 3-component R2 STD pitch models, CI fixes
+
+- **Toolbar position (`37f208a`):** Settings > Editor > Layout has "Piano Roll
+  Toolbar Position": Top (default) or Bottom. In Bottom mode `piano_stack`
+  puts the 32 px toolbar at the bottom edge of the piano-roll panel, with the
+  lane tabs directly above it; the piano canvas and lanes anchor between the
+  tabs and the toolbar. Not yet device-tested.
+- **R2 STD pitch models with 3 learned components:** Luka V4 Soft JP (v100,
+  built in SVDC2) failed to load with "zero/two learned pitch model
+  components". Its `*.gmmpt` models declare 3 learned components (one per other
+  pitch anchor of {G3, C4, E4, A4}) and store them out of ascending `upper`
+  order. The parser now accepts any learned-component count and `selector()`
+  sorts the entries by pitch bound (the zero-delta anchor is the components'
+  `lower` frequency). Verified with `rynthvx-std`: a `--demo` render of
+  `Luka V4 JP/voice.nofs` produced 5 notes, 8 phones, 0 note errors and a
+  4.05 s non-silent 48 kHz WAV. Unit tests cover 3-component ordering and
+  interpolation. The bank has no embedded pitch model, so it still needs the
+  shared `f0.dnni` like other R2 STD voices.
+- **CI observations (run `50669919913`, dispatch with `publish_release=true`):**
+  `ios-device` succeeded in ~12 min. `ios-check` flaked with exit 141:
+  `launchctl list | awk ... {print $1; exit}` closed the pipe early and
+  `pipefail` killed the script; awk now reads to EOF. `ios-release` failed
+  before contacting the release because `ls ipa/build/ios-device/*.ipa
+  ipa/*.ipa | head -1` returned 2 (unmatched second glob under pipefail); it
+  now collects existing IPAs with `nullglob`. Both fixes await a re-run.
+- **Master stub (`48a900b` on `master`):** GitHub only shows the "Run workflow"
+  button when the workflow file on the default branch declares
+  `workflow_dispatch`, so `master` carries a dispatch-only stub of `ios.yml`;
+  choosing `feat/ios-ci-spike` in the Run workflow dropdown runs the real
+  workflow from that branch.
+
 ### Upstream sync (v1.2.2, `8ac73ef`)
 
 Merged upstream `ada2679..8ac73ef` (25 commits: R3 voicebank settings,

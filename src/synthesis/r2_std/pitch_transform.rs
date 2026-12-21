@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 use super::{DecodedFrame, Error, Result, StdBank, archive::Reader};
 use std::collections::HashMap;
+#[derive(Clone)]
 struct Component {
     lower: f32,
     upper: f32,
@@ -37,37 +38,16 @@ impl PitchTransform {
             }
             let mut reader = Reader::new(bank.archive.named(&pair[1])?);
             let count = count(&mut reader)?;
-            if !matches!(count, 0 | 2) || reader.f32()? != 1.0 {
-                return Err(Error::Unsupported(
-                    "zero/two learned pitch model components",
-                ));
+            if reader.f32()? != 1.0 {
+                return Err(Error::Unsupported("pitch model version"));
             }
             let base = Component::read(&mut reader, false)?;
             let mut learned = Vec::new();
-            let mut anchor = 0.0;
             for _ in 0..count {
-                let component = Component::read(&mut reader, true)?;
-                if anchor == 0.0 {
-                    anchor = component.lower;
-                }
-                learned.push(component);
+                learned.push(Component::read(&mut reader, true)?);
             }
             reader.end()?;
-            let mut entries: Vec<_> = learned
-                .iter()
-                .enumerate()
-                .map(|(i, c)| (Some(i), c.upper))
-                .collect();
-            if count != 0 {
-                let mut at = 0;
-                while at < entries.len() && anchor > entries[at].1 {
-                    at += 1;
-                }
-                entries.insert(at, (None, anchor));
-            }
-            if entries.windows(2).any(|v| v[1].1 < v[0].1) {
-                return Err(Error::Format("pitch selector order"));
-            }
+            let entries = selector(&learned)?;
             models.insert(
                 pair[0].clone(),
                 Model {
@@ -292,6 +272,31 @@ impl Component {
         Ok(result)
     }
 }
+/// The selector is piecewise linear in pitch: each learned component supplies the
+/// timbre delta at its `upper` frequency, and the components' `lower` frequency
+/// (the model's own pitch) supplies a zero delta. Components are not stored in
+/// pitch order, so sort the selector entries by frequency.
+fn selector(learned: &[Component]) -> Result<Vec<(Option<usize>, f32)>> {
+    if learned.is_empty() {
+        return Ok(Vec::new());
+    }
+    let anchor = learned
+        .iter()
+        .map(|component| component.lower)
+        .find(|lower| *lower != 0.0)
+        .unwrap_or(0.0);
+    let mut entries: Vec<_> = learned
+        .iter()
+        .enumerate()
+        .map(|(index, component)| (Some(index), component.upper))
+        .chain([(None, anchor)])
+        .collect();
+    entries.sort_by(|left, right| left.1.total_cmp(&right.1));
+    if entries.windows(2).any(|pair| pair[1].1 <= pair[0].1) {
+        return Err(Error::Format("pitch selector order"));
+    }
+    Ok(entries)
+}
 fn count(reader: &mut Reader<'_>) -> Result<usize> {
     let x = reader.f32()?;
     if x.is_finite() && (0.0..2147483648.0).contains(&x) && (x as usize) as f32 == x {
@@ -313,4 +318,118 @@ fn array(reader: &mut Reader<'_>, count: usize, positive: bool) -> Result<Vec<f3
         out.push(x);
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Anchor pitches of a four-anchor bank (G3, C4, E4, A4).
+    const G3: f32 = 195.6629;
+    const C4: f32 = 261.3572;
+    const E4: f32 = 329.1263;
+    const A4: f32 = 439.4310;
+
+    fn base(lower: f32, vt: f32, nm: f32, rd: f32) -> Component {
+        Component {
+            lower,
+            upper: 1.0,
+            weights: Vec::new(),
+            means: Vec::new(),
+            variance: Vec::new(),
+            normalizer: Vec::new(),
+            scalar: vec![rd],
+            vt: vec![vt; 1025],
+            nm: vec![nm; 256],
+        }
+    }
+    fn learned(lower: f32, upper: f32, vt: f32, nm: f32, rd: f32) -> Component {
+        let normalizer = -(64.0 * (2.0 * std::f64::consts::PI).ln()) as f32;
+        Component {
+            lower,
+            upper,
+            weights: vec![0.125; 8],
+            means: vec![0.0; 512],
+            variance: vec![1.0; 512],
+            normalizer: vec![normalizer; 8],
+            scalar: vec![rd; 8],
+            vt: vec![vt; 8 * 1025],
+            nm: vec![nm; 8 * 256],
+        }
+    }
+
+    #[test]
+    fn selector_sorts_three_anchor_components_by_upper_bound() {
+        // Layout of a v100 four-anchor bank: the C4 model's learned components
+        // are stored for E4, A4 and G3, with C4 (the model's own pitch) as the
+        // zero-delta anchor.
+        let components = [
+            learned(C4, E4, 10.0, 20.0, 0.5),
+            learned(C4, A4, 30.0, 40.0, 0.6),
+            learned(C4, G3, 50.0, 60.0, 0.7),
+        ];
+        let entries = selector(&components).unwrap();
+        assert_eq!(
+            entries,
+            vec![(Some(2), G3), (None, C4), (Some(0), E4), (Some(1), A4)]
+        );
+    }
+
+    #[test]
+    fn selector_keeps_two_component_layout() {
+        let components = [
+            learned(C4, E4, 1.0, 1.0, 0.1),
+            learned(C4, A4, 1.0, 1.0, 0.1),
+        ];
+        let entries = selector(&components).unwrap();
+        assert_eq!(entries, vec![(None, C4), (Some(0), E4), (Some(1), A4)]);
+    }
+
+    #[test]
+    fn selector_rejects_duplicate_bounds() {
+        let components = [
+            learned(C4, E4, 1.0, 1.0, 0.1),
+            learned(C4, E4, 1.0, 1.0, 0.1),
+        ];
+        assert!(matches!(selector(&components), Err(Error::Format(_))));
+    }
+
+    #[test]
+    fn selector_is_empty_without_learned_components() {
+        assert!(selector(&[]).unwrap().is_empty());
+    }
+
+    #[test]
+    fn evaluate_interpolates_three_component_model_by_pitch() {
+        let learned_components = [
+            learned(C4, E4, 10.0, 20.0, 0.5),
+            learned(C4, A4, 30.0, 40.0, 0.6),
+            learned(C4, G3, 50.0, 60.0, 0.7),
+        ];
+        let model = Model {
+            base: base(C4, 1.0, 2.0, 0.1),
+            entries: selector(&learned_components).unwrap(),
+            learned: learned_components.to_vec(),
+        };
+        let sp = [0.0f32; 64];
+        let at = |pitch: f32| {
+            let delta = model.evaluate(&sp, pitch).unwrap();
+            (delta.vt[0], delta.nm[0], delta.rd)
+        };
+        let close = |actual: (f32, f32, f32), expected: (f32, f32, f32)| {
+            assert!(
+                (actual.0 - expected.0).abs() < 0.001
+                    && (actual.1 - expected.1).abs() < 0.001
+                    && (actual.2 - expected.2).abs() < 0.001,
+                "actual {actual:?}, expected {expected:?}"
+            );
+        };
+
+        close(at(C4), (1.0, 2.0, 0.1));
+        close(at(G3), (51.0, 62.0, 0.8));
+        close(at(E4), (11.0, 22.0, 0.6));
+        close(at(A4), (31.0, 42.0, 0.7));
+        close(at(100.0), (51.0, 62.0, 0.8));
+        close(at((C4 + E4) * 0.5), (6.0, 12.0, 0.35));
+    }
 }

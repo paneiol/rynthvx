@@ -181,8 +181,14 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          IPA=$(ls ipa/build/ios-device/*.ipa ipa/*.ipa 2>/dev/null | head -1)
-          test -n "$IPA"
+          # The artifact keeps the upload paths (build/ios-device/…); nullglob
+          # lets non-matching patterns expand to nothing instead of making
+          # `ls` fail under pipefail.
+          shopt -s nullglob
+          ipas=(ipa/build/ios-device/*.ipa ipa/*.ipa)
+          test "${#ipas[@]}" -gt 0
+          IPA="${ipas[0]}"
+          echo "Attaching $IPA"
           gh release view iOS-beta-release >/dev/null
           gh release upload iOS-beta-release "$IPA" --clobber
           gh release edit iOS-beta-release \
@@ -210,8 +216,8 @@ jobs:
           echo "Selecting $XCODE_APP"
           sudo xcode-select -s "$XCODE_APP/Contents/Developer"
           xcodebuild -version
-          xcrun simctl list runtimes | head -10
-          clang --version | head -1
+          xcrun simctl list runtimes | awk 'NR<=10'
+          clang --version | awk 'NR==1'
 
       - uses: actions/checkout@v4
         timeout-minutes: 5
