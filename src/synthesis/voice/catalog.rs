@@ -182,19 +182,24 @@ impl VoiceCatalog {
             catalog.entries.extend(found.entries);
             catalog.warnings.extend(found.warnings);
         }
-        let mut counts = std::collections::BTreeMap::new();
-        for entry in &catalog.entries {
-            *counts
-                .entry((entry.database_id.clone(), entry.revision))
-                .or_insert(0usize) += 1;
-        }
-        for entry in &mut catalog.entries {
-            if counts[&(entry.database_id.clone(), entry.revision)] > 1 {
-                entry.availability = VoiceAvailability::Unsupported(
-                    "Multiple files have the same voice revision; remove duplicates and refresh".to_owned(),
-                );
-            }
-        }
+        // Copies of one revision inside a single root (for example a product
+        // folder next to a UUID folder): keep the best copy instead of
+        // disabling all of them.
+        catalog.entries.sort_by(|left, right| {
+            left.database_id
+                .cmp(&right.database_id)
+                .then_with(|| left.revision.cmp(&right.revision))
+                .then_with(|| {
+                    right
+                        .availability
+                        .preference()
+                        .cmp(&left.availability.preference())
+                })
+                .then_with(|| left.directory.cmp(&right.directory))
+        });
+        catalog.entries.dedup_by(|later, kept| {
+            kept.database_id == later.database_id && kept.revision == later.revision
+        });
         catalog.entries.sort_by(|left, right| {
             left.display_name.to_lowercase()
                 .cmp(&right.display_name.to_lowercase())

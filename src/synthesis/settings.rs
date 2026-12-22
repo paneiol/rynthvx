@@ -167,38 +167,43 @@ impl SynthesisSettings {
             .ok_or_else(|| "No voice selected.".to_owned())?;
         let mut directories = Vec::new();
         let mut errors = Vec::new();
-        for (label, root) in self.scan_roots() {
+        for (index, (label, root)) in self.scan_roots().into_iter().enumerate() {
             match VoiceCatalog::scan(&root) {
                 Ok(catalog) => {
                     directories.extend(catalog.entries.into_iter().filter_map(|entry| {
                         (entry.database_id == selected.database_id
                             && entry.revision == selected.revision)
-                            .then_some(entry.directory)
+                            .then_some((
+                                entry.availability.preference(),
+                                index,
+                                entry.directory,
+                            ))
                     }))
                 }
                 Err(error) => errors.push(format!("{label} {}：{error}", root.display())),
             }
         }
-        directories.sort();
-        directories.dedup();
-        match directories.len() {
-            1 => Ok(directories.pop().expect("one selected directory")),
-            0 => {
-                let mut message = format!(
-                    "Voice {}/{} is not in the configured voice directories.",
-                    selected.database_id, selected.revision
-                );
-                if !errors.is_empty() {
-                    message.push('\n');
-                    message.push_str(&errors.join("\n"));
-                }
-                Err(message)
-            }
-            _ => Err(format!(
-                "Voice {}/{} matches multiple files; check the voice directory configuration.",
-                selected.database_id, selected.revision
-            )),
+        // Several copies of one revision (for example RynthVX's library copy
+        // and Synthesizer V Studio's database copy) are fine: use the best one.
+        directories.sort_by(|left, right| {
+            right
+                .0
+                .cmp(&left.0)
+                .then_with(|| left.1.cmp(&right.1))
+                .then_with(|| left.2.cmp(&right.2))
+        });
+        if let Some((_, _, directory)) = directories.into_iter().next() {
+            return Ok(directory);
         }
+        let mut message = format!(
+            "Voice {}/{} is not in the configured voice directories.",
+            selected.database_id, selected.revision
+        );
+        if !errors.is_empty() {
+            message.push('\n');
+            message.push_str(&errors.join("\n"));
+        }
+        Err(message)
     }
 }
 

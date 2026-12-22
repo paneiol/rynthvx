@@ -2,7 +2,7 @@ use super::{Runtime, events::WakeOnExit};
 use crate::synthesis::{
     advanced_dictionary::{self, ResourceModel, registry as dictionaries},
     settings::{SynthesisSettings, VoiceSelection},
-    voice::{VoiceAvailability, VoiceCatalog, VoiceCatalogEntry},
+    voice::{VoiceCatalog, VoiceCatalogEntry},
 };
 use std::{
     path::{Path, PathBuf},
@@ -32,12 +32,14 @@ struct LibraryScan {
 fn scan_roots(settings: &SynthesisSettings) -> LibraryScan {
     let mut catalog = VoiceCatalog::default();
     let mut source_order = std::collections::BTreeMap::new();
+    let mut entry_roots = std::collections::BTreeMap::new();
     let mut errors = Vec::new();
     for (index, (label, root)) in settings.scan_roots().into_iter().enumerate() {
         match VoiceCatalog::scan(&root) {
             Ok(found) => {
                 for entry in &found.entries {
                     source_order.entry(entry.database_id.clone()).or_insert(index);
+                    entry_roots.insert(entry.directory.clone(), index);
                 }
                 catalog.entries.extend(found.entries);
                 catalog.warnings.extend(
@@ -53,32 +55,7 @@ fn scan_roots(settings: &SynthesisSettings) -> LibraryScan {
             )),
         }
     }
-    catalog.entries.sort_by(|left, right| {
-        left.database_id
-            .cmp(&right.database_id)
-            .then_with(|| left.revision.cmp(&right.revision))
-            .then_with(|| left.directory.cmp(&right.directory))
-    });
-    catalog.entries.dedup_by(|left, right| {
-        left.database_id == right.database_id
-            && left.revision == right.revision
-            && left.directory == right.directory
-    });
-    for duplicates in catalog.entries.chunk_by_mut(|left, right| {
-        left.database_id == right.database_id && left.revision == right.revision
-    }) {
-        if duplicates.len() > 1 {
-            let message = format!(
-                "Voicebank {}/{} matches multiple files; check the voicebank folder configuration.\n{}",
-                duplicates[0].database_id, duplicates[0].revision,
-                duplicates.iter().map(|e|e.directory.display().to_string()).collect::<Vec<_>>().join("\n")
-            );
-            errors.push(message.clone());
-            for entry in duplicates {
-                entry.availability = VoiceAvailability::Unsupported(message.clone());
-            }
-        }
-    }
+    deduplicate_entries(&mut catalog.entries, &entry_roots);
     catalog.entries.sort_by(|left, right| {
         left.display_name
             .cmp(&right.display_name)
@@ -90,6 +67,38 @@ fn scan_roots(settings: &SynthesisSettings) -> LibraryScan {
         catalog,
         error: (!errors.is_empty()).then(|| errors.join("\n")),
     }
+}
+
+/// Keeps one copy of every voice revision found across scan roots (for example
+/// the same bank installed in RynthVX's library and in Synthesizer V Studio's
+/// database folder). Copies are ranked by availability, then by configured
+/// root order so RynthVX's own library wins ties, then by directory path.
+fn deduplicate_entries(
+    entries: &mut Vec<VoiceCatalogEntry>,
+    entry_roots: &std::collections::BTreeMap<PathBuf, usize>,
+) {
+    let root_index = |entry: &VoiceCatalogEntry| {
+        entry_roots
+            .get(&entry.directory)
+            .copied()
+            .unwrap_or(usize::MAX)
+    };
+    entries.sort_by(|left, right| {
+        left.database_id
+            .cmp(&right.database_id)
+            .then_with(|| left.revision.cmp(&right.revision))
+            .then_with(|| {
+                right
+                    .availability
+                    .preference()
+                    .cmp(&left.availability.preference())
+            })
+            .then_with(|| root_index(left).cmp(&root_index(right)))
+            .then_with(|| left.directory.cmp(&right.directory))
+    });
+    entries.dedup_by(|later, kept| {
+        kept.database_id == later.database_id && kept.revision == later.revision
+    });
 }
 
 impl VoiceLibrary {
@@ -454,5 +463,91 @@ impl Runtime {
         if self.library.poll() {
             self.last_revision = None;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::synthesis::voice::VoiceAvailability;
+
+    fn entry(
+        database_id: &str,
+        revision: &str,
+        directory: &str,
+        availability: VoiceAvailability,
+    ) -> VoiceCatalogEntry {
+        VoiceCatalogEntry {
+            configuration: None,
+            database_id: database_id.to_owned(),
+            revision: revision.parse().unwrap(),
+            model_version: Some(2),
+            family: None,
+            directory: PathBuf::from(directory),
+            display_name: "Koharu Rikka AI 2".to_owned(),
+            vendor: "AHS".to_owned(),
+            localized_names: Default::default(),
+            localized_vendors: Default::default(),
+            genres: Vec::new(),
+            gender: None,
+            pitch_range: None,
+            languages: Vec::new(),
+            icon: None,
+            portrait: None,
+            availability,
+        }
+    }
+
+    #[test]
+    fn duplicate_voice_revision_across_roots_keeps_earlier_root_copy() {
+        let library = "C:\\RynthV\\Library\\Voices\\R3 AI 2\\id\\200.1";
+        let studio = "C:\\Dreamtonics\\databases\\id\\200.1";
+        let mut entries = vec![
+            entry("id", "200.1", studio, VoiceAvailability::Loadable),
+            entry("id", "200.1", library, VoiceAvailability::Loadable),
+        ];
+        let roots = std::collections::BTreeMap::from([
+            (PathBuf::from(studio), 1),
+            (PathBuf::from(library), 0),
+        ]);
+        deduplicate_entries(&mut entries, &roots);
+        // Library copy comes from the earlier root even though its path sorts later.
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].directory, PathBuf::from(library));
+    }
+
+    #[test]
+    fn duplicate_voice_revision_prefers_a_loadable_copy() {
+        let broken = "C:\\RynthV\\Library\\Voices\\id\\200.1";
+        let working = "C:\\Dreamtonics\\databases\\id\\200.1";
+        let mut entries = vec![
+            entry("id", "200.1", broken, VoiceAvailability::Unsupported("missing model".into())),
+            entry("id", "200.1", working, VoiceAvailability::Loadable),
+        ];
+        let roots = std::collections::BTreeMap::from([
+            (PathBuf::from(broken), 0),
+            (PathBuf::from(working), 1),
+        ]);
+        deduplicate_entries(&mut entries, &roots);
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].directory, PathBuf::from(working));
+    }
+
+    #[test]
+    fn distinct_voice_revisions_are_kept_when_deduplicating() {
+        let mut entries = vec![
+            entry("id", "200.1", "C:\\a\\200.1", VoiceAvailability::Loadable),
+            entry("id", "200.1", "C:\\b\\200.1", VoiceAvailability::Loadable),
+            entry("id", "204.1", "C:\\a\\204.1", VoiceAvailability::Loadable),
+        ];
+        let roots = std::collections::BTreeMap::from([
+            (PathBuf::from("C:\\a\\200.1"), 0),
+            (PathBuf::from("C:\\b\\200.1"), 1),
+            (PathBuf::from("C:\\a\\204.1"), 0),
+        ]);
+        deduplicate_entries(&mut entries, &roots);
+        let mut kept: Vec<_> = entries.iter().map(|e| e.revision.to_string()).collect();
+        kept.sort();
+        assert_eq!(kept, ["200.1", "204.1"]);
     }
 }

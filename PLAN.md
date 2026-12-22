@@ -347,7 +347,22 @@ investing in polish.
   `pipefail` killed the script; awk now reads to EOF. `ios-release` failed
   before contacting the release because `ls ipa/build/ios-device/*.ipa
   ipa/*.ipa | head -1` returned 2 (unmatched second glob under pipefail); it
-  now collects existing IPAs with `nullglob`. Both fixes await a re-run.
+  now collects existing IPAs with `nullglob`. Both fixes verified in the
+  push run for `458bf3e` (`50762887519` iOS, `50762887530` Windows, both
+  green); the `ios-release` job itself still needs a `publish_release`
+  dispatch to confirm end to end.
+- **Duplicate voicebank copies across scan roots:** a bank installed both in
+  `AppData\Local\RynthV\Library\Voices\<family>\<id>\<rev>` and in
+  `AppData\Roaming\Dreamtonics\Synthesizer V Studio 2\databases\<id>\<rev>`
+  (two real copies, e.g. Koharu Rikka AI 2 200.1 at ~132 MB each) was reported
+  as "Voicebank .../rev matches multiple files" and both copies were disabled.
+  The catalog and library scan now keep one copy per database id + revision:
+  self-contained (`Loadable`) beats `IndependentTiming` beats broken, then the
+  earlier configured root wins (RynthVX's own library before SynthV folders),
+  then directory path. `selected_directory()` uses the same ranking instead of
+  failing. Unit tests in `runtime/library.rs`; verified with the machine's
+  real `synthesis.json` that Koharu 200.1 resolves to one loadable entry and
+  no catalog error.
 - **Master stub (`48a900b` on `master`):** GitHub only shows the "Run workflow"
   button when the workflow file on the default branch declares
   `workflow_dispatch`, so `master` carries a dispatch-only stub of `ios.yml`;
