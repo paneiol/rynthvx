@@ -349,8 +349,10 @@ investing in polish.
   ipa/*.ipa | head -1` returned 2 (unmatched second glob under pipefail); it
   now collects existing IPAs with `nullglob`. Both fixes verified in the
   push run for `458bf3e` (`50762887519` iOS, `50762887530` Windows, both
-  green); the `ios-release` job itself still needs a `publish_release`
-  dispatch to confirm end to end.
+  green). `ios-release` was confirmed end to end by dispatch run
+  `51033119170` on `313310f`: all three jobs succeeded and the release job
+  attached `RynthVX-1.2.2-1-unsigned.ipa` to `iOS-beta-release` (the older
+  `RynthVX-0.1.0-beta-unsigned.ipa` asset is still on the release).
 - **Duplicate voicebank copies across scan roots:** a bank installed both in
   `AppData\Local\RynthV\Library\Voices\<family>\<id>\<rev>` and in
   `AppData\Roaming\Dreamtonics\Synthesizer V Studio 2\databases\<id>\<rev>`
