@@ -395,6 +395,16 @@ Files exported from the app (vocals WAV/MP3, MIDI, UST, projects) are saved
 to `Documents/Exports/` (or the project's existing folder) after the save
 name prompt.
 
+**Voicebanks on an external disk:** Settings > Resources > Voices > **Add
+Folder...** can pick a voicebank folder outside the app (an external drive or
+another Files provider). Such folders are linked in place, not copied: the app
+saves a security-scoped bookmark in `NSUserDefaults` and resolves it at launch
+and on every scan, so the folder stays readable after a restart and after the
+drive remounts. If the drive is unplugged, voices already loaded stay in
+memory and usable, other folders keep working, and the voice list refreshes
+by itself when the drive returns. Folders inside `Documents/` keep using the
+local path directly.
+
 ## Phase 1 simulator smoke
 
 `scripts/ios-smoke.sh` runs inside an iOS Simulator booted with

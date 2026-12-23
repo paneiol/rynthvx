@@ -96,6 +96,13 @@ impl Runtime {
             }
             let worker = (|| {
                 let entry = self.library.entry(&key).ok_or("The voice is not in the current directory")?;
+                let directory = crate::dialogs::resolve_folder(&entry.directory);
+                if !directory.is_dir() {
+                    return Err(format!(
+                        "The voice folder for {} is not available. Reconnect the disk, then rescan voices or wait a moment for automatic refresh.",
+                        entry.localized_display_name()
+                    ));
+                }
                 let r2_vocoder_source = if self.library.settings.experiments.r2_vocoder
                     && entry.family.is_some_and(|family| family.requires_identity()) {
                     Some(self.library.r2_vocoder_source()?.ok_or_else(|| crate::i18n::t("VOCODER_OVERRIDE_REQUIRED").to_owned())?)
@@ -104,7 +111,7 @@ impl Runtime {
                     .filter(|p| p.is_dir())
                     .ok_or(crate::i18n::t("PHONEME_DATA_REQUIRED"))?;
                 worker::Worker::spawn(
-                    entry.directory.clone(),
+                    directory,
                     dictionaries,
                     self.library.settings.converter_for(entry)?.map(ToOwned::to_owned),
                     self.library.settings.duration_key_override_for(&key),
@@ -114,6 +121,11 @@ impl Runtime {
                     self.render_wake.clone(),
                 )
             })();
+            if worker.is_err() {
+                // The folder may have disappeared mid-session (external disk
+                // unplugged). Watch for it to come back so the voice retries.
+                self.library.watch_missing_folders(self.repaint.clone());
+            }
             let slot = VoiceSlot::new(worker);
             if let Some(worker) = &slot.worker {
                 worker.send(worker::Command::Demand {

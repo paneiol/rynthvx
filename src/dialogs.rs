@@ -145,7 +145,17 @@ pub fn message(
 }
 
 #[cfg(target_os = "ios")]
-pub use ios::{FileDialog, MessageButtons, MessageDialog, MessageDialogResult};
+pub use ios::{FileDialog, MessageButtons, MessageDialogResult, resolve_folder, restore_folder_access};
+
+/// Desktop folders need no saved access.
+#[cfg(not(target_os = "ios"))]
+pub fn restore_folder_access() {}
+
+/// Desktop folder paths are used as-is.
+#[cfg(not(target_os = "ios"))]
+pub fn resolve_folder(path: &Path) -> PathBuf {
+    path.to_owned()
+}
 
 #[cfg(target_os = "ios")]
 mod ios {
@@ -168,12 +178,41 @@ mod ios {
             suggested_name: *const c_char,
         ) -> *mut c_char;
         fn rynthvx_ios_free_string(value: *mut c_char);
+        fn rynthvx_ios_restore_folder_access();
+        fn rynthvx_ios_resolved_folder_path(path: *const c_char) -> *mut c_char;
         fn rynthvx_ios_message(
             title: *const c_char,
             description: *const c_char,
             labels: *const *const c_char,
             label_count: c_int,
         ) -> c_int;
+    }
+
+    /// Re-opens access to folders the user picked outside the app (for
+    /// example on an external disk) in an earlier session.
+    pub fn restore_folder_access() {
+        // SAFETY: takes no arguments and only touches the bridge's own state.
+        unsafe { rynthvx_ios_restore_folder_access() }
+    }
+
+    /// Maps a folder picked in an earlier session to its current path. A
+    /// removable disk can come back at a different mount path; the saved
+    /// bookmark knows where it is now. Returns the stored path unchanged when
+    /// there is no bookmark for it.
+    pub fn resolve_folder(path: &Path) -> PathBuf {
+        let Some(key) = c_string(&path.to_string_lossy()) else {
+            return path.to_owned();
+        };
+        // SAFETY: `key` is a valid NUL-terminated string; the returned string
+        // is owned by us until freed.
+        let raw = unsafe { rynthvx_ios_resolved_folder_path(key.as_ptr()) };
+        if raw.is_null() {
+            return path.to_owned();
+        }
+        let value = unsafe { CStr::from_ptr(raw) }.to_string_lossy().into_owned();
+        // SAFETY: `raw` came from `rynthvx_ios_resolved_folder_path`.
+        unsafe { rynthvx_ios_free_string(raw) };
+        PathBuf::from(value)
     }
 
     fn c_string(value: &str) -> Option<CString> {

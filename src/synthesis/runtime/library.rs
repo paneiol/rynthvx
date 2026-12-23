@@ -6,9 +6,89 @@ use crate::synthesis::{
 };
 use std::{
     path::{Path, PathBuf},
-    sync::mpsc::{self, Receiver, TryRecvError},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc::{self, Receiver, TryRecvError},
+    },
     thread,
+    time::Duration,
 };
+
+/// Watches configured voice folders that were unavailable at the last scan
+/// (for example an unplugged external disk) and signals when one comes back.
+/// The check runs on its own thread so a slow or off-line volume never stalls
+/// the UI poll.
+struct MissingWatch {
+    cancel: Arc<AtomicBool>,
+    returned: Option<Receiver<()>>,
+}
+
+impl MissingWatch {
+    fn new() -> Self {
+        Self {
+            cancel: Arc::new(AtomicBool::new(false)),
+            returned: None,
+        }
+    }
+
+    fn reset(&mut self) {
+        self.cancel.store(true, Ordering::Release);
+        self.cancel = Arc::new(AtomicBool::new(false));
+        self.returned = None;
+    }
+
+    fn watch(&mut self, roots: Vec<PathBuf>, ctx: eframe::egui::Context) {
+        self.reset();
+        if roots.is_empty() {
+            return;
+        }
+        let cancel = Arc::clone(&self.cancel);
+        let (tx, rx) = mpsc::sync_channel(1);
+        let spawned = thread::Builder::new()
+            .name("voice-folder-watch".into())
+            .spawn(move || {
+                let _wake = WakeOnExit(ctx);
+                while !cancel.load(Ordering::Acquire) {
+                    if roots
+                        .iter()
+                        .any(|stored| crate::dialogs::resolve_folder(stored).is_dir())
+                    {
+                        let _ = tx.send(());
+                        return;
+                    }
+                    thread::sleep(Duration::from_secs(2));
+                }
+            });
+        if spawned.is_ok() {
+            self.returned = Some(rx);
+        }
+    }
+
+    /// True once after one of the watched folders has come back.
+    fn returned(&mut self) -> bool {
+        let Some(rx) = &self.returned else {
+            return false;
+        };
+        match rx.try_recv() {
+            Ok(()) => {
+                self.returned = None;
+                true
+            }
+            Err(TryRecvError::Empty) => false,
+            Err(TryRecvError::Disconnected) => {
+                self.returned = None;
+                false
+            }
+        }
+    }
+}
+
+impl Drop for MissingWatch {
+    fn drop(&mut self) {
+        self.cancel.store(true, Ordering::Release);
+    }
+}
 
 pub struct VoiceLibrary {
     pub settings: SynthesisSettings,
@@ -22,19 +102,29 @@ pub struct VoiceLibrary {
     catalog_error: Option<String>,
     settings_error: Option<String>,
     invalid_settings: bool,
+    /// Watches configured voice folders that are missing so the library
+    /// refreshes by itself when the disk comes back.
+    missing: MissingWatch,
+    repaint: eframe::egui::Context,
 }
 
 struct LibraryScan {
     catalog: VoiceCatalog,
     error: Option<String>,
+    missing_roots: Vec<PathBuf>,
 }
 
 fn scan_roots(settings: &SynthesisSettings) -> LibraryScan {
+    // Resolve saved folder bookmarks again: a removable disk may have
+    // remounted at a different path since the last scan.
+    crate::dialogs::restore_folder_access();
     let mut catalog = VoiceCatalog::default();
     let mut source_order = std::collections::BTreeMap::new();
     let mut entry_roots = std::collections::BTreeMap::new();
     let mut errors = Vec::new();
-    for (index, (label, root)) in settings.scan_roots().into_iter().enumerate() {
+    let mut missing_roots = Vec::new();
+    for (index, (label, stored_root)) in settings.scan_roots().into_iter().enumerate() {
+        let root = crate::dialogs::resolve_folder(&stored_root);
         match VoiceCatalog::scan(&root) {
             Ok(found) => {
                 for entry in &found.entries {
@@ -49,10 +139,21 @@ fn scan_roots(settings: &SynthesisSettings) -> LibraryScan {
                         .map(|warning| format!("{label} {}：{warning}", root.display())),
                 );
             }
-            Err(error) => errors.push(format!(
-                "Could not scan {label} voice directory {}: {error}",
-                root.display()
-            )),
+            Err(error) => {
+                let message = if !root.exists() {
+                    missing_roots.push(stored_root.clone());
+                    format!(
+                        "Voice folder {} is not available. Reconnect the disk or add the folder again; other voices are still listed.",
+                        stored_root.display()
+                    )
+                } else {
+                    format!(
+                        "Could not scan {label} voice directory {}: {error}",
+                        root.display()
+                    )
+                };
+                errors.push(message);
+            }
         }
     }
     deduplicate_entries(&mut catalog.entries, &entry_roots);
@@ -66,6 +167,7 @@ fn scan_roots(settings: &SynthesisSettings) -> LibraryScan {
     LibraryScan {
         catalog,
         error: (!errors.is_empty()).then(|| errors.join("\n")),
+        missing_roots,
     }
 }
 
@@ -103,6 +205,7 @@ fn deduplicate_entries(
 
 impl VoiceLibrary {
     pub(super) fn new(repaint: eframe::egui::Context) -> Self {
+        crate::dialogs::restore_folder_access();
         let (settings, settings_error) = match SynthesisSettings::load() {
             Ok(settings) => (settings, None),
             Err(error) => (SynthesisSettings::default(), Some(error)),
@@ -121,6 +224,8 @@ impl VoiceLibrary {
             catalog_error: None,
             settings_error,
             invalid_settings,
+            missing: MissingWatch::new(),
+            repaint: repaint.clone(),
         };
         library.scan_dictionaries(repaint.clone());
         if !invalid_settings {
@@ -229,6 +334,7 @@ impl VoiceLibrary {
         self.scan = None;
         self.catalog = None;
         self.catalog_error = None;
+        self.missing.reset();
         if self.invalid_settings {
             return;
         }
@@ -251,22 +357,52 @@ impl VoiceLibrary {
     }
 
     fn poll(&mut self) -> bool {
-        let Some(scan) = &self.scan else {
-            return false;
-        };
-        match scan.try_recv() {
-            Ok(result) => {
-                self.scan = None;
-                self.catalog = Some(result.catalog);
-                self.catalog_error = result.error;
-                true
+        let mut changed = false;
+        if let Some(scan) = &self.scan {
+            match scan.try_recv() {
+                Ok(result) => {
+                    self.scan = None;
+                    self.catalog = Some(result.catalog);
+                    self.catalog_error = result.error;
+                    self.missing.watch(result.missing_roots, self.repaint.clone());
+                    changed = true;
+                }
+                Err(TryRecvError::Disconnected) => {
+                    self.scan = None;
+                    self.catalog_error =
+                        Some("The voice scanning thread stopped unexpectedly.".into());
+                    changed = true;
+                }
+                Err(TryRecvError::Empty) => {}
             }
-            Err(TryRecvError::Disconnected) => {
-                self.scan = None;
-                self.catalog_error = Some("The voice scanning thread stopped unexpectedly.".into());
-                true
-            }
-            Err(TryRecvError::Empty) => false,
+        }
+        // A folder that was missing (for example an unplugged external disk)
+        // came back: scan again so its voices reappear without a manual rescan.
+        // Loaded voices stay in memory in the meantime; only the catalog is
+        // refreshed.
+        if self.scan.is_none() && self.missing.returned() {
+            self.rescan(self.repaint.clone());
+            return true;
+        }
+        changed
+    }
+
+    /// Starts watching for a missing voice folder to come back. Called when a
+    /// voice fails to load because its folder is gone, even before any rescan
+    /// noticed the missing folder (for example a disk unplugged mid-session).
+    pub fn watch_missing_folders(&mut self, repaint: eframe::egui::Context) {
+        if self.scan.is_some() || self.invalid_settings {
+            return;
+        }
+        let missing: Vec<PathBuf> = self
+            .settings
+            .scan_roots()
+            .into_iter()
+            .map(|(_, root)| root)
+            .filter(|stored| !crate::dialogs::resolve_folder(stored).is_dir())
+            .collect();
+        if !missing.is_empty() {
+            self.missing.watch(missing, repaint);
         }
     }
 }
@@ -462,6 +598,24 @@ impl Runtime {
         }
         if self.library.poll() {
             self.last_revision = None;
+            // A fresh catalog arrived (for example after a missing external
+            // folder came back). Give voices that failed to load another try
+            // now that their files may be available.
+            let retry: Vec<_> = self
+                .voices
+                .iter()
+                .filter(|(key, slot)| {
+                    matches!(slot.state, super::VoiceState::Failed(_))
+                        && self
+                            .library
+                            .entry(key)
+                            .is_some_and(|entry| entry.availability.is_loadable())
+                })
+                .map(|(key, _)| key.clone())
+                .collect();
+            for key in retry {
+                self.reload_voice(&key);
+            }
         }
     }
 }

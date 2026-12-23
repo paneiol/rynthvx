@@ -240,6 +240,148 @@ static NSString *RynthvxImportPickedURL(NSURL *url, NSError **error) {
     return destination;
 }
 
+// MARK: - Folder bookmarks (external disks)
+
+// Folders picked outside the app (external disks, iCloud Drive, other
+// providers) are not copied. Access is kept through a security-scoped
+// bookmark stored in NSUserDefaults (original path -> bookmark data). The
+// bookmarks are restored at launch, and resolved again whenever the library
+// rescans, so a drive that remounted at a different path is still found.
+static NSString *const RynthvxBookmarksKey = @"RynthvxFolderBookmarks";
+
+// Original picked path -> resolved folder URL whose security scope is open.
+static NSMutableDictionary<NSString *, NSURL *> *RynthvxAccessedFolders(void) {
+    static NSMutableDictionary<NSString *, NSURL *> *folders;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        folders = [NSMutableDictionary dictionary];
+    });
+    return folders;
+}
+
+static NSData *RynthvxBookmarkData(NSString *path) {
+    return [[NSUserDefaults standardUserDefaults] dictionaryForKey:RynthvxBookmarksKey][path];
+}
+
+static void RynthvxStoreBookmark(NSString *path, NSData *data) {
+    @synchronized(RynthvxAccessedFolders()) {
+        NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+        NSMutableDictionary *bookmarks =
+            [([defaults dictionaryForKey:RynthvxBookmarksKey] ?: @{}) mutableCopy];
+        bookmarks[path] = data;
+        [defaults setObject:bookmarks forKey:RynthvxBookmarksKey];
+        [defaults synchronize];
+    }
+}
+
+// Resolves the saved bookmark for `path`, opens its security scope (closing a
+// previous URL for the same folder if the drive remounted elsewhere) and
+// returns the current URL. Returns nil when no bookmark is stored for `path`.
+static NSURL *RynthvxOpenBookmarkedFolder(NSString *path) {
+    NSData *data = nil;
+    @synchronized(RynthvxAccessedFolders()) {
+        data = RynthvxBookmarkData(path);
+    }
+    if (!data) {
+        return nil;
+    }
+    BOOL stale = NO;
+    NSError *error = nil;
+    NSURL *url = [NSURL URLByResolvingBookmarkData:data
+                                           options:0
+                                     relativeToURL:nil
+                               bookmarkDataIsStale:&stale
+                                             error:&error];
+    if (!url) {
+        RynthvxDialogLog(@"bookmark: cannot resolve %@: %@", path, error);
+        return nil;
+    }
+    @synchronized(RynthvxAccessedFolders()) {
+        NSURL *open = RynthvxAccessedFolders()[path];
+        if (!open || ![open.path isEqualToString:url.path]) {
+            if (open) {
+                [open stopAccessingSecurityScopedResource];
+            }
+            if ([url startAccessingSecurityScopedResource]) {
+                RynthvxAccessedFolders()[path] = url;
+            }
+        }
+    }
+    if (stale) {
+        NSData *fresh = [url bookmarkDataWithOptions:0
+                      includingResourceValuesForKeys:nil
+                                       relativeToURL:nil
+                                               error:nil];
+        if (fresh) {
+            RynthvxStoreBookmark(path, fresh);
+        }
+    }
+    return url;
+}
+
+// Starts access to a picked folder, keeps it open for the life of the process
+// and saves a bookmark so the folder stays readable after a restart.
+static NSString *RynthvxLinkPickedFolder(NSURL *url, NSError **error) {
+    NSString *path = url.path;
+    if (!path) {
+        return nil;
+    }
+    BOOL scoped = [url startAccessingSecurityScopedResource];
+    NSData *bookmark = [url bookmarkDataWithOptions:0
+                     includingResourceValuesForKeys:nil
+                                      relativeToURL:nil
+                                              error:error];
+    if (!bookmark) {
+        if (scoped) {
+            [url stopAccessingSecurityScopedResource];
+        }
+        return nil;
+    }
+    RynthvxStoreBookmark(path, bookmark);
+    @synchronized(RynthvxAccessedFolders()) {
+        NSURL *open = RynthvxAccessedFolders()[path];
+        if (scoped) {
+            if (open && open != url) {
+                [open stopAccessingSecurityScopedResource];
+            }
+            RynthvxAccessedFolders()[path] = url;
+        }
+    }
+    return path;
+}
+
+// Re-opens access to every saved folder. Safe to call repeatedly; the library
+// calls it before each scan so a remounted drive is resolved again.
+void rynthvx_ios_restore_folder_access(void) {
+    @autoreleasepool {
+        NSDictionary<NSString *, NSData *> *bookmarks =
+            [[NSUserDefaults standardUserDefaults] dictionaryForKey:RynthvxBookmarksKey];
+        for (NSString *path in bookmarks) {
+            NSURL *url = RynthvxOpenBookmarkedFolder(path);
+            if (url) {
+                RynthvxDialogLog(@"bookmark: restored %@", url.path);
+            }
+        }
+    }
+}
+
+// Current on-disk path of a saved folder (the drive may have remounted at a
+// different path), or NULL when `path` has no saved bookmark. Free with
+// rynthvx_ios_free_string.
+char *rynthvx_ios_resolved_folder_path(const char *path) {
+    if (!path) {
+        return NULL;
+    }
+    @autoreleasepool {
+        NSString *key = [NSString stringWithUTF8String:path];
+        if (!key) {
+            return NULL;
+        }
+        NSURL *url = RynthvxOpenBookmarkedFolder(key);
+        return url ? RynthvxCopyUTF8(url.path) : NULL;
+    }
+}
+
 static NSArray<UTType *> *RynthvxContentTypes(int mode, NSString *extensionList) {
     NSMutableArray<UTType *> *types = [NSMutableArray array];
     if (mode == RynthvxPickModeFolder) {
@@ -484,7 +626,14 @@ char *rynthvx_ios_pick_paths(int mode,
         NSMutableArray<NSString *> *paths = [NSMutableArray array];
         for (NSURL *url in picked) {
             NSError *error = nil;
-            NSString *path = RynthvxImportPickedURL(url, &error);
+            NSString *path = nil;
+            NSString *documents = RynthvxDocumentsPath();
+            if (mode == RynthvxPickModeFolder && documents &&
+                ![url.path hasPrefix:[documents stringByAppendingString:@"/"]]) {
+                path = RynthvxLinkPickedFolder(url, &error);
+            } else {
+                path = RynthvxImportPickedURL(url, &error);
+            }
             if (path) {
                 [paths addObject:path];
             } else {

@@ -365,6 +365,22 @@ investing in polish.
   failing. Unit tests in `runtime/library.rs`; verified with the machine's
   real `synthesis.json` that Koharu 200.1 resolves to one loadable entry and
   no catalog error.
+- **iOS external-disk voicebank folders:** picking a folder outside the app
+  (external disk or Files provider) with **Add Folder...** used to run through
+  `RynthvxImportPickedURL`, copying the whole tree into `Documents/Imports`.
+  Folder picks outside `Documents/` now stay linked in place: `Bridge.m`
+  starts the security scope, stores an `NSUserDefaults` bookmark
+  (`RynthvxFolderBookmarks`) and keeps the URL open for the process. The
+  bridge restores bookmarks at launch and the library resolves them on every
+  scan (`rynthvx_ios_resolved_folder_path`), so a drive that remounted at a
+  different path is found. A missing folder is reported as "not available -
+  reconnect the disk" without breaking other voices; a background watcher
+  rescans automatically when it returns and retries voices that failed to
+  load. A voice that is already loaded stays in memory (archive bytes are read
+  into `Arc<[u8]>`, no mmap) and keeps playing if the disk is unplugged; only
+  loading a not-yet-loaded voice from that folder needs the disk. Unit tests
+  pass; device verification with an iPad + external disk is pending the next
+  CI IPA.
 - **Master stub (`48a900b` on `master`):** GitHub only shows the "Run workflow"
   button when the workflow file on the default branch declares
   `workflow_dispatch`, so `master` carries a dispatch-only stub of `ios.yml`;

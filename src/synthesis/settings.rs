@@ -167,7 +167,8 @@ impl SynthesisSettings {
             .ok_or_else(|| "No voice selected.".to_owned())?;
         let mut directories = Vec::new();
         let mut errors = Vec::new();
-        for (index, (label, root)) in self.scan_roots().into_iter().enumerate() {
+        for (index, (label, stored_root)) in self.scan_roots().into_iter().enumerate() {
+            let root = crate::dialogs::resolve_folder(&stored_root);
             match VoiceCatalog::scan(&root) {
                 Ok(catalog) => {
                     directories.extend(catalog.entries.into_iter().filter_map(|entry| {
@@ -180,6 +181,10 @@ impl SynthesisSettings {
                             ))
                     }))
                 }
+                Err(_) if !root.exists() => errors.push(format!(
+                    "Voice folder {} is not available. Reconnect the disk and try again.",
+                    stored_root.display()
+                )),
                 Err(error) => errors.push(format!("{label} {}：{error}", root.display())),
             }
         }
