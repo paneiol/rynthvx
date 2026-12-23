@@ -5,6 +5,8 @@ use crate::{app, crash_log, synthesis, ui};
 /// loop, so the shell only has to call this function on the main thread.
 pub fn run() -> eframe::Result {
     crate::platform::ios_trace("app_entry::run entered");
+    #[cfg(target_os = "ios")]
+    crate::dialogs::install_bridge();
     if synthesis::phone_conversion::run_extraction_helper() {
         return Ok(());
     }

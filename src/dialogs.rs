@@ -146,7 +146,7 @@ pub fn message(
 
 #[cfg(target_os = "ios")]
 pub use ios::{
-    FileDialog, MessageButtons, MessageDialog, MessageDialogResult, resolve_folder,
+    FileDialog, MessageButtons, MessageDialog, MessageDialogResult, install_bridge, resolve_folder,
     restore_folder_access,
 };
 
@@ -165,7 +165,27 @@ mod ios {
     use std::{
         ffi::{CStr, CString, c_char, c_int},
         path::{Path, PathBuf},
+        sync::OnceLock,
     };
+
+    /// Objective-C bridge entry points for saved folder access. Installed by
+    /// the app shell at startup so tools that link the library without
+    /// `Bridge.m` (such as the simulator synthesis CLI) still link cleanly
+    /// and treat folder paths as plain paths.
+    type FolderBridge = (
+        unsafe extern "C" fn(),
+        unsafe extern "C" fn(*const c_char) -> *mut c_char,
+    );
+    static FOLDER_BRIDGE: OnceLock<FolderBridge> = OnceLock::new();
+
+    /// Registers the linked Objective-C folder-access functions. Must be
+    /// called once from the app shell before any voice library scan.
+    pub fn install_bridge() {
+        let _ = FOLDER_BRIDGE.set((
+            rynthvx_ios_restore_folder_access,
+            rynthvx_ios_resolved_folder_path,
+        ));
+    }
 
     pub(super) const PICK_ONE_FILE: c_int = 0;
     pub(super) const PICK_FILES: c_int = 1;
@@ -194,8 +214,11 @@ mod ios {
     /// Re-opens access to folders the user picked outside the app (for
     /// example on an external disk) in an earlier session.
     pub fn restore_folder_access() {
+        let Some((restore, _)) = FOLDER_BRIDGE.get() else {
+            return;
+        };
         // SAFETY: takes no arguments and only touches the bridge's own state.
-        unsafe { rynthvx_ios_restore_folder_access() }
+        unsafe { restore() }
     }
 
     /// Maps a folder picked in an earlier session to its current path. A
@@ -203,12 +226,15 @@ mod ios {
     /// bookmark knows where it is now. Returns the stored path unchanged when
     /// there is no bookmark for it.
     pub fn resolve_folder(path: &Path) -> PathBuf {
+        let Some((_, resolve)) = FOLDER_BRIDGE.get() else {
+            return path.to_owned();
+        };
         let Some(key) = c_string(&path.to_string_lossy()) else {
             return path.to_owned();
         };
         // SAFETY: `key` is a valid NUL-terminated string; the returned string
         // is owned by us until freed.
-        let raw = unsafe { rynthvx_ios_resolved_folder_path(key.as_ptr()) };
+        let raw = unsafe { resolve(key.as_ptr()) };
         if raw.is_null() {
             return path.to_owned();
         }
