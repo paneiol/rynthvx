@@ -145,7 +145,10 @@ pub fn message(
 }
 
 #[cfg(target_os = "ios")]
-pub use ios::{FileDialog, MessageButtons, MessageDialogResult, resolve_folder, restore_folder_access};
+pub use ios::{
+    FileDialog, MessageButtons, MessageDialog, MessageDialogResult, resolve_folder,
+    restore_folder_access,
+};
 
 /// Desktop folders need no saved access.
 #[cfg(not(target_os = "ios"))]
