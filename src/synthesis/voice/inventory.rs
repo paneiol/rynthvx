@@ -138,22 +138,6 @@ impl VoiceInventory {
         Self::load_source(directory)?.prepare().map(|_| ())
     }
 
-    pub(super) fn validate_shared_duration(directory: &Path) -> Result<()> {
-        // Scans run in parallel. Only prepare one full bank at a time, and
-        // serialize competing rescans of the same missing duration file.
-        static PREPARATION: std::sync::Mutex<()> = std::sync::Mutex::new(());
-        let _guard = PREPARATION.lock().unwrap_or_else(|error| error.into_inner());
-        // Use the loader's descriptor and topology checks instead of accepting
-        // an arbitrary shared DNNI merely because the duration folder exists.
-        let inventory = Self::load_source(directory)?;
-        let voice = inventory.prepare()?;
-        voice.model("duration").map(|_| ()).map_err(|_| {
-            VoiceError::new(
-                "No compatible shared duration model is installed for this voice",
-            )
-        })
-    }
-
     pub fn identity(&self) -> &str {
         &self.source_identity
     }

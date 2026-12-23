@@ -380,7 +380,12 @@ investing in polish.
   into `Arc<[u8]>`, no mmap) and keeps playing if the disk is unplugged; only
   loading a not-yet-loaded voice from that folder needs the disk. Unit tests
   pass; device verification with an iPad + external disk is pending the next
-  CI IPA.
+  CI IPA. Related scan speed fix: catalog scanning no longer calls
+  `VoiceInventory::validate_shared_duration` for voices whose local duration
+  model is missing; that check loaded the entire bank (100+ MB per voice,
+  serialized) to test a shared duration model. Scanning now only checks that
+  shared duration files exist; the loader still runs the exact compatibility
+  check when the voice is used.
 - **Master stub (`48a900b` on `master`):** GitHub only shows the "Run workflow"
   button when the workflow file on the default branch declares
   `workflow_dispatch`, so `master` carries a dispatch-only stub of `ios.yml`;

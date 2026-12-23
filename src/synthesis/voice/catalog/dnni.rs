@@ -144,17 +144,18 @@ pub(super) fn revision(
                     VoiceAvailability::Unsupported("Voice configuration revision does not match its directory revision".to_owned());
             } else if missing == ["Duration"] {
                 use crate::synthesis::duration_models;
-                let validation = if duration_models::has_shared_files() {
-                    super::super::VoiceInventory::validate_shared_duration(&entry.directory)
+                // Do not load the whole bank here (its single .dnni is often
+                // 100+ MB) just to test a shared duration model. That made
+                // scanning libraries of many voices over an external disk
+                // read gigabytes and take minutes. The voice loader runs the
+                // exact compatibility check when the voice is actually used
+                // and copies the matching shared model then.
+                entry.availability = if duration_models::has_shared_files() {
+                    VoiceAvailability::Loadable
+                } else if configuration.model_version == 2 && duration_models::module_path().is_ok() {
+                    VoiceAvailability::IndependentTiming
                 } else {
-                    Err(super::super::VoiceError::new(duration_models::MISSING))
-                };
-                entry.availability = match validation {
-                    Ok(()) => VoiceAvailability::Loadable,
-                    Err(_) if configuration.model_version == 2 && duration_models::module_path().is_ok() => {
-                        VoiceAvailability::IndependentTiming
-                    }
-                    Err(error) => VoiceAvailability::Unsupported(error.to_string()),
+                    VoiceAvailability::Unsupported(duration_models::MISSING.to_owned())
                 };
             } else if !missing.is_empty() {
                 entry.availability = VoiceAvailability::Unsupported(format!(
