@@ -175,6 +175,7 @@ mod ios {
     type FolderBridge = (
         unsafe extern "C" fn(),
         unsafe extern "C" fn(*const c_char) -> *mut c_char,
+        unsafe extern "C" fn(*mut c_char),
     );
     static FOLDER_BRIDGE: OnceLock<FolderBridge> = OnceLock::new();
 
@@ -184,6 +185,7 @@ mod ios {
         let _ = FOLDER_BRIDGE.set((
             rynthvx_ios_restore_folder_access,
             rynthvx_ios_resolved_folder_path,
+            rynthvx_ios_free_string,
         ));
     }
 
@@ -214,7 +216,7 @@ mod ios {
     /// Re-opens access to folders the user picked outside the app (for
     /// example on an external disk) in an earlier session.
     pub fn restore_folder_access() {
-        let Some((restore, _)) = FOLDER_BRIDGE.get() else {
+        let Some((restore, _, _)) = FOLDER_BRIDGE.get() else {
             return;
         };
         // SAFETY: takes no arguments and only touches the bridge's own state.
@@ -226,7 +228,7 @@ mod ios {
     /// bookmark knows where it is now. Returns the stored path unchanged when
     /// there is no bookmark for it.
     pub fn resolve_folder(path: &Path) -> PathBuf {
-        let Some((_, resolve)) = FOLDER_BRIDGE.get() else {
+        let Some((_, resolve, free)) = FOLDER_BRIDGE.get() else {
             return path.to_owned();
         };
         let Some(key) = c_string(&path.to_string_lossy()) else {
@@ -240,7 +242,7 @@ mod ios {
         }
         let value = unsafe { CStr::from_ptr(raw) }.to_string_lossy().into_owned();
         // SAFETY: `raw` came from `rynthvx_ios_resolved_folder_path`.
-        unsafe { rynthvx_ios_free_string(raw) };
+        unsafe { free(raw) };
         PathBuf::from(value)
     }
 
