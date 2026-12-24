@@ -6,7 +6,9 @@ mod r2;
 mod r2_timing;
 mod output;
 mod stream;
+mod v7;
 pub use stream::StreamEvent;
+pub use v7::Vocaloid7Renderer;
 
 use std::{path::Path,sync::{Arc,atomic::AtomicBool}};
 use crate::synthesis::{voice::{Result,standard::{StdVoice,StdResources}},plan::OwnerInput,rendered::RenderedClip,execution,score};

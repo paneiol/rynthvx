@@ -57,6 +57,7 @@ pub(super) fn prepare_acoustics_with_host(
     let profile = crate::synthesis::profiling::span("stage.duration");
     let mut duration = match voice.family {
         VoiceFamily::R1Std | VoiceFamily::R2Std => return Err(VoiceError::new("STD banks use their dedicated duration backend")),
+        VoiceFamily::Vocaloid7 => return Err(VoiceError::new("VOCALOID7 banks use their dedicated duration backend")),
         VoiceFamily::Sv1 => {
             if duration_identity.is_some() {
                 return Err(VoiceError::new(
@@ -136,6 +137,7 @@ pub(super) fn prepare_acoustics_with_host(
     let profile = crate::synthesis::profiling::span("stage.pitch");
     let (mut pitch, pitch_features) = match voice.family {
         VoiceFamily::R1Std | VoiceFamily::R2Std => return Err(VoiceError::new("STD banks use their dedicated pitch backend")),
+        VoiceFamily::Vocaloid7 => return Err(VoiceError::new("VOCALOID7 banks use their dedicated pitch backend")),
         VoiceFamily::Sv1 => {
             let seconds = duration
                 .durations

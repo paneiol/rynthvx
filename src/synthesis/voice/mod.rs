@@ -31,6 +31,7 @@ pub mod session_identity;
 pub(crate) mod speakers;
 mod stream;
 pub(crate) mod standard;
+pub(crate) mod vocaloid7;
 mod tensor;
 mod tree;
 

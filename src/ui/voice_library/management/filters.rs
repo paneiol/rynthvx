@@ -50,6 +50,8 @@ fn kind(entry: &VoiceCatalogEntry) -> &'static str {
         "Choir"
     } else if matches!(entry.family, Some(VoiceFamily::R1Std | VoiceFamily::R2Std)) {
         "Standard"
+    } else if entry.family == Some(VoiceFamily::Vocaloid7) {
+        "VOCALOID7"
     } else if entry.family.is_some() {
         "AI"
     } else {
@@ -60,6 +62,7 @@ fn generation(entry: &VoiceCatalogEntry) -> &'static str {
     match entry.family {
         Some(VoiceFamily::R1Std) => "R1",
         Some(VoiceFamily::Sv2) => "R3",
+        Some(VoiceFamily::Vocaloid7) => "V7",
         Some(_) => "R2",
         None => "Unknown",
     }

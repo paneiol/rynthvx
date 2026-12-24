@@ -105,6 +105,11 @@ impl VoiceCatalog {
             catalog.warnings.extend(warnings);
             return Ok(catalog);
         }
+        if let Some((entries, warnings)) = super::vocaloid7::native_entries(root)? {
+            catalog.entries.extend(entries);
+            catalog.warnings.extend(warnings);
+            return Ok(catalog);
+        }
         let manifest = if root.is_dir() { root.join("manifest.json") } else { root.to_owned() };
         if super::materialized_flat::is_manifest(&manifest) {
             catalog.entries.push(flat::entry(&manifest)?);
@@ -252,6 +257,18 @@ fn scan_bank(path: &Path, metadata: &MetadataIndex, remaining: usize) -> VoiceCa
     match super::standard::native_entry(path) {
         Ok(Some((entry, warnings))) => {
             catalog.entries.push(entry);
+            catalog.warnings.extend(warnings);
+            return catalog;
+        }
+        Ok(None) => {}
+        Err(error) => {
+            catalog.warnings.push(format!("{}: {error}", path.display()));
+            return catalog;
+        }
+    }
+    match super::vocaloid7::native_entries(path) {
+        Ok(Some((entries, warnings))) => {
+            catalog.entries.extend(entries);
             catalog.warnings.extend(warnings);
             return catalog;
         }

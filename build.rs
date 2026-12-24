@@ -8,10 +8,13 @@ use std::{
 mod standard_native;
 #[path="native/scripts/build.rs"]
 mod script_native;
+#[path="native/openv7/build.rs"]
+mod openv7_native;
 
 fn main() {
     build_info();
     script_native::build();
+    openv7_native::build();
     standard_native::build();
     println!("cargo::rerun-if-changed=assets/branding/app-icon.ico");
     println!("cargo::rerun-if-changed=assets/branding/app-icon.rc");

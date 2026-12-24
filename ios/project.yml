@@ -25,7 +25,7 @@ targets:
         TARGETED_DEVICE_FAMILY: "1,2"
         LIBRARY_SEARCH_PATHS: "$(RYNTHVX_RUST_LIB_DIR)"
         OTHER_LDFLAGS: >-
-          -ObjC -lrynthvx_ios -lobjc -lm
+          -ObjC -lrynthvx_ios -lobjc -lc++ -lm
           -framework UIKit -framework Foundation -framework CoreFoundation
           -framework CoreGraphics -framework QuartzCore -framework Metal
           -framework MetalKit -framework CoreVideo -framework CoreMedia

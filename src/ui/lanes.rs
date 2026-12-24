@@ -46,7 +46,7 @@ pub(super) fn parameter_unavailable(app: &App, parameter: &Parameter) -> Option<
     if app.editor.current_track().is_instrument(){return (!matches!(parameter,Parameter::Vibrato|Parameter::Loudness|Parameter::Breathiness)).then_some("Unavailable for this instrument");}
     use crate::synthesis::voice::VoiceFamily;
     match (selected_family(app), parameter) {
-        (Some(VoiceFamily::R1Std | VoiceFamily::R2Std), Parameter::ToneShift) =>
+        (Some(VoiceFamily::R1Std | VoiceFamily::R2Std | VoiceFamily::Vocaloid7), Parameter::ToneShift) =>
             Some("Tone shift is unavailable for this voice"),
         _ => None,
     }

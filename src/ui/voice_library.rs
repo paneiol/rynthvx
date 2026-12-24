@@ -49,6 +49,7 @@ fn family_name(entry: &VoiceCatalogEntry) -> &'static str {
         Some(VoiceFamily::Sv1) => if entry.database_id.starts_with("flat:"){ "R2 AI Flat" }else{ "R2 AI" },
         Some(VoiceFamily::Sv2Compatible) => "R2 AI",
         Some(VoiceFamily::Sv2) => "R3 AI 2",
+        Some(VoiceFamily::Vocaloid7) => "VOCALOID7",
         None => crate::i18n::t("Unknown Format"),
     }
 }

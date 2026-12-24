@@ -59,6 +59,10 @@ pub(super) fn run(
         super::standard::run(inventory,commands,events,alive,control,started);
         return;
     }
+    if inventory.vocaloid7.is_some(){
+        super::vocaloid7::run(inventory,commands,events,alive,control,started);
+        return;
+    }
     let loaded = Ok::<_,VoiceError>(inventory).and_then(|inventory| {
         loading_checkpoint()?;
         let prepared = inventory.prepare()?;

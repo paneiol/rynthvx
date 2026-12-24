@@ -121,7 +121,7 @@ fn onset_prefix_len(
     for (index, &(source_class, sv2_break)) in classes.iter().enumerate() {
         let vowel = matches!(source_class, Some("vowel" | "diphthong"));
         let core = match family {
-            VoiceFamily::Sv1 | VoiceFamily::R1Std | VoiceFamily::R2Std => vowel,
+            VoiceFamily::Sv1 | VoiceFamily::R1Std | VoiceFamily::R2Std | VoiceFamily::Vocaloid7 => vowel,
             VoiceFamily::Sv2Compatible | VoiceFamily::Sv2 => vowel || sv2_break,
         };
         let stop = core

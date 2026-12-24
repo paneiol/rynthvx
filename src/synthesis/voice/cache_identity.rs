@@ -143,6 +143,34 @@ pub(crate) fn prepared(
     Ok(super::hex(&hash.finalize()))
 }
 
+/// Fingerprints a VOCALOID7 bank by file names, sizes and the engine revision.
+/// Contents are not hashed: banks are multi-gigabyte.
+pub(crate) fn vocaloid7(voice: &super::vocaloid7::V7Voice) -> Result<String> {
+    fn walk(hash: &mut Sha256, path: &Path, depth: usize) -> Result<()> {
+        let mut entries = fs::read_dir(path)?
+            .map(|entry| entry.map(|entry| entry.path()))
+            .collect::<std::io::Result<Vec<_>>>()?;
+        entries.sort();
+        for entry in entries {
+            bytes(hash, entry.file_name().unwrap_or_default().as_encoded_bytes());
+            if entry.is_dir() {
+                hash.update([0]);
+                if depth < 6 { walk(hash, &entry, depth + 1)?; }
+            } else {
+                hash.update([1]);
+                hash.update(fs::metadata(&entry)?.len().to_le_bytes());
+            }
+        }
+        Ok(())
+    }
+    let mut hash = Sha256::new();
+    configuration(&mut hash, &voice.configuration)?;
+    hash.update(b"openv7-render-v1");
+    bytes(&mut hash, voice.voice_type.as_bytes());
+    walk(&mut hash, &voice.bank, 0)?;
+    Ok(super::hex(&hash.finalize()))
+}
+
 pub(crate) fn standard(voice: &StdVoice) -> Result<String> {
     let mut hash = Sha256::new();
     configuration(&mut hash, &voice.configuration)?;

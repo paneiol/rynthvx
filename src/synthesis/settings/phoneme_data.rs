@@ -30,6 +30,7 @@ impl PhonemeVersion {
     }}
     pub fn family(family:VoiceFamily,flat:bool,revision:VoiceRevision)->Option<Self> {match family {
         VoiceFamily::R1Std=>Some(Self::R1Std),VoiceFamily::R2Std=>Some(Self::R2Std),
+        VoiceFamily::Vocaloid7=>None,
         VoiceFamily::Sv1 if flat=>Some(Self::R2AiFlat),
         VoiceFamily::Sv1=>Some(Self::R2Ai),VoiceFamily::Sv2Compatible=>Some(Self::R3Ai),
         VoiceFamily::Sv2 if revision==VoiceRevision::beta(204,1)=>Some(Self::R3Ai2Beta2041),

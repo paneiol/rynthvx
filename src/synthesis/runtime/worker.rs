@@ -5,6 +5,7 @@ mod scheduling;
 mod state;
 mod visuals;
 mod standard;
+mod vocaloid7;
 pub(super) mod diagnostics;
 #[cfg(feature="acoustic-diagnostic")]
 pub use scheduling::diagnostic as scheduling_diagnostic;

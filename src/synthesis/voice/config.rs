@@ -202,6 +202,12 @@ impl VoiceConfiguration {
             _uninterpreted:BTreeMap::new()}
     }
 
+    pub(super) fn vocaloid7(name:String,version:String,vendor:String,language:String)->Self {
+        let mut configuration=Self::standard(VoiceFamily::Vocaloid7,name,version,vendor,language);
+        configuration.parser_scope="VOCALOID7 voice bank manifest";
+        configuration
+    }
+
     pub(super) fn from_materialized(name:String,version:String,vendor:String,language:String,f0:f32)->Result<Self> {
         let mut fields=BTreeMap::from([
             (".type".into(),"mu".into()),("f0model-configs".into(),"_ _ _ _ _ _ _ _".into()),
@@ -229,8 +235,9 @@ impl VoiceConfiguration {
 
     /// Reapplies fields captured by [`Self::extras`] after a cache round-trip.
     pub(crate) fn restore_extras(&mut self, extras: ConfigurationExtras) {
-        const SCOPES: [&str; 3] = [
+        const SCOPES: [&str; 4] = [
             "RynthVX standard voice profile",
+            "VOCALOID7 voice bank manifest",
             "model-version 1/2 key-space-value grammar with R3 vocal-mode overrides",
             "SV1 AI NOFS public metadata; DDS model family",
         ];

@@ -63,6 +63,7 @@ pub(super) fn load(path: &Path) -> Result<VoiceInventory> {
     };
     let mut inventory = VoiceInventory {
         standard:None,
+        vocaloid7:None,
         database_id: nofs::database_id(path)?,
         directory: archive.path,
         display_name: description.configuration.name.clone(),

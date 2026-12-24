@@ -234,7 +234,7 @@ pub(super) fn expression(app: &mut App, ui: &mut Ui) {
             app,
             ui,
             selected,
-            enabled && !crate::ui::phoneme_candidates::standard_voice(app),
+            enabled && !crate::ui::phoneme_candidates::standard_voice(app) && !is_vocaloid7(app),
         );
     }
     if let Some(selection) = selected.filter(|selection| selection.mode != Some(NoteMode::Singing))
@@ -296,13 +296,20 @@ fn editable(app: &App, ui: &Ui) -> bool {
         && ui.input(|input| input.focused)
 }
 
+fn is_vocaloid7(app: &App) -> bool {
+    app.voice_selection()
+        .and_then(|voice| app.synthesis.library.entry(&voice))
+        .and_then(|entry| entry.family)
+        .is_some_and(VoiceFamily::is_vocaloid7)
+}
+
 fn uses_native_voice(app: &App) -> bool {
     app.voice_selection()
         .and_then(|voice| app.synthesis.library.entry(&voice))
         .is_some_and(|entry| {
             matches!(
                 entry.family,
-                Some(VoiceFamily::Sv1 | VoiceFamily::R1Std | VoiceFamily::R2Std)
+                Some(VoiceFamily::Sv1 | VoiceFamily::R1Std | VoiceFamily::R2Std | VoiceFamily::Vocaloid7)
             )
         })
 }
@@ -322,7 +329,7 @@ fn supports_rap(app: &App) -> bool {
         return true;
     };
     match entry.family {
-        Some(VoiceFamily::R1Std | VoiceFamily::R2Std) => false,
+        Some(VoiceFamily::R1Std | VoiceFamily::R2Std | VoiceFamily::Vocaloid7) => false,
         Some(VoiceFamily::Sv1) => app
             .voice_inventory()
             .and_then(|inventory| inventory.configuration.as_ref())

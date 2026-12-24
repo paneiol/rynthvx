@@ -48,7 +48,7 @@ fn unavailable_at(
         return Some(crate::i18n::t("Pitch retakes are unavailable in Manual mode"));
     }
     let reason = match voice_family(app, target) {
-        Some(VoiceFamily::R1Std | VoiceFamily::R2Std) => {
+        Some(VoiceFamily::R1Std | VoiceFamily::R2Std | VoiceFamily::Vocaloid7) => {
             Some(crate::i18n::t("This voice does not support AI retakes"))
         }
         Some(VoiceFamily::Sv2) => None,
