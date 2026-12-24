@@ -23,7 +23,13 @@ pub fn content(app: &mut App, ui: &mut Ui) {
     let mut state = ctx
         .data_mut(|data| data.get_temp::<State>(id))
         .unwrap_or_default();
-    body(app, ui, &mut state);
+    ScrollArea::vertical()
+        .id_salt(("product-manager", "instruments-scroll"))
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            body(app, ui, &mut state);
+        });
     ctx.data_mut(|data| data.insert_temp(id, state));
 }
 

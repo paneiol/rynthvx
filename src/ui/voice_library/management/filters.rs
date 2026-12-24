@@ -7,7 +7,7 @@ use crate::{
 use eframe::egui::*;
 use std::collections::BTreeSet;
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub(super) struct Filters {
     kind: String,
     language: String,

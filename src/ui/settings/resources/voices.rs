@@ -3,7 +3,7 @@ use crate::{app::App, i18n::t};
 use eframe::egui::*;
 
 pub(super) fn show(app: &mut App, ui: &mut Ui) {
-    let can_rescan = !app.synthesis.library.is_scanning() && app.synthesis.library.settings.has_databases();
+    let can_rescan = !app.synthesis.library.is_refreshing() && app.synthesis.library.settings.has_databases();
     let (mut add, mut rescan) = (false, false);
     let open = section(ui, "voices", t("Voices"), true, |ui| {
         add = text_button(ui, t("+ Add Folder"), true);
@@ -13,7 +13,7 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
         crate::ui::voice_library::add_source(app, ui.ctx());
     }
     if rescan {
-        app.synthesis.rescan_voices();
+        app.synthesis.refresh_voices();
     }
     if !open {
         return;

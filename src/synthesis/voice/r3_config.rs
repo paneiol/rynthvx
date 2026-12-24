@@ -1,12 +1,12 @@
 use super::{Result, VoiceError};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 // SV2 Studio 2.3.1, ff660, ffb90, 100560, 100aa0 and 1013a0.
 // An absent override leaves the model/session default intact.
-#[derive(Clone, Debug, Default, Serialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub(crate) struct Settings {
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub modes: BTreeMap<String, Mode>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub duration_temperature: Option<f32>,
@@ -190,7 +190,7 @@ impl Settings {
     }
 }
 
-#[derive(Clone, Debug, Serialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub(crate) struct Mode {
     pub name: String,
     pub scale_f0: f32,

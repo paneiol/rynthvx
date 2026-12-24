@@ -10,6 +10,86 @@ use crate::{
 };
 use eframe::egui::*;
 
+/// Inner content height of a collapsed card (before the product frame margin).
+fn content_height(compact: bool) -> f32 {
+    if compact { 152.0 } else { 88.0 }
+}
+
+/// Both sides of the product frame margin (the frame adds it horizontally
+/// and vertically).
+const FRAME_MARGIN: f32 = crate::ui::resource_manager::PRODUCT_MARGIN * 2.0;
+const ROW_SPACING: f32 = 16.0;
+/// Height assumed for an expanded card until it has been laid out once.
+const EXPANDED_ESTIMATE: f32 = 560.0;
+/// Extra rows rendered above and below the viewport so popups anchored to a
+/// card and smooth scrolling do not pop in late.
+const OVERSCAN: f32 = 240.0;
+
+/// Draws only the product cards intersecting the scroll viewport. Collapsed
+/// cards have a fixed height; the expanded card's height is measured when it
+/// is laid out and cached in `state` for positioning the rows below it.
+pub(super) fn list(
+    app: &mut App,
+    ui: &mut Ui,
+    entries: &[VoiceCatalogEntry],
+    state: &mut State,
+    viewport: Rect,
+) {
+    if entries.is_empty() {
+        return;
+    }
+    let width = ui.available_width();
+    // This matches `ui.available_width()` inside the product frame in `show`.
+    let compact = width - FRAME_MARGIN < 620.0;
+    let base = content_height(compact) + FRAME_MARGIN;
+    let list_top_scroll = ui.cursor().top() - ui.max_rect().top();
+    let expanded = state.expanded.as_deref();
+    let expanded_height = state.expanded_height.as_ref();
+    let heights: Vec<f32> = entries
+        .iter()
+        .map(|entry| {
+            if expanded == Some(entry.database_id.as_str()) {
+                expanded_height
+                    .filter(|(id, _)| id == &entry.database_id)
+                    .map_or(EXPANDED_ESTIMATE, |(_, height)| *height)
+            } else {
+                base
+            }
+        })
+        .collect();
+    let total: f32 = heights.iter().sum::<f32>()
+        + ROW_SPACING * entries.len().saturating_sub(1) as f32;
+    let (list_rect, _) = ui.allocate_exact_size(vec2(width, total), Sense::hover());
+    let visible_top = viewport.min.y - list_top_scroll - OVERSCAN;
+    let visible_bottom = viewport.max.y - list_top_scroll + OVERSCAN;
+    let mut y = 0.0;
+    for (index, entry) in entries.iter().enumerate() {
+        let predicted = heights[index];
+        if y + predicted >= visible_top && y <= visible_bottom {
+            let rect =
+                Rect::from_min_size(list_rect.min + vec2(0.0, y), vec2(width, predicted));
+            let mut row = ui.new_child(
+                UiBuilder::new()
+                    .id(ui.id().with(("voice-row", index)))
+                    .max_rect(rect),
+            );
+            show(app, &mut row, entry, state);
+            let actual = row.min_rect().height().max(1.0);
+            let expanded_now = state.expanded.as_deref() == Some(entry.database_id.as_str());
+            if expanded_now && (actual - predicted).abs() > 0.5 {
+                state.expanded_height = Some((entry.database_id.clone(), actual));
+            }
+            if (actual - predicted).abs() > 0.5 {
+                ui.ctx().request_repaint();
+            }
+            y += actual;
+        } else {
+            y += predicted;
+        }
+        y += ROW_SPACING;
+    }
+}
+
 pub(super) fn show(app: &mut App, ui: &mut Ui, entry: &VoiceCatalogEntry, state: &mut State) {
     ui.push_id((entry.product_key(), "voice-product"), |ui| {
         crate::ui::resource_manager::product(ui, |ui| {

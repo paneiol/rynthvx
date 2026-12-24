@@ -35,7 +35,7 @@ mod tensor;
 mod tree;
 
 pub use catalog::{VoiceArtwork, VoiceAvailability, VoiceCatalog, VoiceCatalogEntry, VoiceProductKey};
-pub use config::{Sv1F0ModelConfig, Sv1VoiceFeatures, VoiceConfiguration};
+pub use config::{ConfigurationExtras, Sv1F0ModelConfig, Sv1VoiceFeatures, VoiceConfiguration};
 pub use duration_frontend::{DURATION_ROOT_TYPE_ID, DurationConfiguration};
 pub use family::VoiceFamily;
 pub use inventory::VoiceInventory;

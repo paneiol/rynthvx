@@ -1,9 +1,46 @@
 use super::super::{super::paths, State, catalog};
 use crate::{
     app::App,
-    synthesis::{runtime::VoiceState, voice::VoiceCatalogEntry},
+    synthesis::{runtime::VoiceState, settings::VoiceSelection, voice::VoiceCatalogEntry},
 };
 use eframe::egui::*;
+use std::{collections::BTreeMap, sync::{Arc, Mutex}};
+
+/// Whether phonetic data for this voice is configured or discoverable.
+/// Discovery touches the filesystem across all scan roots, so the answer is
+/// cached per library generation instead of being checked for every visible
+/// card on every frame.
+fn phoneme_ready(app: &App, ctx: &Context, entry: &VoiceCatalogEntry) -> bool {
+    #[derive(Default)]
+    struct Cache {
+        generation: u64,
+        ready: BTreeMap<VoiceSelection, bool>,
+    }
+    let id = Id::new("voice-manager-phoneme-cache");
+    let cache = ctx.data_mut(|data| {
+        data.get_temp::<Arc<Mutex<Cache>>>(id).unwrap_or_else(|| {
+            let cache = Arc::new(Mutex::new(Cache::default()));
+            data.insert_temp(id, cache.clone());
+            cache
+        })
+    });
+    let generation = app.synthesis.library.generation();
+    let selection = entry.selection();
+    if let Ok(mut cache) = cache.lock() {
+        if cache.generation != generation {
+            cache.generation = generation;
+            cache.ready.clear();
+        }
+        if let Some(&ready) = cache.ready.get(&selection) {
+            return ready;
+        }
+        let ready = app.synthesis.library.settings.phoneme_directory(entry).is_some();
+        cache.ready.insert(selection, ready);
+        ready
+    } else {
+        app.synthesis.library.settings.phoneme_directory(entry).is_some()
+    }
+}
 
 pub(super) fn primary(
     app: &mut App,
@@ -19,12 +56,7 @@ pub(super) fn primary(
     let problem =
         matches!(voice, VoiceState::Loaded(_)) && app.synthesis.voice_error(&key).is_some();
     let loaded = matches!(voice, VoiceState::Loaded(_)) && !problem;
-    let missing_dictionary = app
-        .synthesis
-        .library
-        .settings
-        .phoneme_directory(entry)
-        .is_none();
+    let missing_dictionary = !phoneme_ready(app, ui.ctx(), entry);
     let label = crate::i18n::t("Load Voice");
     let enabled = stable
         && entry.availability.is_loadable()
@@ -83,7 +115,7 @@ pub(super) fn menu(
         }
         ui.separator();
         let removal = crate::ui::product_removal::Kind::Voice;
-        if ui.add_enabled(!app.synthesis.library.is_scanning() && !crate::ui::product_removal::busy(ui.ctx()),
+        if ui.add_enabled(!app.synthesis.library.is_refreshing() && !crate::ui::product_removal::busy(ui.ctx()),
             Button::new(removal.menu_label())).clicked()
         {
             request_removal(app, ui.ctx(), entry);

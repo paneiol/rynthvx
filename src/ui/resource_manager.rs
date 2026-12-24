@@ -68,13 +68,7 @@ pub fn dialog<T>(
                 rect.max - vec2(margin, 16.),
             );
             let mut body = child(ui, body, (id, "content"));
-            ScrollArea::vertical()
-                .id_salt((id, "scroll"))
-                .auto_shrink([false, false])
-                .show(&mut body, |ui| {
-                    ui.set_width(ui.available_width());
-                    content(data, ui);
-                });
+            content(data, &mut body);
         });
     close || (modal.is_top_modal && !modal.any_popup_open && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)))
 }
@@ -173,16 +167,60 @@ pub fn search(ui: &mut Ui, query: &mut String, width: f32, hint: &str) {
         }
     }
 }
+pub const PRODUCT_MARGIN: f32 = 20.0;
 pub fn product<R>(ui: &mut Ui, content: impl FnOnce(&mut Ui) -> R) -> R {
     Frame::new()
         .fill(CARD)
         .corner_radius(13)
-        .inner_margin(20)
+        .inner_margin(PRODUCT_MARGIN)
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             content(ui)
         })
         .inner
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn product_frame_height_matches_virtualized_row_constants() {
+        for (width, inner_height, compact) in
+            [(600.0, 152.0, true), (800.0, 88.0, false)]
+        {
+            let ctx = Context::default();
+            let mut measured = 0.0;
+            let mut output = ctx.run_ui(RawInput::default(), |ui| {
+                ui.allocate_ui_with_layout(
+                    vec2(width, 400.0),
+                    Layout::top_down(Align::Min),
+                    |ui| {
+                        let spacing = ui.spacing().item_spacing.y;
+                        let before = ui.cursor().top();
+                        product(ui, |ui| {
+                            let compact_now = ui.available_width() < 620.0;
+                            assert_eq!(compact_now, compact);
+                            ui.allocate_exact_size(
+                                vec2(
+                                    ui.available_width(),
+                                    if compact_now { 152.0 } else { 88.0 },
+                                ),
+                                Sense::hover(),
+                            );
+                        });
+                        measured = ui.cursor().top() - before - spacing;
+                    },
+                );
+            });
+            output.textures_delta.clear();
+            let expected = inner_height + PRODUCT_MARGIN * 2.0;
+            assert!(
+                (measured - expected).abs() < 0.01,
+                "width {width}: measured {measured}, expected {expected}"
+            );
+        }
+    }
 }
 pub fn toolbar_style(ui: &mut Ui) {
     ui.spacing_mut().interact_size.y = 36.;

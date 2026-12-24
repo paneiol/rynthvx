@@ -1,4 +1,4 @@
-use super::{Runtime, events::WakeOnExit};
+use super::{Runtime, events::WakeOnExit, voice_cache};
 use crate::synthesis::{
     advanced_dictionary::{self, ResourceModel, registry as dictionaries},
     settings::{SynthesisSettings, VoiceSelection},
@@ -105,16 +105,27 @@ pub struct VoiceLibrary {
     /// Watches configured voice folders that are missing so the library
     /// refreshes by itself when the disk comes back.
     missing: MissingWatch,
+    /// Bumped whenever the catalog or the relevant settings change so views
+    /// can cache derived data (filters, phoneme availability).
+    generation: u64,
     repaint: eframe::egui::Context,
 }
 
-struct LibraryScan {
+enum LibraryScan {
+    Catalog(LibraryScanData),
+    /// The cached catalog still matches the folders on disk.
+    Unchanged,
+}
+
+struct LibraryScanData {
     catalog: VoiceCatalog,
     error: Option<String>,
     missing_roots: Vec<PathBuf>,
+    stored_roots: Vec<PathBuf>,
+    resolved_roots: Vec<PathBuf>,
 }
 
-fn scan_roots(settings: &SynthesisSettings) -> LibraryScan {
+fn scan_roots(settings: &SynthesisSettings) -> LibraryScanData {
     // Resolve saved folder bookmarks again: a removable disk may have
     // remounted at a different path since the last scan.
     crate::dialogs::restore_folder_access();
@@ -123,8 +134,12 @@ fn scan_roots(settings: &SynthesisSettings) -> LibraryScan {
     let mut entry_roots = std::collections::BTreeMap::new();
     let mut errors = Vec::new();
     let mut missing_roots = Vec::new();
+    let mut stored_roots = Vec::new();
+    let mut resolved_roots = Vec::new();
     for (index, (label, stored_root)) in settings.scan_roots().into_iter().enumerate() {
         let root = crate::dialogs::resolve_folder(&stored_root);
+        stored_roots.push(stored_root.clone());
+        resolved_roots.push(root.clone());
         match VoiceCatalog::scan(&root) {
             Ok(found) => {
                 for entry in &found.entries {
@@ -164,10 +179,12 @@ fn scan_roots(settings: &SynthesisSettings) -> LibraryScan {
             .then_with(|| left.database_id.cmp(&right.database_id))
             .then_with(|| right.revision.cmp(&left.revision))
     });
-    LibraryScan {
+    LibraryScanData {
         catalog,
         error: (!errors.is_empty()).then(|| errors.join("\n")),
         missing_roots,
+        stored_roots,
+        resolved_roots,
     }
 }
 
@@ -212,6 +229,32 @@ impl VoiceLibrary {
         };
         let invalid_settings = settings_error.is_some();
         settings.experiments.publish_ui();
+        let stored_roots: Vec<PathBuf> = settings
+            .scan_roots()
+            .into_iter()
+            .map(|(_, root)| root)
+            .collect();
+        let resolved_roots: Vec<PathBuf> = stored_roots
+            .iter()
+            .map(|root| crate::dialogs::resolve_folder(root))
+            .collect();
+        // Show the last scan right away when it matches the configured
+        // folders. A background check skips rescanning when the directory
+        // timestamps are unchanged and silently refreshes otherwise.
+        let cached = if invalid_settings || !settings.has_databases() {
+            None
+        } else {
+            voice_cache::load(&stored_roots, &resolved_roots)
+        };
+        let (catalog, catalog_error, cached_stamp, cached_missing) = match cached {
+            Some(cache) => (
+                Some(cache.catalog),
+                cache.error,
+                cache.stamp,
+                cache.missing_roots,
+            ),
+            None => (None, None, None, Vec::new()),
+        };
         let mut library = Self {
             settings,
             dictionary_sources: dictionaries::sources(),
@@ -219,17 +262,25 @@ impl VoiceLibrary {
             dictionary_catalog: None,
             dictionary_scan: None,
             dictionary_scan_error: None,
-            catalog: None,
+            catalog,
             scan: None,
-            catalog_error: None,
+            catalog_error,
             settings_error,
             invalid_settings,
             missing: MissingWatch::new(),
+            generation: 0,
             repaint: repaint.clone(),
         };
         library.scan_dictionaries(repaint.clone());
         if !invalid_settings {
-            library.rescan(repaint);
+            if library.catalog.is_some() {
+                if !cached_missing.is_empty() {
+                    library.missing.watch(cached_missing, repaint.clone());
+                }
+                library.verify_or_rescan(repaint, resolved_roots, cached_stamp);
+            } else {
+                library.rescan(repaint);
+            }
         }
         library
     }
@@ -250,7 +301,15 @@ impl VoiceLibrary {
         self.catalog.as_ref()
     }
 
+    /// True while the first catalog scan is running and no voice list is
+    /// available yet. A background verification/refresh of a cached catalog
+    /// keeps `is_scanning()` false so the UI stays usable; use
+    /// `is_refreshing()` to tell whether a scan thread is active.
     pub fn is_scanning(&self) -> bool {
+        self.scan.is_some() && self.catalog.is_none()
+    }
+
+    pub fn is_refreshing(&self) -> bool {
         self.scan.is_some()
     }
 
@@ -317,6 +376,7 @@ impl VoiceLibrary {
             Ok(()) => {
                 self.settings = settings;
                 self.settings_error = None;
+                self.generation = self.generation.wrapping_add(1);
                 true
             }
             Err(error) => {
@@ -329,27 +389,103 @@ impl VoiceLibrary {
     pub fn entry(&self, selection: &VoiceSelection) -> Option<&VoiceCatalogEntry> {
         self.catalog.as_ref()?.entry(selection)
     }
-    fn rescan(&mut self, repaint: eframe::egui::Context) {
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
 
+    /// Rescans from scratch and empties the catalog. Used when settings
+    /// changed, so the old list may no longer be valid.
+    fn rescan(&mut self, repaint: eframe::egui::Context) {
+        self.rescan_with(repaint, false);
+    }
+
+    /// Rescans in the background while the current catalog stays visible.
+    /// The new result replaces it when the scan finishes.
+    pub fn refresh(&mut self, repaint: eframe::egui::Context) {
+        self.rescan_with(repaint, true);
+    }
+
+    fn rescan_with(&mut self, repaint: eframe::egui::Context, keep_catalog: bool) {
         self.scan = None;
-        self.catalog = None;
         self.catalog_error = None;
         self.missing.reset();
-        if self.invalid_settings {
+        if self.invalid_settings || !self.settings.has_databases() {
+            self.catalog = None;
             return;
         }
-        if !self.settings.has_databases() {
-            return;
+        if !keep_catalog {
+            self.catalog = None;
         }
+        self.spawn_scan(repaint);
+    }
+
+    fn spawn_scan(&mut self, repaint: eframe::egui::Context) {
         let settings = self.settings.clone();
         let (tx, rx) = mpsc::sync_channel(1);
         match thread::Builder::new()
             .name("voice-library-scan".into())
             .spawn(move || {
                 let _wake = WakeOnExit(repaint);
-                let sender = tx;
+                // Fingerprint before scanning so a folder changed during the
+                // scan is detected on the next launch instead of being missed.
+                let before: Vec<PathBuf> = settings
+                    .scan_roots()
+                    .into_iter()
+                    .map(|(_, root)| crate::dialogs::resolve_folder(&root))
+                    .collect();
+                let stamp = voice_cache::fingerprint(&before);
                 let result = scan_roots(&settings);
-                let _ = sender.send(result);
+                voice_cache::store(
+                    &result.catalog,
+                    result.error.as_deref(),
+                    &result.missing_roots,
+                    &result.stored_roots,
+                    &result.resolved_roots,
+                    stamp,
+                );
+                let _ = tx.send(LibraryScan::Catalog(result));
+            }) {
+            Ok(_) => self.scan = Some(rx),
+            Err(error) => self.catalog_error = Some(format!("Could not start voice scanning: {error}")),
+        }
+    }
+
+    /// Checks the cached catalog's directory fingerprint off the UI thread.
+    /// When nothing changed the cached catalog is reused without scanning;
+    /// otherwise a full scan silently refreshes it.
+    fn verify_or_rescan(
+        &mut self,
+        repaint: eframe::egui::Context,
+        resolved_roots: Vec<PathBuf>,
+        stamp: Option<Vec<voice_cache::RootStamp>>,
+    ) {
+        let Some(stamp) = stamp else {
+            self.spawn_scan(repaint);
+            return;
+        };
+        let settings = self.settings.clone();
+        let (tx, rx) = mpsc::sync_channel(1);
+        match thread::Builder::new()
+            .name("voice-library-verify".into())
+            .spawn(move || {
+                let _wake = WakeOnExit(repaint);
+                // This fingerprint was taken before the rescan, so it is also
+                // the one stored with the refreshed catalog.
+                let now = voice_cache::fingerprint(&resolved_roots);
+                if now.as_ref() == Some(&stamp) {
+                    let _ = tx.send(LibraryScan::Unchanged);
+                    return;
+                }
+                let result = scan_roots(&settings);
+                voice_cache::store(
+                    &result.catalog,
+                    result.error.as_deref(),
+                    &result.missing_roots,
+                    &result.stored_roots,
+                    &result.resolved_roots,
+                    now,
+                );
+                let _ = tx.send(LibraryScan::Catalog(result));
             }) {
             Ok(_) => self.scan = Some(rx),
             Err(error) => self.catalog_error = Some(format!("Could not start voice scanning: {error}")),
@@ -360,12 +496,16 @@ impl VoiceLibrary {
         let mut changed = false;
         if let Some(scan) = &self.scan {
             match scan.try_recv() {
-                Ok(result) => {
+                Ok(LibraryScan::Catalog(result)) => {
                     self.scan = None;
                     self.catalog = Some(result.catalog);
                     self.catalog_error = result.error;
                     self.missing.watch(result.missing_roots, self.repaint.clone());
+                    self.generation = self.generation.wrapping_add(1);
                     changed = true;
+                }
+                Ok(LibraryScan::Unchanged) => {
+                    self.scan = None;
                 }
                 Err(TryRecvError::Disconnected) => {
                     self.scan = None;
@@ -589,6 +729,11 @@ impl Runtime {
     pub fn rescan_voices(&mut self) {
         self.clear_voices();
         self.library.rescan(self.repaint.clone());
+    }
+    /// User-initiated refresh: keep the current catalog and loaded voices while
+    /// the scan runs; a new catalog replaces them when it arrives.
+    pub fn refresh_voices(&mut self) {
+        self.library.refresh(self.repaint.clone());
     }
     pub(super) fn poll_library(&mut self) {
         if self.library.finish_dictionary_scan() {

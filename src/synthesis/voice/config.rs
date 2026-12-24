@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::{Result, VoiceError, VoiceFamily, archive::ResourceId};
 
@@ -8,7 +8,7 @@ pub(super) const CONFIGURATION_ID: ResourceId = ResourceId([
     0x21, 0x19, 0x4a, 0xe9, 0x56, 0x77, 0x3e, 0x78, 0x8d, 0x0e, 0x8c, 0xe2, 0xd3, 0x26, 0xbc, 0x44,
 ]);
 
-#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Sv1F0ModelConfig {
     pub temperature: f32,
     pub position_scale: f32,
@@ -118,7 +118,7 @@ impl Sv1F0ModelConfig {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Sv1VoiceFeatures {
     pub f0_vibmod: bool,
     pub f0_orn: bool,
@@ -156,7 +156,16 @@ fn parse_rap_languages(raw: &str) -> Vec<String> {
         .collect()
 }
 
-#[derive(Clone, Debug, Serialize)]
+/// Serde-skipped parts of [`VoiceConfiguration`], persisted by the catalog cache.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct ConfigurationExtras {
+    parser_scope: String,
+    available_styles: Vec<String>,
+    styles_declared: bool,
+    uninterpreted: BTreeMap<String, String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct VoiceConfiguration {
     pub(crate) r3: super::r3_config::Settings,
     pub family: VoiceFamily,
@@ -170,7 +179,7 @@ pub struct VoiceConfiguration {
     pub default_language: String,
     pub supported_languages: Vec<String>,
     pub styles: Vec<String>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub hidden_styles: Vec<String>,
     #[serde(skip)]
     available_styles: Vec<String>,
@@ -178,6 +187,7 @@ pub struct VoiceConfiguration {
     styles_declared: bool,
     pub speakers: Vec<super::Speaker>,
     pub additional_fields: usize,
+    #[serde(skip_deserializing)]
     pub parser_scope: &'static str,
     #[serde(skip)]
     _uninterpreted: BTreeMap<String, String>,
@@ -206,6 +216,31 @@ impl VoiceConfiguration {
     pub fn additional_metadata(&self) -> &BTreeMap<String, String> { &self._uninterpreted }
 
     pub fn has_declared_vocal_modes(&self) -> bool { self.styles_declared }
+
+    /// Snapshot of the serde-skipped fields, so the catalog cache can restore them.
+    pub(crate) fn extras(&self) -> ConfigurationExtras {
+        ConfigurationExtras {
+            parser_scope: self.parser_scope.to_owned(),
+            available_styles: self.available_styles.clone(),
+            styles_declared: self.styles_declared,
+            uninterpreted: self._uninterpreted.clone(),
+        }
+    }
+
+    /// Reapplies fields captured by [`Self::extras`] after a cache round-trip.
+    pub(crate) fn restore_extras(&mut self, extras: ConfigurationExtras) {
+        const SCOPES: [&str; 3] = [
+            "RynthVX standard voice profile",
+            "model-version 1/2 key-space-value grammar with R3 vocal-mode overrides",
+            "SV1 AI NOFS public metadata; DDS model family",
+        ];
+        if let Some(scope) = SCOPES.iter().copied().find(|scope| *scope == extras.parser_scope) {
+            self.parser_scope = scope;
+        }
+        self.available_styles = extras.available_styles;
+        self.styles_declared = extras.styles_declared;
+        self._uninterpreted = extras.uninterpreted;
+    }
 
     pub fn vocal_mode_names(&self) -> &[String] {
         &self.available_styles
@@ -421,6 +456,23 @@ mod mode_catalog_tests {
         assert!(!config.styles.iter().any(|name| name == "Soft"));
         assert_eq!(config.hidden_styles, ["Soft"]);
         assert_eq!(config.vocal_mode_names(), ["Breathy", "Resonant", "Soulful", "Powerful", "Soft"]);
+    }
+
+    #[test]
+    fn serde_skipped_fields_survive_a_cache_round_trip() {
+        let mut config = configuration(2, Some("Breathy,Resonant")).unwrap();
+        config.resolve_embedded_styles(&basis()).unwrap();
+        let extras = serde_json::to_string(&config.extras()).unwrap();
+        let json = serde_json::to_string(&config).unwrap();
+        let mut restored: VoiceConfiguration = serde_json::from_str(&json).unwrap();
+        assert!(restored.vocal_mode_names().is_empty());
+        restored.restore_extras(serde_json::from_str(&extras).unwrap());
+        assert_eq!(restored.vocal_mode_names(), config.vocal_mode_names());
+        assert_eq!(restored.parser_scope, config.parser_scope);
+        assert_eq!(restored.has_declared_vocal_modes(), config.has_declared_vocal_modes());
+        assert_eq!(restored.additional_metadata(), config.additional_metadata());
+        assert_eq!(restored.styles, config.styles);
+        assert_eq!(restored.hidden_styles, config.hidden_styles);
     }
 
     #[test]

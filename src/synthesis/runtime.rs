@@ -16,6 +16,7 @@ mod routing;
 mod rocoflex;
 mod transport;
 mod visuals;
+mod voice_cache;
 mod voices;
 mod worker;
 mod diagnostics;

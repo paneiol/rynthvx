@@ -14,13 +14,13 @@ use std::{
 };
 
 use rayon::prelude::*;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::{Result, VoiceFamily, VoiceRevision};
 use metadata::MetadataIndex;
 pub use artwork::VoiceArtwork;
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum VoiceAvailability {
 
     Loadable,
@@ -45,7 +45,7 @@ impl VoiceAvailability {
     }
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct VoiceCatalogEntry {
     pub configuration: Option<super::config::VoiceConfiguration>,
     pub database_id: String,
@@ -55,9 +55,9 @@ pub struct VoiceCatalogEntry {
     pub directory: PathBuf,
     pub display_name: String,
     pub vendor: String,
-    #[serde(skip)]
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub localized_names: std::collections::BTreeMap<String, String>,
-    #[serde(skip)]
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub localized_vendors: std::collections::BTreeMap<String, String>,
     pub genres: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -78,7 +78,7 @@ impl VoiceCatalogEntry {
     }
 }
 
-#[derive(Clone, Debug, Default, Serialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct VoiceCatalog {
     pub entries: Vec<VoiceCatalogEntry>,
     pub warnings: Vec<String>,

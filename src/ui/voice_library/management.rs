@@ -19,6 +19,9 @@ struct State {
     filter_open: bool,
     versions: BTreeMap<crate::synthesis::voice::VoiceProductKey, crate::synthesis::settings::VoiceSelection>,
     expanded: Option<String>,
+    /// Measured outer height of the expanded card so the virtualized list can
+    /// position the rows after it without laying them out.
+    expanded_height: Option<(String, f32)>,
     root: Option<PathBuf>,
     sv1_root: Option<PathBuf>,
 }
@@ -43,54 +46,58 @@ pub fn content(app: &mut App, ui: &mut Ui) {
 }
 
 fn show(app: &mut App, ui: &mut Ui, state: &mut State) {
-    toolbar::show(app, ui, state);
-    ui.add_space(28.0);
-    crate::ui::library_install::banner(app, ui);
-    let entries = catalog::entries(app, state);
-    if app.synthesis.library.is_scanning() {
-        ui.horizontal(|ui| {
-            ui.spinner();
-            text(ui, crate::i18n::t("Scanning voices..."));
-        });
-        return;
-    }
-    if let Some(error) = app.synthesis.library.settings_error() {
-        error_label(ui, crate::i18n::t("Could not read voice list"));
-        ui.collapsing(crate::i18n::t("Show Cause"), |ui| error_label(ui, error));
-        ui.menu_button(crate::i18n::t("Select Voice Directory..."), |ui| {
-            paths::directory_menu(app, ui)
-        });
-        return;
-    }
-    if let Some(error) = app.synthesis.library.catalog_error() {
-        error_label(
-            ui,
-            if app
-                .synthesis
-                .library
-                .catalog()
-                .is_some_and(|catalog| !catalog.entries.is_empty())
-            {
-                crate::i18n::t("Some voice directories could not be read")
+    ScrollArea::vertical()
+        .id_salt(("product-manager", "voices-scroll"))
+        .auto_shrink([false, false])
+        .show_viewport(ui, |ui, viewport| {
+            ui.set_width(ui.available_width());
+            toolbar::show(app, ui, state);
+            ui.add_space(28.0);
+            crate::ui::library_install::banner(app, ui);
+            if app.synthesis.library.is_scanning() {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    text(ui, crate::i18n::t("Scanning voices..."));
+                });
+                return;
+            }
+            if let Some(error) = app.synthesis.library.settings_error() {
+                error_label(ui, crate::i18n::t("Could not read voice list"));
+                ui.collapsing(crate::i18n::t("Show Cause"), |ui| error_label(ui, error));
+                ui.menu_button(crate::i18n::t("Select Voice Directory..."), |ui| {
+                    paths::directory_menu(app, ui)
+                });
+                return;
+            }
+            if let Some(error) = app.synthesis.library.catalog_error() {
+                error_label(
+                    ui,
+                    if app
+                        .synthesis
+                        .library
+                        .catalog()
+                        .is_some_and(|catalog| !catalog.entries.is_empty())
+                    {
+                        crate::i18n::t("Some voice directories could not be read")
+                    } else {
+                        crate::i18n::t("Could not read voice directory")
+                    },
+                );
+                ui.collapsing(crate::i18n::t("Show Cause"), |ui| error_label(ui, error));
+                ui.menu_button(crate::i18n::t("Select Voice Directory..."), |ui| {
+                    paths::directory_menu(app, ui)
+                });
+                ui.add_space(12.0);
+            }
+            feedback::scan_notices(app, ui);
+            let entries = catalog::entries(app, state, ui.ctx());
+            if entries.is_empty() {
+                empty(app, ui, state);
             } else {
-                crate::i18n::t("Could not read voice directory")
-            },
-        );
-        ui.collapsing(crate::i18n::t("Show Cause"), |ui| error_label(ui, error));
-        ui.menu_button(crate::i18n::t("Select Voice Directory..."), |ui| {
-            paths::directory_menu(app, ui)
+                ui.spacing_mut().item_spacing.y = 16.0;
+                cards::list(app, ui, &entries, state, viewport);
+            }
         });
-        ui.add_space(12.0);
-    }
-    feedback::scan_notices(app, ui);
-    if entries.is_empty() {
-        empty(app, ui, state);
-    } else {
-        ui.spacing_mut().item_spacing.y = 16.0;
-        for entry in &entries {
-            cards::show(app, ui, entry, state);
-        }
-    }
 }
 
 fn empty(app: &mut App, ui: &mut Ui, state: &mut State) {

@@ -1,4 +1,4 @@
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::{PreparedTree, Result, TensorStorage, VoiceError};
 
@@ -9,7 +9,7 @@ pub(crate) const LIST_TYPE: [u8; 16] = [
     0x48, 0xe2, 0xd2, 0x83, 0xee, 0xc6, 0x08, 0x1c, 0xb5, 0x6f, 0x7f, 0xb7, 0x9b, 0x51, 0xb9, 0xc3,
 ];
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Speaker {
     pub id: usize,
     pub name: String,

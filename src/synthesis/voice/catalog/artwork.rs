@@ -1,5 +1,10 @@
 use serde::Serialize;
-use std::{fs::File, io::Read, path::PathBuf, sync::Arc};
+use std::{
+    fs::File,
+    io::Read,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 const MAX_ARTWORK_BYTES: u64 = 64 * 1024 * 1024;
 
@@ -70,6 +75,37 @@ impl<'de> serde::Deserialize<'de> for VoiceArtwork {
 }
 
 impl VoiceArtwork {
+    /// Copies the artwork into the catalog cache directory so the persisted
+    /// catalog can be reloaded through a local validated file without touching
+    /// external disks or unpacking banks again. Returns `None` if the image
+    /// cannot be written (the cache then omits that image).
+    pub(crate) fn persist(&self, directory: &Path) -> Option<Self> {
+        let (uri, bytes) = match self {
+            Self::File { uri, bytes, .. } | Self::Embedded { uri, bytes } => (uri, bytes),
+        };
+        let name = uri.strip_prefix("bytes://voice-artwork/")?;
+        if name.is_empty()
+            || !name.ends_with(".png")
+            || !name[..name.len() - 4].bytes().all(|byte| byte.is_ascii_hexdigit())
+        {
+            return None;
+        }
+        let path = directory.join(name);
+        let ready = matches!(
+            Self::from_file(path.clone()),
+            Ok(Self::File { uri: existing, .. }) if existing == *uri
+        ) || (std::fs::create_dir_all(directory).is_ok()
+                && crate::storage::atomic_write(&path, bytes).is_ok());
+        if !ready {
+            return None;
+        }
+        Some(Self::File {
+            path,
+            uri: uri.clone(),
+            bytes: bytes.clone(),
+        })
+    }
+
     pub fn from_file(path: PathBuf) -> super::Result<Self> {
         let mut file = File::open(&path)?;
         let metadata = file.metadata()?;

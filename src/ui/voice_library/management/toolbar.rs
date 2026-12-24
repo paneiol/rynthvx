@@ -69,13 +69,17 @@ fn install(app: &mut App, ui: &mut Ui) {
 fn sorting(ui: &mut Ui, state: &mut State, _reverse: bool) { crate::ui::resource_manager::sorting(ui,&mut state.sort); }
 
 fn refresh(app: &mut App, ui: &mut Ui) {
+    let refreshing = app.synthesis.library.is_refreshing();
+    if refreshing && !app.synthesis.library.is_scanning() {
+        ui.spinner();
+    }
     if ui
         .add_enabled(
-            !app.synthesis.library.is_scanning() && app.synthesis.library.settings.has_databases(),
+            !refreshing && app.synthesis.library.settings.has_databases(),
             Button::new(crate::i18n::t("Refresh")).min_size(vec2(52.0, 36.0)),
         )
         .clicked()
     {
-        app.synthesis.rescan_voices();
+        app.synthesis.refresh_voices();
     }
 }
