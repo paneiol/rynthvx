@@ -97,7 +97,10 @@ impl Runtime {
             let worker = (|| {
                 let entry = self.library.entry(&key).ok_or("The voice is not in the current directory")?;
                 let directory = crate::dialogs::resolve_folder(&entry.directory);
-                if !directory.is_dir() {
+                let vocaloid7 = entry.family.is_some_and(crate::synthesis::voice::VoiceFamily::is_vocaloid7);
+                // A multi-voice-type VOCALOID7 entry points at a virtual
+                // `<bank>/<voice type>` path; only its bank exists on disk.
+                if !directory.is_dir() && !(vocaloid7 && crate::synthesis::voice::vocaloid7::available(&directory)) {
                     return Err(format!(
                         "The voice folder for {} is not available. Reconnect the disk, then rescan voices or wait a moment for automatic refresh.",
                         entry.localized_display_name()
@@ -107,9 +110,15 @@ impl Runtime {
                     && entry.family.is_some_and(|family| family.requires_identity()) {
                     Some(self.library.r2_vocoder_source()?.ok_or_else(|| crate::i18n::t("VOCODER_OVERRIDE_REQUIRED").to_owned())?)
                 } else { None };
-                let dictionaries = self.library.settings.phoneme_directory(entry)
-                    .filter(|p| p.is_dir())
-                    .ok_or(crate::i18n::t("PHONEME_DATA_REQUIRED"))?;
+                // VOCALOID7 banks phonemize with their own G2P, so they need no
+                // RynthVX phoneme table directory.
+                let dictionaries = if vocaloid7 {
+                    std::path::PathBuf::new()
+                } else {
+                    self.library.settings.phoneme_directory(entry)
+                        .filter(|p| p.is_dir())
+                        .ok_or(crate::i18n::t("PHONEME_DATA_REQUIRED"))?
+                };
                 worker::Worker::spawn(
                     directory,
                     dictionaries,

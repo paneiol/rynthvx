@@ -76,7 +76,9 @@ constexpr std::string_view Blocks[Stages * PerStage][8] = {
 
 void axpy_generic(float a, const float* x, float* y, int n) { axpy_kernel(a, x, y, n); }
 
-#if defined(__x86_64__) || defined(__i386__)
+// Apple's clang does not provide the runtime CPU-dispatch symbols the x86
+// AVX2 probe references when linking static code into an iOS simulator binary.
+#if (defined(__x86_64__) || defined(__i386__)) && !defined(__APPLE__)
 [[gnu::target("avx2")]] void axpy_avx2(float a, const float* x, float* y, int n) { axpy_kernel(a, x, y, n); }
 
 bool cpu_has_avx2() {

@@ -34,7 +34,9 @@ void mul_add_generic(const float* packed, int rows, int cols, const float* x, fl
     mul_add_kernel<false>(packed, rows, cols, x, y);
 }
 
-#if defined(__x86_64__) || defined(__i386__)
+// Apple targets use the generic path: the x86 runtime CPU probe needs symbols
+// the iOS simulator link does not carry.
+#if (defined(__x86_64__) || defined(__i386__)) && !defined(__APPLE__)
 [[gnu::target("avx2,fma")]] void mul_add_fma(const float* packed, int rows, int cols, const float* x, float* y) {
     mul_add_kernel<true>(packed, rows, cols, x, y);
 }
@@ -56,7 +58,7 @@ PackedMatrix::PackedMatrix(std::span<const float> w, int rows, int cols)
 }
 
 void PackedMatrix::mul_add(std::span<const float> x, std::span<float> y) const {
-#if defined(__x86_64__) || defined(__i386__)
+#if (defined(__x86_64__) || defined(__i386__)) && !defined(__APPLE__)
     if (has_fma) return mul_add_fma(packed_.data(), rows_, cols_, x.data(), y.data());
 #endif
     mul_add_generic(packed_.data(), rows_, cols_, x.data(), y.data());

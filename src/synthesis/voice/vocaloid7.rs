@@ -102,6 +102,12 @@ pub(crate) fn native_voice(path:&Path)->Result<Option<V7Voice>> {
     Ok(voices(path)?.into_iter().next())
 }
 
+/// True when `path` names an installed bank, including the virtual
+/// `<bank>/<voice type>` paths used by banks with several voice types.
+pub(crate) fn available(path:&Path)->bool {
+    path.is_dir()||matches!(voices(path),Ok(voices) if !voices.is_empty())
+}
+
 /// Catalog entries for a path: one per voice type.
 pub(crate) fn native_entries(path:&Path)->Result<Option<(Vec<VoiceCatalogEntry>,Vec<String>)>> {
     let voices=voices(path)?;
@@ -174,4 +180,39 @@ impl Engine {
 }
 impl Drop for Engine {
     fn drop(&mut self) {unsafe{openv7_close(self.raw)}}
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn bank() -> PathBuf {
+        let unique = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let bank = std::env::temp_dir().join(format!("rynthvx-v7-test-{}-{unique}", std::process::id()));
+        fs::create_dir_all(&bank).unwrap();
+        fs::write(bank.join("TESTBANK.vmanifest"), concat!(
+            "Format=vocaloid/7/voice-bank-manifest.v1\nBankName=\"TestBank\"\nVersion=\"7.0.0\"\n",
+            "[[VoiceType]]\nVoiceTypeName=\"Native\"\nNModelName=\"a\"\nPModelName=\"a\"\nTModelName=\"a\"\n",
+            "NIdx=0\nPIdx=0\nParamDyn=1.0\nParamExp=1\nParamAir=1\nParamChar=1\nVibratoGain=1.0\n[[/VoiceType]]\n",
+            "[[VoiceType]]\nVoiceTypeName=\"Power\"\nNModelName=\"a\"\nPModelName=\"a\"\nTModelName=\"a\"\n",
+            "NIdx=1\nPIdx=1\nParamDyn=1.0\nParamExp=1\nParamAir=1\nParamChar=1\nVibratoGain=1.0\n[[/VoiceType]]\n",
+        )).unwrap();
+        bank
+    }
+
+    #[test]
+    fn multi_voice_type_bank_exposes_virtual_paths_that_count_as_available() {
+        let bank = bank();
+        let canonical = bank.canonicalize().unwrap();
+        let voices = voices(&bank).unwrap();
+        assert_eq!(voices.len(), 2);
+        assert_eq!(voices[1].database_id, "v7:TestBank:Power");
+        assert_eq!(voices[1].directory, canonical.join("Power"));
+        assert_eq!(voices[1].bank, canonical);
+        assert!(available(&bank));
+        assert!(available(&voices[1].directory));
+        assert!(!available(&bank.join("Missing")));
+        assert_eq!(native_voice(&voices[1].directory).unwrap().unwrap().voice_type, "Power");
+        let _ = fs::remove_dir_all(&bank);
+    }
 }
