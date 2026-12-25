@@ -14,7 +14,6 @@ unsafe extern "C" {
     fn openv7_manifest_json(directory:*const c_char,error:*mut *mut c_char)->*mut c_char;
     fn openv7_open(directory:*const c_char,voice_type:*const c_char,speaker:c_int,native_language:c_int,error:*mut *mut c_char)->*mut RawVoice;
     fn openv7_close(voice:*mut RawVoice);
-    fn openv7_speakers_json(voice:*mut RawVoice)->*mut c_char;
     fn openv7_render(voice:*mut RawVoice,score_json:*const c_char,native_directory:*const c_char,result:*mut RawRender,error:*mut *mut c_char)->c_int;
     fn openv7_render_free(result:*mut RawRender);
 }
@@ -57,7 +56,7 @@ fn manifest(path:&Path)->Result<Manifest> {
 
 #[derive(Clone,Debug)]
 pub(crate) struct V7Voice {
-    /// Identity path: the bank itself, or `<bank>/<voice type>` when the bank has several voice types.
+    /// Identity path on disk (the real bank directory).
     pub directory:PathBuf,
     /// The real bank directory on disk.
     pub bank:PathBuf,
@@ -66,35 +65,44 @@ pub(crate) struct V7Voice {
     pub configuration:VoiceConfiguration,
 }
 
-fn describe(bank:&Path,manifest:&Manifest,voice_type:&str,multiple:bool)->V7Voice {
+fn describe(bank:&Path,manifest:&Manifest,selected:Option<&str>)->V7Voice {
     let name=if manifest.bank_name.is_empty() {
         bank.file_name().map_or_else(||"VOCALOID7".to_owned(),|name|name.to_string_lossy().into_owned())
     } else {manifest.bank_name.clone()};
-    let display=if multiple {format!("{name} ({voice_type})")} else {name.clone()};
-    let configuration=VoiceConfiguration::vocaloid7(display,manifest.version.clone(),"VOCALOID7".into(),"japanese".into());
+    let voice_type=selected
+        .or_else(||manifest.voice_types.first().map(String::as_str))
+        .unwrap_or_default()
+        .to_owned();
+    let configuration=VoiceConfiguration::vocaloid7(
+        name.clone(),
+        manifest.version.clone(),
+        "VOCALOID7".into(),
+        "japanese".into(),
+        manifest.voice_types.clone(),
+    );
     V7Voice {
-        database_id:if multiple {format!("v7:{name}:{voice_type}")} else {format!("v7:{name}")},
-        directory:if multiple {bank.join(voice_type)} else {bank.to_owned()},
-        bank:bank.to_owned(),voice_type:voice_type.to_owned(),configuration,
+        database_id:format!("v7:{name}"),
+        directory:bank.to_owned(),
+        bank:bank.to_owned(),
+        voice_type,
+        configuration,
     }
 }
 
-/// Every voice a path names: all voice types of a bank directory, or the one
-/// voice type selected by a virtual `<bank>/<voice type>` path.
+/// Every voice a path names: one entry per bank directory (with all voice types
+/// exposed as vocal modes), or a legacy virtual `<bank>/<voice type>` path.
 fn voices(path:&Path)->Result<Vec<V7Voice>> {
     if is_bank(path) {
         let bank=path.canonicalize()?;
         let manifest=manifest(&bank)?;
-        let multiple=manifest.voice_types.len()>1;
-        return Ok(manifest.voice_types.iter().map(|voice_type|describe(&bank,&manifest,voice_type,multiple)).collect());
+        return Ok(if manifest.voice_types.is_empty() {Vec::new()} else {vec![describe(&bank,&manifest,None)]});
     }
     let (Some(parent),Some(name))=(path.parent(),path.file_name().and_then(|name|name.to_str())) else {return Ok(Vec::new());};
     if path.exists()||!is_bank(parent) {return Ok(Vec::new());}
     let bank=parent.canonicalize()?;
     let manifest=manifest(&bank)?;
-    let multiple=manifest.voice_types.len()>1;
-    Ok(manifest.voice_types.iter().filter(|voice_type|multiple&&voice_type.as_str()==name)
-        .map(|voice_type|describe(&bank,&manifest,voice_type,true)).collect())
+    Ok(manifest.voice_types.iter().filter(|voice_type|voice_type.as_str()==name)
+        .map(|voice_type|describe(&bank,&manifest,Some(voice_type))).collect())
 }
 
 /// The voice a path selects; a multi-type bank directory selects its first voice type.
@@ -102,16 +110,22 @@ pub(crate) fn native_voice(path:&Path)->Result<Option<V7Voice>> {
     Ok(voices(path)?.into_iter().next())
 }
 
-/// True when `path` names an installed bank, including the virtual
-/// `<bank>/<voice type>` paths used by banks with several voice types.
+/// True when `path` names an installed bank, including legacy virtual
+/// `<bank>/<voice type>` paths from earlier versions.
 pub(crate) fn available(path:&Path)->bool {
     path.is_dir()||matches!(voices(path),Ok(voices) if !voices.is_empty())
 }
 
-/// Catalog entries for a path: one per voice type.
+/// Catalog entries for a path: one per bank, with voice types as vocal modes.
 pub(crate) fn native_entries(path:&Path)->Result<Option<(Vec<VoiceCatalogEntry>,Vec<String>)>> {
     let voices=voices(path)?;
     Ok((!voices.is_empty()).then(||(voices.iter().map(V7Voice::catalog_entry).collect(),Vec::new())))
+}
+
+fn parse_revision(version:&str)->VoiceRevision {
+    version.parse::<VoiceRevision>().ok()
+        .or_else(||version.split('.').next().and_then(|major|major.parse::<u32>().ok()).map(VoiceRevision::release))
+        .unwrap_or(VoiceRevision::release(0))
 }
 
 impl V7Voice {
@@ -119,8 +133,7 @@ impl V7Voice {
         native_voice(path)?.ok_or_else(||VoiceError::new("Select a VOCALOID7 voice bank directory containing a .vmanifest file"))
     }
     pub fn catalog_entry(&self)->VoiceCatalogEntry {
-        let revision=self.configuration.version.parse::<VoiceRevision>().ok()
-            .or_else(||self.configuration.version.parse::<u32>().ok().map(VoiceRevision::release)).unwrap_or(VoiceRevision::release(0));
+        let revision=parse_revision(&self.configuration.version);
         VoiceCatalogEntry {database_id:self.database_id.clone(),revision,
             model_version:Some(self.configuration.model_version),family:Some(VoiceFamily::Vocaloid7),directory:self.directory.clone(),
             display_name:self.configuration.name.clone(),vendor:self.configuration.vendor.clone(),localized_names:Default::default(),localized_vendors:Default::default(),
@@ -153,9 +166,6 @@ impl Engine {
             return Err(VoiceError::new(take(error).unwrap_or_else(||"VOCALOID7 voice could not be opened".into())));
         }
         Ok(Self {raw,native_directory})
-    }
-    pub fn speakers(&self)->Vec<String> {
-        take(unsafe{openv7_speakers_json(self.raw)}).and_then(|json|serde_json::from_str(&json).ok()).unwrap_or_default()
     }
     pub fn render(&mut self,score_json:&str)->Result<Rendered> {
         let score=c_string(score_json,"score")?;
@@ -201,18 +211,22 @@ mod tests {
     }
 
     #[test]
-    fn multi_voice_type_bank_exposes_virtual_paths_that_count_as_available() {
+    fn multi_voice_type_bank_exposes_voice_types_as_vocal_modes() {
         let bank = bank();
         let canonical = bank.canonicalize().unwrap();
         let voices = voices(&bank).unwrap();
-        assert_eq!(voices.len(), 2);
-        assert_eq!(voices[1].database_id, "v7:TestBank:Power");
-        assert_eq!(voices[1].directory, canonical.join("Power"));
-        assert_eq!(voices[1].bank, canonical);
+        assert_eq!(voices.len(), 1);
+        assert_eq!(voices[0].database_id, "v7:TestBank");
+        assert_eq!(voices[0].directory, canonical);
+        assert_eq!(voices[0].bank, canonical);
+        assert_eq!(voices[0].voice_type, "Native");
+        assert_eq!(voices[0].configuration.vocal_mode_names(), ["Native", "Power"]);
+        assert!(voices[0].configuration.has_declared_vocal_modes());
+        assert_eq!(voices[0].catalog_entry().revision, VoiceRevision::release(7));
         assert!(available(&bank));
-        assert!(available(&voices[1].directory));
+        assert!(available(&bank.join("Power")));
         assert!(!available(&bank.join("Missing")));
-        assert_eq!(native_voice(&voices[1].directory).unwrap().unwrap().voice_type, "Power");
+        assert_eq!(native_voice(&bank.join("Power")).unwrap().unwrap().voice_type, "Power");
         let _ = fs::remove_dir_all(&bank);
     }
 }

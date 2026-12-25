@@ -14,7 +14,7 @@ use std::{
     time::UNIX_EPOCH,
 };
 
-const VERSION: u32 = 3;
+const VERSION: u32 = 4;
 const FILE_NAME: &str = "voice-catalog-cache.json";
 const ARTWORK_DIR: &str = "voice-artwork-cache";
 const MAX_DIRECTORIES: usize = 50_000;

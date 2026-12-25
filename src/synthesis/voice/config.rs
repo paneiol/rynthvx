@@ -202,9 +202,14 @@ impl VoiceConfiguration {
             _uninterpreted:BTreeMap::new()}
     }
 
-    pub(super) fn vocaloid7(name:String,version:String,vendor:String,language:String)->Self {
+    pub(super) fn vocaloid7(name:String,version:String,vendor:String,language:String,voice_types:Vec<String>)->Self {
         let mut configuration=Self::standard(VoiceFamily::Vocaloid7,name,version,vendor,language);
         configuration.parser_scope="VOCALOID7 voice bank manifest";
+        if voice_types.len()>1 {
+            configuration.styles=voice_types.clone();
+            configuration.available_styles=voice_types;
+            configuration.styles_declared=true;
+        }
         configuration
     }
 

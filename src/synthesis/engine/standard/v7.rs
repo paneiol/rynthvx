@@ -4,8 +4,8 @@
 use std::{collections::BTreeMap,path::PathBuf,sync::{Arc,atomic::AtomicBool}};
 use serde::Deserialize;
 use crate::synthesis::{
-    engine::RenderStage,execution,plan::{GlobalBlick,NoteInput,OwnerInput},rendered::RenderedClip,score,
-    voice::{Result,VoiceError,vocaloid7::{Engine,V7Voice}},
+    engine::RenderStage,execution,plan::{GlobalBlick,NoteInput,OwnerInput},rendered::RenderedClip,score,vocal_modes,
+    voice::{Result,VoiceError,VoiceFamily,vocaloid7::{Engine,V7Voice}},
 };
 use super::{NativeAudio,NativePhone,output,stream::{self,NativeEvent,StreamEvent}};
 
@@ -14,8 +14,123 @@ const TICKS_PER_QUARTER:f64=480.0;
 const TICKS_PER_SECOND:f64=BPM/60.0*TICKS_PER_QUARTER;
 const PREROLL:f64=0.5;
 const RATE:u32=44100;
+/// Language the bank was recorded in (OpenV7 rows: 0 JA, 1 EN, 4 ZH). This is not the lyric
+/// language, which is passed per note via `languageId`. The manifest's `Languages` field is only a
+/// bitmask of supported lyric languages, so it cannot tell us this. All installed V7 banks are
+/// Japanese-recorded; an English or Chinese bank would need this to become per-bank.
+const BANK_NATIVE_LANGUAGE:i32=0;
 
-struct Placed {id:u64,tick:i64,duration:i64,pitch:i32,lyric:String,phonemes:String}
+struct Placed {id:u64,tick:i64,duration:i64,pitch:i32,lyric:String,phonemes:String,language_id:i32}
+
+/// OpenV7's Japanese table only knows X-SAMPA-style tokens; anything else silently becomes silence.
+/// Map common ARPAbet/romaji-style tokens to their X-SAMPA equivalents and keep valid tokens untouched.
+fn normalize_phonemes(phonemes:&str)->String {
+    phonemes.split_whitespace().map(|token|match token {
+        "hh"=>"h",
+        "r"|"l"|"R"=>"4",
+        "ry"=>"4'",
+        "u"=>"M",
+        "y"=>"j",
+        "sh"=>"S",
+        "ch"=>"tS",
+        "f"=>"p\\",
+        "hy"=>"C",
+        "ny"=>"J",
+        "N"=>"N\\",
+        "pau"|"sil"=>"Sil",
+        other=>other,
+    }).collect::<Vec<_>>().join(" ")
+}
+
+/// Japanese "ou" is a long "o", not "o" plus a separate unrounded "u" coda. OpenV7 splits the
+/// romaji "…ou" into `o` + `M`, and the coda ends up longer than the vowel, so let `o` carry the note.
+fn long_o_lyric(lyric:&str,phonemes:&str)->String {
+    let lower=lyric.to_ascii_lowercase();
+    if phonemes.is_empty() && lower.len()>=2 && lower.ends_with("ou") && lower.is_ascii() {
+        lyric[..lyric.len()-1].to_owned()
+    } else {lyric.to_owned()}
+}
+
+/// Map `l` before vowels/y to `r` in Japanese ASCII romaji so defaults like `"la"` phonemize.
+fn normalize_ja_lyric(lyric:&str,phonemes:&str)->String {
+    if !phonemes.is_empty() || !lyric.is_ascii() {return lyric.to_owned();}
+    let bytes=lyric.as_bytes();
+    let mut out=String::with_capacity(lyric.len());
+    for (i,&b) in bytes.iter().enumerate() {
+        let lower=b.to_ascii_lowercase();
+        let next=bytes.get(i+1).map(|c|c.to_ascii_lowercase());
+        if lower==b'l' && matches!(next,Some(b'a'|b'i'|b'u'|b'e'|b'o'|b'y')) {
+            out.push(if b.is_ascii_uppercase(){'R'}else{'r'});
+        } else {
+            out.push(b as char);
+        }
+    }
+    out
+}
+
+fn language_id(name:&str)->Option<i32> {
+    match name.trim().to_ascii_lowercase().as_str() {
+        "japanese"|"ja"|"jp"=>Some(0),
+        "english"|"en"=>Some(1),
+        "mandarin"|"chinese"|"zh"=>Some(4),
+        _=>None,
+    }
+}
+
+fn selected_language(input:&OwnerInput)->Result<i32> {
+    let database=crate::model::effective_singer_database(&input.voice.track_default_database,&input.voice.database);
+    let raw=database.get("languageOverride").and_then(serde_json::Value::as_str).filter(|s|!s.is_empty())
+        .or_else(||database.get("language").and_then(serde_json::Value::as_str).filter(|s|!s.is_empty()));
+    match raw {
+        Some(name)=>language_id(name).ok_or_else(||VoiceError::new(format!("VOCALOID7 does not support language {name:?} (use Japanese, English, or Mandarin)"))),
+        None=>Ok(0),
+    }
+}
+
+fn resolve_native_dir()->Option<PathBuf> {
+    if let Some(dir)=std::env::var_os("OPENV7_NATIVE") {return Some(PathBuf::from(dir));}
+    #[cfg(windows)]
+    {
+        let default=PathBuf::from(r"C:\Program Files\VOCALOID7\Editor");
+        if default.is_dir() {return Some(default);}
+    }
+    None
+}
+
+/// Validates voice binding while still accepting legacy `v7:<Bank>:<VoiceType>` IDs saved by
+/// older builds, returning any legacy voice type suffix as a fallback mode.
+fn validate_v7_voice(input:&OwnerInput,name:&str,version:&str,database_id:&str)->Result<Option<String>> {
+    let selected=crate::model::effective_singer_database(&input.voice.track_default_database,&input.voice.database);
+    let legacy_id=selected.get("id").and_then(serde_json::Value::as_str);
+    let legacy_name=selected.get("name").and_then(serde_json::Value::as_str);
+    let prefix=format!("{database_id}:");
+    if let Some(id)=legacy_id && let Some(vt)=id.strip_prefix(&prefix) {
+        let name_prefix=format!("{name} (");
+        let name_ok=legacy_name.is_none_or(|n|n.is_empty()||n==name||n.starts_with(&name_prefix));
+        if name_ok {return Ok(Some(vt.to_owned()));}
+    }
+    score::validate_voice(input,name,version,database_id)?;
+    Ok(None)
+}
+
+fn pick_voice_type(input:&OwnerInput,descriptor:&V7Voice,legacy:Option<&str>,default_type:&str)->String {
+    let available=descriptor.configuration.vocal_mode_names();
+    if let Ok(Some(modes))=vocal_modes::from_owner(input,VoiceFamily::Vocaloid7) {
+        let mut best:Option<(&str,f64)>=None;
+        for name in available {
+            let Some(control)=modes.get(name) else {continue;};
+            let value=control.timbre.or(control.pitch).or(control.pronunciation).unwrap_or(0.0);
+            if value>0.0 && best.is_none_or(|(_,current)|value>current) {
+                best=Some((name.as_str(),value));
+            }
+        }
+        if let Some((name,_))=best {return name.to_owned();}
+    }
+    if let Some(vt)=legacy && (available.is_empty()||available.iter().any(|name|name==vt)) {
+        return vt.to_owned();
+    }
+    default_type.to_owned()
+}
 
 #[derive(Deserialize)]
 struct PhonemeRow {#[serde(rename="startTick")] start_tick:i64,phonemes:String}
@@ -28,23 +143,30 @@ fn span(input:&OwnerInput,note:&NoteInput)->(f64,f64) {
 }
 
 /// A bank-bound offline VOCALOID7 renderer.
-pub struct Vocaloid7Renderer {descriptor:V7Voice,engine:Engine}
+pub struct Vocaloid7Renderer {descriptor:V7Voice,engine:Engine,voice_type:String,native:Option<PathBuf>}
 
 impl Vocaloid7Renderer {
     pub fn open(profile:&std::path::Path)->Result<Self> {Self::from_voice(V7Voice::load(profile)?)}
     pub(crate) fn from_voice(descriptor:V7Voice)->Result<Self> {
         // English lyrics need the user's own G2PAManager_ENG.dll; it is never bundled.
-        let native=std::env::var_os("OPENV7_NATIVE").map(PathBuf::from);
-        let engine=Engine::open(&descriptor,0,native.as_deref())?;
-        Ok(Self {descriptor,engine})
+        let native=resolve_native_dir();
+        let engine=Engine::open(&descriptor,BANK_NATIVE_LANGUAGE,native.as_deref())?;
+        let voice_type=descriptor.voice_type.clone();
+        Ok(Self {descriptor,engine,voice_type,native})
     }
     pub fn render(&mut self,input:&OwnerInput,cancel:&AtomicBool)->Result<Arc<RenderedClip>> {
         self.render_stream(input,cancel,&mut |_|Ok(()))
     }
     pub fn render_stream(&mut self,input:&OwnerInput,cancel:&AtomicBool,emit:&mut dyn FnMut(StreamEvent)->Result<()>)->Result<Arc<RenderedClip>> {
         execution::checkpoint()?;
-        let configuration=&self.descriptor.configuration;
-        score::validate_voice(input,&configuration.name,&configuration.version,&self.descriptor.database_id)?;
+        let legacy=validate_v7_voice(input,&self.descriptor.configuration.name,&self.descriptor.configuration.version,&self.descriptor.database_id)?;
+        let wanted=pick_voice_type(input,&self.descriptor,legacy.as_deref(),&self.descriptor.voice_type);
+        if wanted!=self.voice_type {
+            let mut selected=self.descriptor.clone();
+            selected.voice_type=wanted.clone();
+            self.engine=Engine::open(&selected,BANK_NATIVE_LANGUAGE,self.native.as_deref())?;
+            self.voice_type=wanted;
+        }
         let mut errors=crate::synthesis::plan::note_issues::for_input(input);
         for note in &input.notes {
             if is_muted(note) {continue;}
@@ -74,6 +196,7 @@ impl Vocaloid7Renderer {
     }
 
     fn render_native(&mut self,input:&OwnerInput,observer:&mut stream::NativeObserver<'_>)->Result<NativeAudio> {
+        let language=selected_language(input)?;
         let active:Vec<&NoteInput>=input.notes.iter().filter(|note|!is_muted(note)).collect();
         let anchor=span(input,active.first().ok_or_else(||VoiceError::new("VOCALOID7 phrase has no active notes"))?).0;
         let mut placed:Vec<Placed>=Vec::new();
@@ -96,7 +219,10 @@ impl Vocaloid7Renderer {
             }
             let pitch=note.pitch.checked_add(input.pitch_offset).filter(|pitch|(0..=127).contains(pitch))
                 .ok_or_else(||VoiceError::new("VOCALOID7 note pitch exceeds the supported MIDI range"))?;
-            placed.push(Placed {id:note.id,tick,duration:stop-tick,pitch,lyric:note.lyrics.trim().to_owned(),phonemes:note.phonemes.trim().to_owned()});
+            let (lyric,phonemes)=if language==0 {
+                (normalize_ja_lyric(&long_o_lyric(note.lyrics.trim(),note.phonemes.trim()),note.phonemes.trim()),normalize_phonemes(note.phonemes.trim()))
+            } else {(note.lyrics.trim().to_owned(),note.phonemes.trim().to_owned())};
+            placed.push(Placed {id:note.id,tick,duration:stop-tick,pitch,lyric,phonemes,language_id:language});
         }
         if placed.is_empty() {return Err(VoiceError::new("VOCALOID7 phrase has no renderable notes"));}
         let notes:Vec<_>=placed.iter().map(|note|{
@@ -104,7 +230,7 @@ impl Vocaloid7Renderer {
             if !note.phonemes.is_empty() {value["phonemes"]=serde_json::json!(note.phonemes);}
             value
         }).collect();
-        let score=serde_json::json!({"tempoBpm":BPM,"languageId":0,"notes":notes}).to_string();
+        let score=serde_json::json!({"tempoBpm":BPM,"languageId":placed[0].language_id,"notes":notes}).to_string();
 
         observer(NativeEvent::Stage(RenderStage::Vocoder))?;
         execution::checkpoint()?;
