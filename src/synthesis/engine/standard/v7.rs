@@ -242,23 +242,34 @@ impl Vocaloid7Renderer {
         let seconds=|tick:i64|anchor+tick as f64/TICKS_PER_SECOND;
         let rows:Vec<PhonemeRow>=serde_json::from_str(&rendered.phonemes_json).map_err(|e|VoiceError::new(format!("VOCALOID7 phoneme list: {e}")))?;
         let positions:Vec<Vec<i64>>=serde_json::from_str(&rendered.positions_json).map_err(|e|VoiceError::new(format!("VOCALOID7 phoneme positions: {e}")))?;
+        if rows.len()!=positions.len() {
+            return Err(VoiceError::new(format!("VOCALOID7 phoneme positions: {} notes but {} position rows",rows.len(),positions.len())));
+        }
+        // The engine drops rest and breath notes while phonemizing, so its rows are in engine-note order,
+        // not in `placed` order. Pair each row with its own position row, then look both up by note tick.
+        let timed:BTreeMap<i64,(&str,&[i64])>=rows.iter().zip(&positions).map(|(row,offsets)|(row.start_tick,(row.phonemes.as_str(),offsets.as_slice()))).collect();
         let mut phones=Vec::new();
         let mut spans:Vec<(f64,f64)>=Vec::new();
+        let mut covered=vec![false;placed.len()];
         for (index,note) in placed.iter().enumerate() {
             let note_end=note.tick+note.duration;
-            let symbols:Vec<&str>=rows.iter().find(|row|row.start_tick==note.tick).map_or(Vec::new(),|row|row.phonemes.split_whitespace().collect());
-            let offsets=positions.get(index).filter(|offsets|offsets.len()==symbols.len()||offsets.len()==symbols.len()+1);
+            let (symbols,offsets)=timed.get(&note.tick).map_or((Vec::new(),None),|&(phonemes,offsets)|(phonemes.split_whitespace().collect::<Vec<_>>(),Some(offsets)));
+            // Each displayed token gets one start tick, followed by the note's final end tick.
+            let offsets=offsets.filter(|offsets|offsets.len()==symbols.len()+1);
             let starts:Vec<i64>=(0..symbols.len()).map(|k|offsets.map_or(note.tick+note.duration*k as i64/symbols.len().max(1) as i64,|offsets|note.tick+offsets[k])).collect();
-            // A vowel pushed past its own note by a long consonant continues through the `-` notes that follow.
+            // A syllable continues through the `-` notes that follow it, so show one held phone instead of both.
             let mut tail_end=note_end;
-            for next in placed.iter().skip(index+1) {
-                let extension=rows.iter().find(|row|row.start_tick==next.tick).map_or(false,|row|row.phonemes.split_whitespace().eq(["-"]));
+            for (next_index,next) in placed.iter().enumerate().skip(index+1) {
+                let extension=timed.get(&next.tick).is_some_and(|(phonemes,_)|phonemes.split_whitespace().eq(["-"]));
                 if !extension || next.tick>tail_end {break;}
+                covered[next_index]=true;
                 tail_end=next.tick+next.duration;
             }
             for (k,symbol) in symbols.iter().enumerate() {
                 let end=starts.get(k+1).copied().unwrap_or(tail_end).max(starts[k]);
-                phones.push(NativePhone {note_id:Some(note.id),token_index:k,symbol:(*symbol).to_owned(),start:seconds(starts[k]),end:seconds(end),strength:1.0});
+                if !covered[index] {
+                    phones.push(NativePhone {note_id:Some(note.id),token_index:k,symbol:(*symbol).to_owned(),start:seconds(starts[k]),end:seconds(end),strength:1.0});
+                }
             }
             let lowest=starts.first().copied().unwrap_or(note.tick).min(note.tick);
             spans.push((seconds(lowest),seconds(note_end)));
