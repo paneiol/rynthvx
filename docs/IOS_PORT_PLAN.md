@@ -53,6 +53,8 @@ runners and distributed as artifacts/GitHub Release assets; on a real
 device they are sideloaded with a free provisioning identity via
 tools such as AltStore/SideStore (which re-sign locally).
 
+☆*: .｡. o(≧▽≦)o .｡.:*☆
+
 ## Decisions
 
 - Native on-device iOS app (Rust staticlib + thin Xcode/Swift shell),

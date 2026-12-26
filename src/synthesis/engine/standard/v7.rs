@@ -247,7 +247,7 @@ impl Vocaloid7Renderer {
         for (index,note) in placed.iter().enumerate() {
             let note_end=note.tick+note.duration;
             let symbols:Vec<&str>=rows.iter().find(|row|row.start_tick==note.tick).map_or(Vec::new(),|row|row.phonemes.split_whitespace().collect());
-            let offsets=positions.get(index).filter(|offsets|offsets.len()==symbols.len());
+            let offsets=positions.get(index).filter(|offsets|offsets.len()==symbols.len()||offsets.len()==symbols.len()+1);
             let starts:Vec<i64>=(0..symbols.len()).map(|k|offsets.map_or(note.tick+note.duration*k as i64/symbols.len().max(1) as i64,|offsets|note.tick+offsets[k])).collect();
             for (k,symbol) in symbols.iter().enumerate() {
                 let end=starts.get(k+1).copied().unwrap_or(note_end).max(starts[k]);
