@@ -2,7 +2,7 @@
 //! vendored OpenV7 C API (`native/openv7`). Voicebanks are never bundled.
 use std::{ffi::{CStr,CString,c_char,c_int,c_void},fs,path::{Path,PathBuf},ptr};
 use serde::Deserialize;
-use super::{Result,VoiceError,VoiceFamily,VoiceCatalogEntry,VoiceAvailability,VoiceRevision,config::VoiceConfiguration};
+use super::{Result,VoiceError,VoiceFamily,VoiceCatalogEntry,VoiceAvailability,VoiceRevision,VoiceArtwork,config::VoiceConfiguration};
 
 #[repr(C)]
 struct RawRender {samples:*mut f32,sample_count:usize,pitches:*mut f32,pitch_count:usize,pitch_frame_ms:f64,phonemes_json:*mut c_char,positions_json:*mut c_char}
@@ -134,10 +134,17 @@ impl V7Voice {
     }
     pub fn catalog_entry(&self)->VoiceCatalogEntry {
         let revision=parse_revision(&self.configuration.version);
+        // V7 banks ship a square face icon and a transparent full-body overlay; show them where other
+        // families show profile.png / background.png. Missing or unreadable images simply stay blank.
+        let artwork=|name:&str| {
+            let path=self.bank.join(name);
+            path.is_file().then(||VoiceArtwork::from_file(path).ok()).flatten()
+        };
         VoiceCatalogEntry {database_id:self.database_id.clone(),revision,
             model_version:Some(self.configuration.model_version),family:Some(VoiceFamily::Vocaloid7),directory:self.directory.clone(),
             display_name:self.configuration.name.clone(),vendor:self.configuration.vendor.clone(),localized_names:Default::default(),localized_vendors:Default::default(),
-            genres:Vec::new(),gender:None,pitch_range:None,languages:self.configuration.supported_languages.clone(),icon:None,portrait:None,
+            genres:Vec::new(),gender:None,pitch_range:None,languages:self.configuration.supported_languages.clone(),
+            icon:artwork("icon.png"),portrait:artwork("overlay.png"),
             availability:VoiceAvailability::Loadable,configuration:Some(self.configuration.clone())}
     }
 }
@@ -227,6 +234,36 @@ mod tests {
         assert!(available(&bank.join("Power")));
         assert!(!available(&bank.join("Missing")));
         assert_eq!(native_voice(&bank.join("Power")).unwrap().unwrap().voice_type, "Power");
+        let entry = voices[0].catalog_entry();
+        assert!(entry.icon.is_none() && entry.portrait.is_none());
+        let _ = fs::remove_dir_all(&bank);
+    }
+
+    #[test]
+    fn bank_artwork_is_exposed_as_icon_and_portrait() {
+        fn png_header(width:u32,height:u32)->Vec<u8> {
+            let mut bytes=vec![0x89,b'P',b'N',b'G',0x0d,0x0a,0x1a,0x0a];
+            bytes.extend_from_slice(&13u32.to_be_bytes());
+            bytes.extend_from_slice(b"IHDR");
+            bytes.extend_from_slice(&width.to_be_bytes());
+            bytes.extend_from_slice(&height.to_be_bytes());
+            bytes.extend_from_slice(&[8,6,0,0,0,0,0,0,0]);
+            bytes
+        }
+        let bank=bank();
+        fs::write(bank.join("icon.png"),png_header(60,60)).unwrap();
+        fs::write(bank.join("overlay.png"),png_header(256,512)).unwrap();
+        fs::write(bank.join("bad.png"),b"not a png").unwrap();
+        let entry=native_voice(&bank).unwrap().unwrap().catalog_entry();
+        let icon=entry.icon.expect("icon.png becomes the catalog icon");
+        let portrait=entry.portrait.expect("overlay.png becomes the catalog portrait");
+        assert!(matches!(icon,VoiceArtwork::File { ref path,.. } if path==&bank.canonicalize().unwrap().join("icon.png")));
+        assert!(matches!(portrait,VoiceArtwork::File { ref path,.. } if path==&bank.canonicalize().unwrap().join("overlay.png")));
+        fs::remove_file(bank.join("icon.png")).unwrap();
+        fs::remove_file(bank.join("overlay.png")).unwrap();
+        fs::rename(bank.join("bad.png"),bank.join("icon.png")).unwrap();
+        let entry=native_voice(&bank).unwrap().unwrap().catalog_entry();
+        assert!(entry.icon.is_none() && entry.portrait.is_none());
         let _ = fs::remove_dir_all(&bank);
     }
 }
