@@ -218,6 +218,26 @@ Issues to fix/handle:
    - Ensure external-disk bookmarks grant access to the `VOCALOID7` root so
      `../../Model/VOCALOID7.vtmg` resolves.
 
+## Voice type selection (integrated adapter)
+
+- RynthVX exposes a V7 bank's manifest voice types as vocal modes; a project's choice is stored
+  in `voice.vocalModeParams` using the bank's own mode names.
+- SVP files imported from VOCALOID6/7 carry the previous singer's mode set in the same field
+  (e.g. `{Ballade:150, Belt:50, Low:45, Power:65, Solid:35}`). Those names are foreign to most
+  V7 banks; a coincidental name match (`Power` in KazehikiV) is not a selection, and reading it
+  made the adapter render KazehikiV `Power` instead of the bank default `Normal`.
+- Rule in `pick_voice_type`: trust `vocalModeParams` only when every named mode belongs to the
+  bank (strongest value above zero wins); otherwise fall back to the legacy
+  `v7:<Bank>:<VoiceType>` suffix, then the bank's first manifest voice type.
+- Probe check: with the rule, `v7:KazehikiV` renders `Normal` (spectral match against the
+  standalone OpenV7 render: correlation 0.94-0.97, versus 0.89-0.93 for `Power`), and the older
+  `v7:AI_Megpoid:Native` project still renders `Native` through the legacy suffix.
+- OpenV7 pitch observations: the 1-2.5 semitone f0 dips at the end of short notes come from the
+  next note's consonant dip/onset in the bank's `.vpit` pitch model (smoothing bleeds them into
+  the preceding vowel), not from the adapter. The adapter does not yet forward SVP per-voice
+  controllers (`S5Air`, `S5Character`, `Expression`, `Dynamics`), note `aiParams`, vibrato or
+  take selection.
+
 ## Risks / open items
 
 - **Audio quality** was only checked here for non-silence, length and plausible RMS.

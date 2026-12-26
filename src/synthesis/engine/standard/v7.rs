@@ -113,9 +113,11 @@ fn validate_v7_voice(input:&OwnerInput,name:&str,version:&str,database_id:&str)-
     Ok(None)
 }
 
-fn pick_voice_type(input:&OwnerInput,descriptor:&V7Voice,legacy:Option<&str>,default_type:&str)->String {
-    let available=descriptor.configuration.vocal_mode_names();
-    if let Ok(Some(modes))=vocal_modes::from_owner(input,VoiceFamily::Vocaloid7) {
+fn pick_voice_type(modes:Option<&crate::model::PublicModeMap>,available:&[String],legacy:Option<&str>,default_type:&str)->String {
+    // Only trust `vocalModeParams` as a voice-type choice when every mode it names belongs to this bank.
+    // Projects imported from VOCALOID6/7 carry the previous singer's mode set (Ballade, Belt, Low, Solid, Rock...),
+    // and when one name happens to coincide with a bank voice type that coincidence is not a selection.
+    if let Some(modes)=modes && !modes.is_empty() && modes.keys().all(|name|available.iter().any(|entry|entry==name)) {
         let mut best:Option<(&str,f64)>=None;
         for name in available {
             let Some(control)=modes.get(name) else {continue;};
@@ -160,7 +162,8 @@ impl Vocaloid7Renderer {
     pub fn render_stream(&mut self,input:&OwnerInput,cancel:&AtomicBool,emit:&mut dyn FnMut(StreamEvent)->Result<()>)->Result<Arc<RenderedClip>> {
         execution::checkpoint()?;
         let legacy=validate_v7_voice(input,&self.descriptor.configuration.name,&self.descriptor.configuration.version,&self.descriptor.database_id)?;
-        let wanted=pick_voice_type(input,&self.descriptor,legacy.as_deref(),&self.descriptor.voice_type);
+        let modes=vocal_modes::from_owner(input,VoiceFamily::Vocaloid7).ok().flatten();
+        let wanted=pick_voice_type(modes.as_ref(),&self.descriptor.configuration.vocal_mode_names(),legacy.as_deref(),&self.descriptor.voice_type);
         if wanted!=self.voice_type {
             let mut selected=self.descriptor.clone();
             selected.voice_type=wanted.clone();
@@ -290,5 +293,31 @@ impl Vocaloid7Renderer {
         observer(NativeEvent::Pitch(&points))?;
         observer(NativeEvent::Pcm {origin,samples:&rendered.samples})?;
         Ok(NativeAudio {samples:rendered.samples,rate:RATE,origin,pitch_origin:origin,pitch_hop:hop,pitch:points,phones,note_errors:dropped})
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{PublicModeControl,PublicModeMap};
+    fn modes(entries:&[(&str,f64)])->PublicModeMap {
+        entries.iter().map(|&(name,value)|(name.to_owned(),PublicModeControl {pitch:Some(value),timbre:Some(value),pronunciation:Some(value)})).collect()
+    }
+    fn bank()->Vec<String> {["Normal","Power","Soft"].map(str::to_owned).to_vec()}
+    #[test]
+    fn foreign_svp_modes_do_not_select_a_coincidentally_named_voice_type() {
+        let svp=modes(&[("Ballade",150.0),("Belt",50.0),("Low",45.0),("Power",65.0),("Solid",35.0)]);
+        assert_eq!(pick_voice_type(Some(&svp),&bank(),None,"Normal"),"Normal");
+        assert_eq!(pick_voice_type(Some(&svp),&bank(),Some("Soft"),"Normal"),"Soft");
+    }
+    #[test]
+    fn bank_modes_select_the_strongest_voice_type() {
+        let chosen=modes(&[("Power",65.0),("Soft",40.0)]);
+        assert_eq!(pick_voice_type(Some(&chosen),&bank(),None,"Normal"),"Power");
+        let chosen=modes(&[("Soft",65.0),("Power",40.0)]);
+        assert_eq!(pick_voice_type(Some(&chosen),&bank(),Some("Power"),"Normal"),"Soft");
+        let flat=modes(&[("Power",0.0)]);
+        assert_eq!(pick_voice_type(Some(&flat),&bank(),None,"Normal"),"Normal");
+        assert_eq!(pick_voice_type(None,&bank(),Some("Power"),"Normal"),"Power");
     }
 }
