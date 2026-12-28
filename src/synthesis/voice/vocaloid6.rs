@@ -120,7 +120,8 @@ fn raw_scan(directory: &Path) -> RawScan {
             let extension = path.extension()?.to_str()?;
             if !extension.eq_ignore_ascii_case("vtb2") { return None; }
             let stem = path.file_stem()?.to_string_lossy().into_owned();
-            (!stem.is_empty()).then_some((stem, path))
+            // Skip AppleDouble metadata files (`._name.vtb2`) created by macOS/iOS.
+            (!stem.is_empty() && !stem.starts_with("._")).then_some((stem, path))
         })
         .collect();
     if timbres.is_empty() {
@@ -652,6 +653,28 @@ mod tests {
         let parent = VoiceCatalog::scan(&root).unwrap();
         assert_eq!(parent.entries.len(), 1, "warnings: {:?}", parent.warnings);
         assert_eq!(parent.entries[0].directory, entry.directory);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn appledouble_copies_of_models_are_not_listed_as_banks() {
+        let _ = test_packages_dir();
+        let root = temp_root("raw-appledouble");
+        let bank = root.join("Adachi Rei V6 RAW");
+        fs::create_dir_all(&bank).unwrap();
+        fs::write(bank.join("character.txt"), "name=Adachi Rei\n").unwrap();
+        fs::write(bank.join("Adachi_Rei_V6.vtb2"), b"timbre").unwrap();
+        fs::write(bank.join("Adachi_Rei_V6.vpit"), b"pitch").unwrap();
+        fs::write(bank.join("Adachi_Rei_V6.vtmg"), b"timing").unwrap();
+        // macOS/iOS metadata companions: tiny files that share the real model's extension.
+        fs::write(bank.join("._Adachi_Rei_V6.vtb2"), b"\0\x05\x16\x07").unwrap();
+        fs::write(bank.join("._Adachi_Rei_V6.vpit"), b"\0\x05\x16\x07").unwrap();
+        let scan = raw_scan(&bank);
+        assert!(scan.detected);
+        assert_eq!(scan.models.len(), 1, "warnings: {:?}", scan.warnings);
+        assert!(scan.warnings.is_empty(), "warnings: {:?}", scan.warnings);
+        let catalog = VoiceCatalog::scan(&bank).unwrap();
+        assert_eq!(catalog.entries.len(), 1, "warnings: {:?}", catalog.warnings);
         let _ = fs::remove_dir_all(&root);
     }
 

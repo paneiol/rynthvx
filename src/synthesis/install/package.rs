@@ -65,7 +65,8 @@ fn settle(voice: &Path, name: &str) -> Result<Installed, String> {
 }
 
 fn voice_name(config: &[u8], path: &Path) -> Result<String, String> {
-    let config: serde_json::Value = serde_json::from_slice(config)
+    // Some packages (e.g. Hatsune Miku AI) store `translations` in a legacy encoding; only `name` matters here.
+    let config: serde_json::Value = serde_json::from_str(String::from_utf8_lossy(config.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(config)).as_ref())
         .map_err(|_| crate::lformat!("{} is not a voice package RynthVX can install.", super::file_name(path)))?;
     folder_name(config.get("name").or_else(|| config.get("productName")).and_then(serde_json::Value::as_str).unwrap_or_default())
 }
@@ -81,4 +82,23 @@ fn folder_name(name: &str) -> Result<String, String> {
         return Err("The voice package has no usable name.".into());
     }
     Ok(clean)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::voice_name;
+    use std::path::Path;
+
+    #[test]
+    fn config_with_legacy_encoded_translations_still_yields_the_name() {
+        let config = b"{\"name\":\"Hatsune Miku AI\",\"translations\":\"Espa\xF1ol, Fran\xE7ais\"}";
+        let name = voice_name(config, Path::new("Hatsune Miku AI.sfpk")).unwrap();
+        assert_eq!(name, "Hatsune Miku AI");
+    }
+
+    #[test]
+    fn config_with_utf8_bom_is_accepted() {
+        let config = b"\xEF\xBB\xBF{\"name\":\"Test Voice\"}";
+        assert_eq!(voice_name(config, Path::new("x.sfpk")).unwrap(), "Test Voice");
+    }
 }
