@@ -86,6 +86,7 @@ impl App {
             assets: Vec::new(),
             source: path.clone(),
             svp_source_version,
+            dropped: Vec::new(),
         };
         self.advance_project_import(
             path,
@@ -612,5 +613,21 @@ impl App {
         } else {
             String::new()
         };
+        if !converted.dropped.is_empty() {
+            let mut list = converted
+                .dropped
+                .iter()
+                .take(12)
+                .map(|item| format!("- {item}"))
+                .collect::<Vec<_>>()
+                .join("\n");
+            if converted.dropped.len() > 12 {
+                list.push_str(&format!("\n- ... +{}", converted.dropped.len() - 12));
+            }
+            self.error = Some(crate::lformat!(
+                "Imported, but these features are not supported and were dropped:\n{}",
+                list
+            ));
+        }
     }
 }

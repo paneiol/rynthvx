@@ -5,7 +5,7 @@ use std::{collections::HashSet, path::Path, process::Stdio};
 mod score;
 
 pub const EXTENSIONS: &[&str] = &[
-    "vsqx", "vpr", "vsq", "mid", "midi", "ust", "ustx", "ccs", "xml", "musicxml", "mxl", "svp",
+    "vsqx", "vpr", "vprx", "vsq", "mid", "midi", "ust", "ustx", "ccs", "xml", "musicxml", "mxl", "svp",
     "s5p", "dv", "tssln", "ufdata", "tlp", "tlpx", "zip",
 ];
 
@@ -100,6 +100,7 @@ pub fn import(path: &Path) -> Result<Imported, String> {
                 source: path.into(),
                 svp_source_version: None,
                 musicxml: false,
+                dropped: Vec::new(),
             });
         }
     }

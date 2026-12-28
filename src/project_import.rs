@@ -2,10 +2,11 @@ use std::{path::{Path,PathBuf},process::Command};
 use serde::Deserialize;
 use crate::model::{Project,Track,InstrumentalTrack,AudioClip};
 mod data;
+mod native;
 pub mod vocals;
 pub mod musicxml;
 
-pub const EXTENSIONS:&[&str]=&["svp","ixp","tlp","tlpx","vsqx","vpr","vsq","mid","midi","ust","ustx","ccs","xml","musicxml","mxl","s5p","dv","ppsf","tssln","ufdata","zip"];
+pub const EXTENSIONS:&[&str]=&["svp","ixp","tlp","tlpx","vsqx","vpr","vsq","mid","midi","ust","ustx","vprx","ccs","xml","musicxml","mxl","s5p","dv","ppsf","tssln","ufdata","zip"];
 
 pub fn supports(path: &Path) -> bool {
     path.extension().is_some_and(|extension| {
@@ -26,6 +27,7 @@ pub struct Asset {
     pub path:Option<PathBuf>,
     pub region:Option<serde_json::Value>,
     #[serde(default)]pub muted:bool,
+    #[serde(default)]pub entry:Option<String>,
 }
 pub struct Imported {
     pub project: Project,
@@ -33,6 +35,8 @@ pub struct Imported {
     pub source: PathBuf,
     pub svp_source_version: Option<i32>,
     pub musicxml: bool,
+    /// Source features the importer could not carry over.
+    pub dropped: Vec<String>,
 }
 
 impl Imported {
@@ -96,7 +100,13 @@ fn read_project(path: &Path, vocals_only: bool) -> Result<Imported, String> {
             project: loaded.project,
             assets: Vec::new(),
             source: path.into(),
+            dropped: Vec::new(),
         });
+    }
+    if let Some(native) = native::read(path)? {
+        let project = data::project(native.data)?;
+        let assets = if vocals_only { Vec::new() } else { native.assets };
+        return Ok(Imported { project, assets, source: path.into(), svp_source_version: None, musicxml: false, dropped: native.dropped });
     }
     let action = if vocals_only { "vocals" } else { "convert" };
     let result = helper(action, path, None)?;
@@ -109,12 +119,18 @@ fn read_project(path: &Path, vocals_only: bool) -> Result<Imported, String> {
         (loaded.project, svp_version)
     };
     let assets=serde_json::from_value(result["assets"].clone()).map_err(|e|format!("Invalid archived audio information: {e}"))?;
-    Ok(Imported{project,assets,source:path.into(),svp_source_version,musicxml:result["musicxml"] == true})
+    Ok(Imported{project,assets,source:path.into(),svp_source_version,musicxml:result["musicxml"] == true,dropped:Vec::new()})
 }
 impl Imported {
     pub fn extract(&mut self,destination:&Path)->Result<PathBuf,String> {
-        let result=helper("extract",&self.source,Some(destination))?;
-        let files:Vec<Asset>=serde_json::from_value(result["files"].clone()).map_err(|e|e.to_string())?;
+        let (files,folder):(Vec<Asset>,PathBuf)=if native::is_vprx(&self.source) {
+            native::extract_vprx(&self.source,destination,std::mem::take(&mut self.assets))?
+        } else {
+            let result=helper("extract",&self.source,Some(destination))?;
+            let files:Vec<Asset>=serde_json::from_value(result["files"].clone()).map_err(|e|e.to_string())?;
+            let folder=result["folder"].as_str().map(PathBuf::from).ok_or("Archived audio lacks a destination directory")?;
+            (files,folder)
+        };
         for file in files {
             let path=file.path.ok_or("Archived audio lacks an extraction path")?;
             if let Some(group)=&file.existing_group {
@@ -136,6 +152,6 @@ impl Imported {
             if let Some(region)=file.region {track.extra.insert("vprSourceRegion".into(),region);}
         }
         self.assets.clear();
-        result["folder"].as_str().map(PathBuf::from).ok_or("Archived audio lacks a destination directory".into())
+        Ok(folder)
     }
 }

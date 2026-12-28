@@ -49,6 +49,9 @@ zeroize = { version = "=1.9.1", features = ["alloc"] }
 midly = { version = "=0.5.3", default-features = false, features = ["std", "strict"] }
 # Pure-Rust VOCALOID6 (OpenV6) runtime, vendored from Freeloid under native/freeloid.
 freeloid-engine-v6 = { path = "native/freeloid/engines/v6" }
+zip = { version = "=4.6.1", default-features = false, features = ["deflate"] }
+encoding_rs = "=0.8.44"
+saphyr = "=0.5.0"
 
 # Several desktop-only crates have no iOS backend: rfd's build script panics
 # on aarch64-ios, trash has no iOS platform module, and arboard has no iOS
