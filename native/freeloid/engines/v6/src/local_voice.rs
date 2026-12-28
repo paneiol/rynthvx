@@ -549,6 +549,16 @@ impl V6LocalVoice {
             ModelFile::load(&directory.join(format!("{}.vtb2", registration.timbre_model)))?;
         let pitch = ModelFile::load(&pitch_path)?;
         let timing_model = VtmgModel::load(&timing_path)?;
+        let available = timing_model.conditions();
+        let condition = if condition >= 0 && condition < available {
+            condition
+        } else {
+            timing::CONDITIONS[s5_language(language)? as usize]
+                .iter()
+                .copied()
+                .find(|candidate| *candidate >= 0 && *candidate < available)
+                .unwrap_or(0)
+        };
         let synthesizer = V6Synthesizer::new(
             timbre,
             pitch,
