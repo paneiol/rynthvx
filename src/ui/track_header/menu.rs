@@ -2,6 +2,15 @@ use crate::{app::App, model::Track, ui};
 use eframe::egui::*;
 
 pub fn show(app: &mut App, ui: &mut Ui, track: &Track) {
+    // Popups do not scroll on their own, so on short screens (iPad mini in
+    // landscape or Stage Manager, iPhones) the bottom entries were unreachable.
+    let max_height = (ui.ctx().content_rect().height() - 24.0).max(120.0);
+    ScrollArea::vertical()
+        .max_height(max_height)
+        .show(ui, |ui| contents(app, ui, track));
+}
+
+fn contents(app: &mut App, ui: &mut Ui, track: &Track) {
     if !app.editor.selected_tracks.contains(&track.id) {
         app.editor.select_track_header(track.id, false, false);
     }
