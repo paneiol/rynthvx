@@ -197,9 +197,13 @@ impl Profile {
         for ancestor in self.path.ancestors().skip(1).take(4) {
             search_bases.push(ancestor.to_path_buf());
         }
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "ios"))]
         if let Some(documents) = crate::platform::documents_directory() {
             search_bases.push(documents.join("OPSV/Dreamtonics/Synthesizer V Studio"));
+            // On iOS the Files app exposes this folder as "On My iPad > RynthVX", so
+            // models dropped there (or into Documents/models) are found directly.
+            #[cfg(target_os = "ios")]
+            search_bases.push(documents);
         }
         search_bases.extend(crate::synthesis::install::apps::flat_resource_folders());
         for (_, root) in settings.scan_roots() {
@@ -209,10 +213,12 @@ impl Profile {
             search_bases.push(legacy_models.to_path_buf());
         }
         let mut shared = Vec::new();
+        let mut searched = Vec::new();
         for base in search_bases {
             if !base.is_dir() {
                 continue;
             }
+            searched.push(base.display().to_string());
             let candidates = [
                 base.clone(),
                 base.join("models"),
@@ -229,8 +235,17 @@ impl Profile {
                 shared.push(root.join(file));
             }
         }
-        pick_consistent_model(shared)?
-            .ok_or_else(|| VoiceError::new(format!("Selected Flat {role} model is missing")))
+        pick_consistent_model(shared)?.ok_or_else(|| {
+            VoiceError::new(format!(
+                "Selected Flat {role} model is missing: {} not found in {}",
+                file.display(),
+                if searched.is_empty() {
+                    "any searched folder".to_owned()
+                } else {
+                    searched.join(", ")
+                }
+            ))
+        })
     }
 }
 fn pick_consistent_model(mut choices: Vec<PathBuf>) -> Result<Option<PathBuf>> {
