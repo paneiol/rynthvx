@@ -95,9 +95,6 @@ pub fn show(app: &mut App, ui: &mut Ui, id: u64) {
         if app.view_pan.tool { Sense::hover() } else { Sense::click_and_drag() },
     );
     if response.clicked() || response.drag_started() || response.secondary_clicked(){app.editor.track_focus=false;}
-    if response.hovered() || response.dragged() {
-        super::status_bar::target(ui, super::status_bar::Target::Parameter { points: lane.tool == CurveTool::Point });
-    }
     scroll(ui, &response, canvas, &mut app.view.piano,10.0..=500.0, &app.preferences.editor);
     let pan=app.view_pan.drag(ui,super::view_pan::Target::Parameter(id),canvas,
         app.gesture.is_none() && app.group_gesture.is_none());
@@ -125,7 +122,7 @@ pub fn show(app: &mut App, ui: &mut Ui, id: u64) {
         Stroke::new(0.5, GRID()),
     );}
     let Some(reference) = app.editor.active_ref().cloned() else {
-        playhead_line(ui, canvas, &app.view.piano, app.editor.transport.position);
+        playhead_line(ui, canvas, &app.view.piano, app.playhead_position());
         return;
     };
     if matches!(lane.foreground, Parameter::VocalMode(_))
@@ -152,7 +149,7 @@ pub fn show(app: &mut App, ui: &mut Ui, id: u64) {
                 .automation_mut(&lane.foreground);
             app.editor.finish();
         }
-        playhead_line(ui, canvas, &app.view.piano, app.editor.transport.position);
+        playhead_line(ui, canvas, &app.view.piano, app.playhead_position());
         return;
     }
     reconcile(app);
@@ -284,7 +281,7 @@ pub fn show(app: &mut App, ui: &mut Ui, id: u64) {
         ui.painter().text(canvas.left_top()+vec2(8.0,15.0),Align2::LEFT_CENTER,
             crate::i18n::t(reason),FontId::proportional(12.0),MUTED());
         response.on_hover_text(crate::i18n::t(reason));
-        playhead_line(ui,canvas,&app.view.piano,app.editor.transport.position);
+        playhead_line(ui,canvas,&app.view.piano,app.playhead_position());
         return;
     }
     if standard_expression_limit(app,&lane.foreground).is_some()
@@ -299,7 +296,7 @@ pub fn show(app: &mut App, ui: &mut Ui, id: u64) {
         let y=canvas.center().y+1.0;
         ui.painter().extend(Shape::dotted_line(&[pos2(canvas.left(),y),pos2(canvas.right(),y)], MUTED(), 2.5, 0.5));
         rap::show(app,ui,&response,canvas,true);
-        playhead_line(ui,canvas,&app.view.piano,app.editor.transport.position);
+        playhead_line(ui,canvas,&app.view.piano,app.playhead_position());
         return;
     }
     let point_from = |p: Pos2, app: &App| {
@@ -314,7 +311,7 @@ pub fn show(app: &mut App, ui: &mut Ui, id: u64) {
     }
     gesture::interaction(app, ui, &response, canvas, &lane, group_clip);
     if instrument && lane.tool == CurveTool::Pencil {
-        playhead_line(ui, canvas, &app.view.piano, app.editor.transport.position);
+        playhead_line(ui, canvas, &app.view.piano, app.playhead_position());
         return;
     }
     if lane.tool == CurveTool::Point
@@ -346,6 +343,20 @@ pub fn show(app: &mut App, ui: &mut Ui, id: u64) {
     }
     if lane.tool == CurveTool::Point && response.drag_stopped_by(PointerButton::Primary) {
         selection::finish_drag(app,true);
+    }
+    if response.hovered() || response.dragged() || app.parameter_lane.drag.is_some() {
+        let point_drag = app.parameter_lane.drag.is_some();
+        let marquee = matches!(app.gesture, Some(crate::ui::piano::Gesture::Parameter { .. })) && !point_drag;
+        let pointer = ui.ctx().pointer_hover_pos()
+            .or_else(|| ui.input(|i| i.pointer.interact_pos()));
+        let control_point = lane.tool == CurveTool::Point
+            && !marquee
+            && (point_drag
+                || pointer.is_some_and(|p| group_clip.contains(p) && nearest(p, app).is_some()));
+        super::status_bar::target(ui, super::status_bar::Target::Parameter {
+            points: lane.tool == CurveTool::Point,
+            control_point,
+        });
     }
     if app.preferences.graph_coordinate_entry
         && app.gesture.is_none()
@@ -431,5 +442,5 @@ pub fn show(app: &mut App, ui: &mut Ui, id: u64) {
             ui.close();
         }
     });
-    playhead_line(ui, canvas, &app.view.piano, app.editor.transport.position);
+    playhead_line(ui, canvas, &app.view.piano, app.playhead_position());
 }

@@ -165,8 +165,11 @@ pub(super) fn inspect(path:&Path)->Result<Option<Discovered>> {
         require(!mappings.is_empty()&&mappings.len()<=4096&&mappings.len()%3==0&&mappings.as_chunks::<3>().0.iter().all(|v|!v[0].is_empty()&&!v[1].is_empty()),"Unsupported R2 STD source-directory geometry")?;
         let hop=config.numbers("ac_thop")?;
         require(hop.len()==2&&hop.iter().all(|v|v.is_finite()&&*v>0.0)&&hop[0]<2147483648.0&&(hop[0] as i32)>0,"Unsupported R2 STD source clock")?;
-        let nyquist=if encoded{22050.0}else{24000.0};
-        for (key,expected) in [("voc_order_spec",64.0),("voc_order_bap",5.0),("voc_nspec",1025.0),("voc_npsd",256.0),("voc_fnyq",nyquist),("voc_nchannel",4.0),("voc_maxnhar_e",5.0),("voc_lipradius",1.5)] {
+        require(
+            crate::synthesis::r2_std::source_nyquist(config.numbers("voc_fnyq")?).is_some(),
+            "Invalid R2 STD voc_fnyq",
+        )?;
+        for (key,expected) in [("voc_order_spec",64.0),("voc_order_bap",5.0),("voc_nspec",1025.0),("voc_npsd",256.0),("voc_nchannel",4.0),("voc_maxnhar_e",5.0),("voc_lipradius",1.5)] {
             require(config.numbers(key)?==[expected],&format!("Unsupported R2 STD decoder geometry: {key}"))?;
         }
         Ok(count)

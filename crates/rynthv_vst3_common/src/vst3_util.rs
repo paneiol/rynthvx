@@ -395,6 +395,7 @@ pub unsafe fn extract_transport(
         && ctx.cycleEndMusic.is_finite();
 
     HostTransportSnapshot {
+        observed_at: Some(std::time::Instant::now()),
         playing,
         recording,
         cycle_active,

@@ -67,8 +67,5 @@ fn read() -> Option<Summary> {
         GlobalUnlock(handle);
     }
     let text = text?;
-    let header = text
-        .strip_prefix(super::PREFIX)
-        .or_else(|| text.strip_prefix("SVR2CLIP\r\n"))?;
-    serde_json::from_str(header).ok()
+    super::marker(&text).map(|(summary, _)| summary)
 }

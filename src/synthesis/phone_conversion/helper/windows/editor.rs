@@ -1,5 +1,5 @@
 use super::{Handle, image, wide};
-use crate::synthesis::voice::{Result, VoiceError};
+use std::io::{Result, Error};
 use std::{
     ffi::c_void,
     mem::size_of,
@@ -113,8 +113,8 @@ impl Drop for EditorProcess {
     }
 }
 
-fn error() -> VoiceError {
-    VoiceError::new(std::io::Error::last_os_error().to_string())
+fn error() -> Error {
+    Error::last_os_error()
 }
 
 pub(super) fn extract(path: &Path) -> Result<Vec<u8>> {
@@ -202,7 +202,7 @@ pub(super) fn extract(path: &Path) -> Result<Vec<u8>> {
         }
         std::thread::sleep(Duration::from_millis(100));
     }
-    Err(VoiceError::new(
+    Err(Error::other(
         "Installed SV2 editor did not expose supported conversion data",
     ))
 }

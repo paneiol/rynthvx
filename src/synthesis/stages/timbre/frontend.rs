@@ -10,7 +10,7 @@ use crate::synthesis::{
 };
 
 use super::{
-    PreparedTimbreFeatures, PreparedTimbreFrames, TimbreNetwork, TimbreOutput,
+    PreparedTimbreFeatures, PreparedTimbreFrames, TimbreFeatureContext, TimbreNetwork, TimbreOutput,
     records::{
         AcousticNote, AcousticPhone, FrameControl, PhoneImpulse, RecordsConfig, RecordsInput,
     },
@@ -65,7 +65,7 @@ impl<'tree> TimbreNetwork<'tree> {
         let _profile = crate::synthesis::profiling::span("timbre.render_prepared");
         let frames =
             Arc::new(self.prepare_frame_features_with_defaults(
-                request.notes, request.phones, features, request.mode_coefficients,request.dds.and_then(|d|d.default_weights.as_deref()))?);
+                request.notes, request.phones, features, request.mode_coefficients,request.dds.and_then(|d|d.default_weights.as_deref()),None)?);
         self.start_prepared(request, config, frames)?
             .collect_until(end_frame)
     }
@@ -86,15 +86,31 @@ impl<'tree> TimbreNetwork<'tree> {
         features: &PreparedTimbreFeatures,
         modes: Option<&crate::synthesis::vocal_modes::VocalModeCoefficients>,
     ) -> Result<PreparedTimbreFrames> {
-        self.prepare_frame_features_with_defaults(notes,phones,features,modes,None)
+        self.prepare_frame_features_with_defaults(notes,phones,features,modes,None,None)
+    }
+
+    pub fn prepare_frame_features_with_modes_and_context(
+        &self,
+        notes: &[FrontendNote],
+        phones: &[TimedPhone],
+        features: &PreparedTimbreFeatures,
+        context: Option<&TimbreFeatureContext>,
+        modes: Option<&crate::synthesis::vocal_modes::VocalModeCoefficients>,
+    ) -> Result<PreparedTimbreFrames> {
+        self.prepare_frame_features_with_defaults(notes,phones,features,modes,None,context)
     }
 
     fn prepare_frame_features_with_defaults(
         &self,notes:&[FrontendNote],phones:&[TimedPhone],features:&PreparedTimbreFeatures,
         modes:Option<&crate::synthesis::vocal_modes::VocalModeCoefficients>,defaults:Option<&[f32]>,
+        context:Option<&TimbreFeatureContext>,
     )->Result<PreparedTimbreFrames> {
-        let input = self.feature_inputs(notes, phones)?;
-        let feature_config = input.network.configuration();
+        let input = if context.is_none() {
+            Some(self.feature_inputs(notes, phones)?)
+        } else {
+            None
+        };
+        let feature_config = self.feature.feature_network.configuration();
         if feature_config.frame_channels != 128 {
             return Err(VoiceError::new(
                 "Timbre frame feature width differs from its program",
@@ -128,25 +144,55 @@ impl<'tree> TimbreNetwork<'tree> {
                 })
                 .collect()
         };
-        let note_durations = convert(&input.notes.frame_counts)?;
-        let positions = convert(&input.notes.frame_positions)?;
+        let (normalized_notes, note_frame_counts, note_durations, positions, phone_durations) = match context {
+            Some(context) => {
+                if context.note_frame_counts.len() != notes.len()
+                    || context.note_frame_positions.len()
+                        != context.note_frame_counts.iter().sum::<usize>()
+                    || context.phone_features.language_ids.len() != phones.len()
+                    || context.phone_to_note.len() != phones.len()
+                    || context.phone_durations.len() != phones.len()
+                {
+                    return Err(VoiceError::new(
+                        "Prepared timbre feature context differs from the request",
+                    ));
+                }
+                (
+                    context.normalized_notes.as_slice(),
+                    context.note_frame_counts.as_slice(),
+                    convert(&context.note_frame_counts)?,
+                    convert(&context.note_frame_positions)?,
+                    context.phone_durations.as_slice(),
+                )
+            }
+            None => {
+                let input = input.as_ref().expect("feature inputs prepared");
+                (
+                    input.normalized_notes.as_slice(),
+                    input.notes.frame_counts.as_slice(),
+                    convert(&input.notes.frame_counts)?,
+                    convert(&input.notes.frame_positions)?,
+                    input.phone_durations.as_slice(),
+                )
+            }
+        };
         let style = self.feature_style(notes.len())?;
-        let frame_count = input.notes.frame_counts.iter().sum();
+        let frame_count = note_frame_counts.iter().sum();
         let mode_styles = self.mode_styles(modes,0..frame_count,defaults)?;
         let frame_style = (feature_config.condition_channels != 0).then(||
             mode_styles.as_ref().map_or_else(||self.styles.neutral.repeat(frame_count),
                 |styles|styles.primary.values.clone()));
-        let expanded = input.network.expand_encoding(
+        let expanded = self.feature.feature_network.expand_encoding(
             &FrameFeatureInputs {
-                frontend: &crate::synthesis::stages::f0::frontend::NoteFrontend::prepare(self.tree,self.layout.frontend)?,
+                frontend: &crate::synthesis::stages::f0::frontend::NoteFrontend::prepare(self.feature.tree,self.feature.layout.frontend)?,
                 source_notes: notes,
-                notes: &input.normalized_notes,
+                notes: normalized_notes,
                 style: style.as_deref(),
                 encoding: features,
                 encoding_note_durations: None,
                 note_durations: &note_durations,
                 note_positions: &positions,
-                phone_durations: &input.phone_durations,
+                phone_durations,
             },
             frame_style.as_ref().map(|values| FeatureRows {
                 rows: frame_count,
@@ -157,7 +203,7 @@ impl<'tree> TimbreNetwork<'tree> {
         Ok(PreparedTimbreFrames::new(
             expanded,
             feature_config.frame_channels,
-            input.notes.frame_counts,
+            note_frame_counts.to_vec(),
         ))
     }
 
@@ -188,7 +234,7 @@ impl<'tree> TimbreNetwork<'tree> {
                 "Timbre notes, phones and F0 do not cover the same frames",
             ));
         }
-        let seed_tokens=self.feature_network.prepare_phones(request.phones)?.noise_tokens(request.phones)?;
+        let seed_tokens=self.feature.feature_network.prepare_phones(request.phones)?.noise_tokens(request.phones)?;
         let acoustic_phones: Vec<_> = request
             .phones
             .iter()
@@ -199,7 +245,7 @@ impl<'tree> TimbreNetwork<'tree> {
                 impulse: request.phone_impulses.and_then(|values| values[index]),
             })
             .collect();
-        let settings = &self.tree.r3;
+        let settings = &self.feature.tree.r3;
         let config = RecordsConfig {
             minimum_midi: settings.timbre_pitch_min.map_or(config.minimum_midi, |v| v as f32),
             maximum_midi: settings.timbre_pitch_max.map_or(config.maximum_midi, |v| v as f32),
@@ -211,9 +257,9 @@ impl<'tree> TimbreNetwork<'tree> {
             ppg_intensity: settings.timbre_guidance_ppg.unwrap_or(config.ppg_intensity),
             timbre_intensity: settings.timbre_guidance_tim.unwrap_or(config.timbre_intensity),
             retained_noise_only: self.retained_noise_only,
-            stride: self.layout.stride,
-            ppg_width: self.layout.ppg_noise_channels,
-            timbre_width: self.layout.timbre_noise_channels,
+            stride: self.feature.layout.stride,
+            ppg_width: self.feature.layout.ppg_noise_channels,
+            timbre_width: self.feature.layout.timbre_noise_channels,
         };
         let gap_parts=crate::synthesis::stages::f0::frontend::gap_parts::prepare(request.notes)?;
         let cached_modulation=gap_parts.map(|parts|parts.into_iter().map(|part| {
@@ -238,9 +284,9 @@ impl<'tree> TimbreNetwork<'tree> {
     ) -> Result<Option<super::styles::AcousticStyles>> {
         if modes.is_none() && defaults.is_none() {return Ok(None);}
         let style_node = crate::synthesis::voice::speakers::style(
-            self.tree, self.layout.styles, self.speaker)?;
+            self.feature.tree, self.feature.layout.styles, self.feature.speaker)?;
         let names = crate::synthesis::vocal_modes::ordered_style_names(
-            self.tree, style_node, self.styles.variants.len())?;
+            self.feature.tree, style_node, self.styles.variants.len())?;
         let mut primary=Vec::new();let mut secondary=Vec::new();
 
         let constant=modes.filter(|m|!m.animated()).map(|modes|Ok::<_,VoiceError>((

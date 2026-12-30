@@ -127,16 +127,16 @@ impl DynamicFilter {
                 .map(<[f32]>::to_vec),
         );
         let mut output = Vec::new();
+        // process_window clears its FFT input, so a short final window is zero-padded.
+        while final_batch || self.excitation.len() >= self.window_frames {
+            let Some(parameters) = self.parameters.pop_front() else { break };
+            self.process_window(&parameters, &mut output)?;
+        }
         if final_batch {
+            // The FFT delay leaves filtered samples in the overlap buffer.
+            // A zero cepstrum would add another window at unity gain.
             while self.emitted_frames < self.accepted_frames {
-                while self.excitation.len() < self.window_frames {
-                    self.excitation.push_back(vec![0.0; self.frame_samples]);
-                }
-                self.process_window(&mut output)?;
-            }
-        } else {
-            while self.excitation.len() >= self.window_frames && !self.parameters.is_empty() {
-                self.process_window(&mut output)?;
+                self.emit_overlap(&mut output);
             }
         }
         self.finished = final_batch;
@@ -180,18 +180,16 @@ impl DynamicFilter {
         Ok(())
     }
 
-    fn process_window(&mut self, output: &mut Vec<f32>) -> Result<()> {
+    fn process_window(&mut self, parameters: &[f32], output: &mut Vec<f32>) -> Result<()> {
         checkpoint()?;
         self.response.fill([0.0; 2]);
-        if let Some(parameters) = self.parameters.pop_front() {
-            let half = parameters.len() / 2;
-            for (sample, &coefficient) in parameters[..=half].iter().enumerate() {
-                self.response[sample][0] = coefficient * 10.0 / (sample + 1) as f32;
-            }
-            for (sample, &coefficient) in parameters[half + 1..].iter().enumerate() {
-                self.response[self.fft_size - half + 1 + sample][0] =
-                    coefficient * 10.0 / (half - sample) as f32;
-            }
+        let half = parameters.len() / 2;
+        for (sample, &coefficient) in parameters[..=half].iter().enumerate() {
+            self.response[sample][0] = coefficient * 10.0 / (sample + 1) as f32;
+        }
+        for (sample, &coefficient) in parameters[half + 1..].iter().enumerate() {
+            self.response[self.fft_size - half + 1 + sample][0] =
+                coefficient * 10.0 / (half - sample) as f32;
         }
         fft(&mut self.response, &self.roots, false);
         for value in &mut self.response[..=self.fft_size / 2] {
@@ -234,6 +232,12 @@ impl DynamicFilter {
                 ));
             }
         }
+        self.emit_overlap(output);
+        self.excitation.pop_front();
+        Ok(())
+    }
+
+    fn emit_overlap(&mut self, output: &mut Vec<f32>) {
         for (sample, &value) in self.overlap[..self.frame_samples].iter().enumerate() {
             if self.output_position + sample as i64 >= 0
                 && self.emitted_frames < self.accepted_frames
@@ -248,7 +252,5 @@ impl DynamicFilter {
         self.output_position += self.frame_samples as i64;
         self.overlap.copy_within(self.frame_samples.., 0);
         self.overlap[self.fft_size - self.frame_samples..].fill(0.0);
-        self.excitation.pop_front();
-        Ok(())
     }
 }

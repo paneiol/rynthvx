@@ -79,7 +79,8 @@ impl RenderCache {
             let old = previous.remove(&id);
             let owner = match old {
                 Some(mut old)
-                    if old.request.epoch == request.epoch
+                    if !matches!(&old.state, State::Running(job) if job.is_cancelled())
+                        && old.request.epoch == request.epoch
                         && old.request.coverage == request.coverage
                         && *old.request.input == *request.input =>
                 {

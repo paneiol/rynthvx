@@ -34,6 +34,26 @@ fn native_note_language(note: &NoteInput, group: Language, frontend: &LyricFront
     }
 }
 
+// A connected marker without an authored language continues the preceding word,
+// not the group's default language. Keep explicit note overrides and advanced
+// dictionary routes separate; the latter already resolve their own languages.
+fn native_languages(notes: &[&NoteInput], group: Language, frontend: &LyricFrontend,
+    dictionary: Option<&PronunciationDictionary>, routes: Option<&[Option<&str>]>) -> Vec<Result<Language>> {
+    let mut languages = Vec::with_capacity(notes.len());
+    for (index, note) in notes.iter().enumerate() {
+        let native = routes.is_none_or(|routes| routes[index].is_none());
+        let connected = index > 0
+            && notes[index - 1].onset.0.checked_add(notes[index - 1].duration) == Some(note.onset.0);
+        let inherited = if native && connected && routes.is_none_or(|routes| routes[index - 1].is_none())
+            && special::marker(&note.lyrics).is_some()
+            && note.attributes.get("languageOverride").is_none_or(|value| value.as_str() == Some("")) {
+            languages.last().and_then(|language: &Result<Language>| language.as_ref().ok()).copied().unwrap_or(group)
+        } else { group };
+        languages.push(native_note_language(note, inherited, frontend, dictionary.filter(|_| native)));
+    }
+    languages
+}
+
 fn automatic(note: &NoteInput, language: Language, frontend: &LyricFrontend, european: bool,tree:&PreparedTree)
     -> Result<Vec<Vec<String>>> {
     // A blank note still contributes its pitch and written duration.
@@ -117,6 +137,12 @@ pub(super) fn resolve_owner(notes: &[&NoteInput], inherited: Language,
     let input = migrated_input.as_ref();
     let mut normalized = notes.iter().map(|note| (*note).clone()).collect::<Vec<_>>();
     for note in &mut normalized {
+        if family == crate::synthesis::voice::VoiceFamily::Sv1
+            && note.lyrics.trim().is_empty()
+            && note.phonemes.trim().is_empty()
+        {
+            note.lyrics = ".sil".into();
+        }
         if !note.phonemes.is_empty() && note.extensions.get("rynthvLegacyPhonemes")
             .and_then(serde_json::Value::as_str) == Some(note.phonemes.as_str())
             && frontend.supports_xsampa()
@@ -146,8 +172,7 @@ fn resolve_uncached(notes: &[&NoteInput], inherited: Language,
     let requested = super::options::language(input, frontend.default_language())?;
     let native_dictionary = input.voice.native_dictionary(requested);
     let routes = notes.iter().map(|n| input.voice.advanced_language(&n.attributes)).collect::<Vec<_>>();
-    let resolved_languages:Vec<_> = notes.iter().zip(&routes).map(|(note, route)| native_note_language(note, requested,
-        frontend, native_dictionary.filter(|_| route.is_none()))).collect();
+    let resolved_languages = native_languages(notes, requested, frontend, native_dictionary, Some(&routes));
     let mut languages:Vec<_>=resolved_languages.iter().map(|language|language.as_ref().copied().unwrap_or(inherited)).collect();
     let mut plan = advanced::plan(notes, &mut languages, &routes, input, frontend, tree, family, european);
     let mut joined = Vec::with_capacity(notes.len());
@@ -315,13 +340,18 @@ fn resolve_uncached(notes: &[&NoteInput], inherited: Language,
             row
         })
     }).collect::<Vec<_>>();
-    special::distribute(&notes, &mut output, tree, frontend, frontend.default_language())?;
-    for (((note, row),language), route) in notes.iter().zip(&mut output).zip(resolved_languages).zip(routes) {
-
+    // Explicit phonemes participate in marker distribution, so their actual
+    // nuclei and language are available to following continuation notes.
+    let mut automatic_tails = std::collections::BTreeMap::new();
+    for (index, (note, row)) in notes.iter().zip(&mut output).enumerate() {
         if !note.phonemes.trim().is_empty() {
-            let metadata = std::mem::take(&mut row.vietnamese);
+            let metadata = row.vietnamese.clone();
             let xsampa=frontend.xsampa(note.attributes.get("phoneset").and_then(serde_json::Value::as_str)==Some("xsampa"));
-            *row=ResolvedNote::new(row.language,split_syllables(&note.phonemes,row.language,tree,frontend,xsampa)).map(Phone::Stock);
+            let authored = ResolvedNote::new(row.language,split_syllables(&note.phonemes,row.language,tree,frontend,xsampa)).map(Phone::Stock);
+            let automatic = std::mem::replace(row, authored);
+            if automatic.error.is_none() && special::marker(&note.lyrics).is_none() && row.syllables.len() == 1 {
+                automatic_tails.insert(index, automatic);
+            }
             row.xsampa=xsampa;
             row.vietnamese = if metadata.len() == row.syllables.len() {
                 metadata
@@ -330,6 +360,9 @@ fn resolve_uncached(notes: &[&NoteInput], inherited: Language,
             };
             special::validate(row,tree,frontend)?;
         }
+    }
+    special::distribute(&notes, &mut output, &mut automatic_tails, tree, frontend, frontend.default_language())?;
+    for (((note, row),language), route) in notes.iter().zip(&mut output).zip(resolved_languages).zip(routes) {
         if route.is_none() && row.dictionary_alphabet.is_none() && let Err(error)=language {*row=ResolvedNote::new(inherited,Err(error)).map(Phone::Stock);}
         row.syllables = finish(note, std::mem::take(&mut row.syllables));
         if row.vietnamese.len() != row.syllables.len() {

@@ -351,6 +351,7 @@ impl App {
             return;
         }
         let options = state.options.clone();
+        let model_directory = self.preferences.audio2score_model_directory.clone();
         let external = state.external.then(|| (state.lyrics.clone(), state.snap));
         let time = self.editor.project.time.clone();
         let origin = clip.onset_seconds;
@@ -371,7 +372,9 @@ impl App {
                     snap,
                     &cancel,
                 ),
-                None => rynthvx::audio_analysis::extract_notes_from_audio(&audio, &options),
+                None => rynthvx::audio_analysis::extract_notes_from_audio_with_model_directory(
+                    &audio, &options, model_directory.as_deref(),
+                ),
             };
             let _ = tx.send(result);
             wake.request_repaint();

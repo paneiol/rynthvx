@@ -1,7 +1,10 @@
 mod parse;
+mod payload;
 mod rewrite;
 mod discovery;
 mod installed;
+#[cfg(target_os = "linux")]
+pub(crate) mod wine;
 mod helper;
 pub use helper::run_extraction_helper;
 
@@ -30,11 +33,8 @@ struct State { final_cost: Option<i32>, arcs: Vec<Arc> }
 struct Arc { input: usize, output: usize, target: usize, cost: i32 }
 
 impl PhoneConversion {
-    const BYTE_LENGTH: usize = 8143;
-    const SIGNATURE: [u8; 5] = [0xc7, 0x51, 0x9f, 0x3a, 1];
-    pub fn identity(&self) -> &'static str { Self::IDENTITY }
-
-    const IDENTITY: &'static str = "2307db43cd330d2d386681aa71fecd8ac929532634db83ae5305d0b1b03e3be2";
+    const BYTE_LENGTH: usize = payload::BYTE_LENGTH;
+    pub fn identity(&self) -> &'static str { payload::IDENTITY }
 
     pub fn load(path: &Path) -> Result<Self> {
         let file=std::fs::File::open(path).map_err(|error|VoiceError::new(format!("{}: {error}",path.display())))?;

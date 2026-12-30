@@ -39,6 +39,7 @@ pub fn prepare(
                 duration: result.state.duration,
                 pitch: result.state.pitch,
                 timings: result.timings,
+                timbre_context: None,
             },
             pcm,
             pitch: result.visuals.pitch,
@@ -120,6 +121,7 @@ pub(super) fn single(
                 duration: updated.state.duration,
                 pitch: updated.state.pitch,
                 timings: updated.timings,
+                timbre_context: None,
             },
             pcm,
         )

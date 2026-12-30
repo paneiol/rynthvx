@@ -87,6 +87,29 @@ pub(super) fn accumulate_one(weights: &[f32], source: &[f32], sum: &mut Output) 
 }
 
 #[inline(always)]
+pub(super) fn accumulate_one_pair(
+    weights0: &[f32],
+    weights1: &[f32],
+    source: &[f32],
+    sum0: &mut Output,
+    sum1: &mut Output,
+) {
+    accumulate_one(weights0, source, sum0);
+    accumulate_one(weights1, source, sum1);
+}
+
+#[inline(always)]
+pub(super) fn accumulate_four_pair(
+    weights0: &[f32],
+    weights1: &[f32],
+    source: [&[f32]; 4],
+    sums0: &mut [Output; 4],
+    sums1: &mut [Output; 4],
+) {
+    accumulate_four(weights0, source, sums0);
+    accumulate_four(weights1, source, sums1);
+}
+
 pub(super) fn accumulate_four(weights: &[f32], source: [&[f32]; 4], sums: &mut [Output; 4]) {
     debug_assert!(source.iter().all(|row| row.len() == weights.len() / 8));
     let rows = weights

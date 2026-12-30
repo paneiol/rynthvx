@@ -1,13 +1,13 @@
-use crate::model::{EntityId, GroupRef, Track};
+use crate::model::{EntityId, Track};
 
-pub(crate) fn resolve(track: &mut Track, moved: EntityId, minimum: i64, members: &[(usize, GroupRef)]) {
+pub(crate) fn resolve(track: &mut Track, moved: EntityId, minimum: i64, protected: &[EntityId]) {
     let Some(reference) = track.groups.iter().find(|reference| reference.id == moved) else {
         return;
     };
     let begin = reference.blick_absolute_begin;
     let end = reference.visible_end();
     track.groups.retain_mut(|neighbor| {
-        if members.iter().any(|(_, member)| member.id == neighbor.id)
+        if protected.contains(&neighbor.id)
             || neighbor.visible_end() <= begin
             || neighbor.blick_absolute_begin >= end
         {

@@ -160,6 +160,41 @@ impl Editor {
         span
     }
 
+    /// Click a note in the active group. Shift expands the selected time span,
+    /// while Ctrl toggles just the clicked note.
+    pub fn click_note(&mut self, id: EntityId, ctrl: bool, shift: bool) {
+        let Some(reference) = self.active_ref() else { return; };
+        let Some((clicked_start, clicked_end)) = self.notes().iter()
+            .find(|note| note.id == id)
+            .and_then(|note| reference.note_range(note))
+        else { return; };
+        if shift && !ctrl {
+            if self.selected.contains(&id) {
+                return;
+            }
+            let Some((start, end)) = self.selected_notes_span() else {
+                self.selected.insert(id);
+                return;
+            };
+            let start = start.min(clicked_start);
+            let end = end.max(clicked_end);
+            let notes: Vec<_> = self.notes().iter()
+                .filter_map(|note| {
+                    let (left, right) = reference.note_range(note)?;
+                    (left < end && start < right).then_some(note.id)
+                })
+                .collect();
+            self.selected.extend(notes);
+        } else if ctrl && !shift {
+            if !self.selected.remove(&id) {
+                self.selected.insert(id);
+            }
+        } else {
+            self.selected.clear();
+            self.selected.insert(id);
+        }
+    }
+
     /// Sets the loop region around the selected notes, enables looping, and starts playback.
     pub fn loop_over_selected_notes(&mut self) -> Option<(i64, i64)> {
         let (start, end) = self.selected_notes_span()?;
@@ -232,6 +267,39 @@ mod tests {
         assert_eq!(editor.reference, Some(g_ref.id));
         assert!(!editor.go_to_adjacent_group(1));
         assert!(editor.go_to_adjacent_track(-1));
+    }
+
+    #[test]
+    fn shift_click_extends_time_span_and_ctrl_toggles_single_notes() {
+        let mut project = Project::default();
+        let notes: Vec<_> = (0..6)
+            .map(|i| Note::new(i * QUARTER, QUARTER / 2, 60 + i as i32))
+            .collect();
+        let ids: Vec<_> = notes.iter().map(|note| note.id).collect();
+        // The active reference and selection are independent of storage order.
+        project.tracks[0].main_group.notes = notes.into_iter().rev().collect();
+        let mut editor = Editor::new(project);
+
+        editor.click_note(ids[1], false, false);
+        editor.click_note(ids[4], false, true);
+        assert_eq!(editor.selected, ids[1..=4].iter().copied().collect());
+        editor.click_note(ids[2], false, true);
+        assert_eq!(editor.selected, ids[1..=4].iter().copied().collect());
+        editor.click_note(ids[0], false, true);
+        assert_eq!(editor.selected, ids[..=4].iter().copied().collect());
+
+        editor.click_note(ids[2], true, false);
+        assert!(!editor.selected.contains(&ids[2]));
+        assert_eq!(editor.selected.len(), 4);
+        editor.click_note(ids[2], true, false);
+        assert_eq!(editor.selected.len(), 5);
+
+        editor.click_note(ids[5], false, false);
+        editor.click_note(ids[3], false, true);
+        assert_eq!(editor.selected, ids[3..=5].iter().copied().collect());
+        editor.selected.clear();
+        editor.click_note(ids[2], false, true);
+        assert_eq!(editor.selected, [ids[2]].into_iter().collect());
     }
 
     #[test]

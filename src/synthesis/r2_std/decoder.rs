@@ -43,17 +43,12 @@ fn lip_divisors(nyquist: f32) -> Vec<f32> {
 }
 impl SourceDecoder {
     pub fn new(bank: &StdBank) -> Result<Self> {
-        let nyquist = if bank.profile.encoder_only {
-            22050.0
-        } else {
-            24000.0
-        };
+        let nyquist = bank.profile.nyquist;
         for (key, value) in [
             ("voc_order_spec", 64.0),
             ("voc_order_bap", 5.0),
             ("voc_nspec", 1025.0),
             ("voc_npsd", 256.0),
-            ("voc_fnyq", f64::from(nyquist)),
             ("voc_nchannel", 4.0),
             ("voc_maxnhar_e", 5.0),
             ("voc_lipradius", 1.5),

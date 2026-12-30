@@ -8,6 +8,10 @@ impl RenderCache {
         if self.reused_revision == Some(self.publication_revision) {
             return;
         }
+        if !self.owners.values().any(|owner| matches!(owner.state, State::Ready)) {
+            self.reused_revision = Some(self.publication_revision);
+            return;
+        }
         let queued: Vec<_> = self
             .owners
             .iter()

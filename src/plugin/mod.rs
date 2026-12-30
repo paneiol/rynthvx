@@ -14,6 +14,8 @@ pub use state::{
 };
 pub use transport::{HostMeterPoint, HostTempoPoint, HostTransportSnapshot, sync_time_axis_from_host};
 
+pub const RESIZE_GRIP_SIZE: f32 = 18.0;
+
 // Each VST3 module has its own copy of the engine. The process executable is the DAW.
 static RESOURCES: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
 

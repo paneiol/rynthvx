@@ -804,7 +804,6 @@
     "无法启动合成线程：{error}": "Could not start the synthesis thread: {}",
     "无法启动声库扫描：{error}": "Could not start voice scanning: {}",
     "无法启动工程导入：{e}": "Could not start project import: {}",
-    "无法启动本地工程转换器（需要 Node.js 20 或更新版本）：{e}": "Could not start the local project converter (Node.js 20 or newer is required): {}",
     "无法启动模型上下文任务：{error}": "Could not start the model context task: {}",
     "无法启动音频导出：{error}": "Could not start audio export: {}",
     "无法启动音频线程：{error}": "Could not start the audio thread: {}",
@@ -1843,7 +1842,6 @@
     "XDG_CONFIG_HOME and HOME are not absolute paths; cannot locate the user configuration directory.": "XDG_CONFIG_HOME and HOME are not absolute paths; cannot locate the user configuration directory.",
     "HOME is not an absolute path; cannot locate the user configuration directory.": "HOME is not an absolute path; cannot locate the user configuration directory.",
     "User configuration directories are unsupported on this platform.": "User configuration directories are unsupported on this platform.",
-    "Could not start the local project converter (Node.js 20 or newer is required): {e}": "Could not start the local project converter (Node.js 20 or newer is required): {e}",
     "Project conversion failed: {}": "Project conversion failed: {}",
     "The converter returned an invalid result: {e}": "The converter returned an invalid result: {e}",
     "Invalid archived audio information: {e}": "Invalid archived audio information: {e}",
@@ -3538,7 +3536,16 @@
     "Choose a .{extension} file for {label}.": "Choose a .{extension} file for {label}.",
     "No vocal notes found. For unlabelled MIDI or MusicXML, use Import and choose Voice for the melody.": "No vocal notes found. For unlabelled MIDI or MusicXML, use Import and choose Voice for the melody.",
     "Vocal conversion failed: {}": "Vocal conversion failed: {}",
-    "Could not start the vocal converter (requires Node.js 20+): {error}": "Could not start the vocal converter (requires Node.js 20+): {error}"
+    "Deselect Group": "Deselect Group",
+    "Move without snapping": "Move without snapping",
+    "Duplicate and Move Group": "Duplicate and Move Group",
+    "Add Group to Selection": "Add Group to Selection",
+    "Extend Selection to This Group": "Extend Selection to This Group",
+    "Box-select Control Points": "Box-select Control Points",
+    "Box-select Time Range": "Box-select Time Range",
+    "Move Control Points Vertically": "Move Control Points Vertically",
+    "Move Control Points Horizontally": "Move Control Points Horizontally",
+    "Move Control Points Slowly": "Move Control Points Slowly"
   },
   "locales": {
     "de-de": {
@@ -3817,7 +3824,6 @@
       "Could not start project import: {}": "Projektimport konnte nicht gestartet werden: {0}",
       "Could not start the MIDI reader thread: {}": "MIDI-Lesethread konnte nicht gestartet werden: {0}",
       "Could not start the audio thread: {}": "Audiothread konnte nicht gestartet werden: {0}",
-      "Could not start the local project converter (Node.js 20 or newer is required): {}": "Lokaler Projektkonverter konnte nicht gestartet werden (Node.js 20 oder neuer erforderlich): {0}",
       "Could not start the model context task: {}": "Modellkontextauftrag konnte nicht gestartet werden: {0}",
       "Could not start the synthesis thread: {}": "Synthesethread konnte nicht gestartet werden: {0}",
       "Could not start voice scanning: {}": "Stimmsuche konnte nicht gestartet werden: {0}",
@@ -5447,7 +5453,6 @@
       "Could not start project import: {e}": "Projektimport konnte nicht gestartet werden: {e}",
       "Could not start the MIDI reader thread: {error}": "Der MIDI-Reader-Thread konnte nicht gestartet werden: {error}",
       "Could not start the audio thread: {error}": "Der Audio-Thread konnte nicht gestartet werden: {error}",
-      "Could not start the local project converter (Node.js 20 or newer is required): {e}": "Der lokale Projektkonverter konnte nicht gestartet werden (Node.js 20 oder neuer ist erforderlich): {e}",
       "Could not start the model context task: {error}": "Die Modellkontextaufgabe konnte nicht gestartet werden: {error}",
       "Could not start the synthesis thread: {error}": "Der Synthesethread konnte nicht gestartet werden: {error}",
       "Could not start voice scanning: {error}": "Sprachscan konnte nicht gestartet werden: {error}",
@@ -6003,8 +6008,7 @@
       "Vocal export stopped unexpectedly": "Gesangsexport unerwartet gestoppt",
       "Choose a .{extension} file for {label}.": "Für {label} eine .{extension}-Datei auswählen.",
       "No vocal notes found. For unlabelled MIDI or MusicXML, use Import and choose Voice for the melody.": "Keine Gesangsnoten gefunden. Bei MIDI oder MusicXML ohne Text die Melodie beim Import als Gesangsspur auswählen.",
-      "Vocal conversion failed: {}": "Gesangskonvertierung fehlgeschlagen: {}",
-      "Could not start the vocal converter (requires Node.js 20+): {error}": "Gesangskonverter konnte nicht gestartet werden (Node.js 20+ erforderlich): {error}"
+      "Vocal conversion failed: {}": "Gesangskonvertierung fehlgeschlagen: {}"
     },
     "es-la": {
       "Delete Voicebank...": "Eliminar banco de voz...",
@@ -6282,7 +6286,6 @@
       "Could not start project import: {}": "No se pudo iniciar la importación del proyecto: {0}",
       "Could not start the MIDI reader thread: {}": "No se pudo iniciar el hilo de lectura MIDI: {0}",
       "Could not start the audio thread: {}": "No se pudo iniciar el hilo de audio: {0}",
-      "Could not start the local project converter (Node.js 20 or newer is required): {}": "No se pudo iniciar el conversor local de proyectos (requiere Node.js 20 o posterior): {0}",
       "Could not start the model context task: {}": "No se pudo iniciar la tarea de contexto del modelo: {0}",
       "Could not start the synthesis thread: {}": "No se pudo iniciar el hilo de síntesis: {0}",
       "Could not start voice scanning: {}": "No se pudo iniciar la búsqueda de voces: {0}",
@@ -7912,7 +7915,6 @@
       "Could not start project import: {e}": "No se pudo iniciar la importación del proyecto: {e}",
       "Could not start the MIDI reader thread: {error}": "No se pudo iniciar el hilo del lector MIDI: {error}",
       "Could not start the audio thread: {error}": "No se pudo iniciar el hilo de audio: {error}",
-      "Could not start the local project converter (Node.js 20 or newer is required): {e}": "No se pudo iniciar el convertidor de proyectos local (se requiere Node.js 20 o posterior): {e}",
       "Could not start the model context task: {error}": "No se pudo iniciar la tarea de contexto del modelo: {error}",
       "Could not start the synthesis thread: {error}": "No se pudo iniciar el hilo de síntesis: {error}",
       "Could not start voice scanning: {error}": "No se pudo iniciar el escaneo de voz: {error}",
@@ -8468,8 +8470,7 @@
       "Vocal export stopped unexpectedly": "La exportación de voces se detuvo inesperadamente",
       "Choose a .{extension} file for {label}.": "Elige un archivo .{extension} para {label}.",
       "No vocal notes found. For unlabelled MIDI or MusicXML, use Import and choose Voice for the melody.": "No hay notas vocales. Para MIDI o MusicXML sin letra, importa la melodía como pista de voz.",
-      "Vocal conversion failed: {}": "Error al convertir voces: {}",
-      "Could not start the vocal converter (requires Node.js 20+): {error}": "No se pudo iniciar el conversor de voces (requiere Node.js 20+): {error}"
+      "Vocal conversion failed: {}": "Error al convertir voces: {}"
     },
     "fr-fr": {
       "Delete Voicebank...": "Supprimer la banque vocale...",
@@ -8747,7 +8748,6 @@
       "Could not start project import: {}": "Impossible de démarrer l'import du projet : {0}",
       "Could not start the MIDI reader thread: {}": "Impossible de démarrer le thread de lecture MIDI : {0}",
       "Could not start the audio thread: {}": "Impossible de démarrer le thread audio : {0}",
-      "Could not start the local project converter (Node.js 20 or newer is required): {}": "Impossible de démarrer le convertisseur local de projets (Node.js 20 ou ultérieur requis) : {0}",
       "Could not start the model context task: {}": "Impossible de démarrer la tâche de contexte du modèle : {0}",
       "Could not start the synthesis thread: {}": "Impossible de démarrer le thread de synthèse : {0}",
       "Could not start voice scanning: {}": "Impossible de démarrer l'analyse des voix : {0}",
@@ -10377,7 +10377,6 @@
       "Could not start project import: {e}": "Impossible de démarrer l'importation du projet : {e}",
       "Could not start the MIDI reader thread: {error}": "Impossible de démarrer le thread du lecteur MIDI : {error}",
       "Could not start the audio thread: {error}": "Impossible de démarrer le fil audio : {error}",
-      "Could not start the local project converter (Node.js 20 or newer is required): {e}": "Impossible de démarrer le convertisseur de projet local (Node.js 20 ou plus récent est requis) : {e}",
       "Could not start the model context task: {error}": "Impossible de démarrer la tâche contextuelle du modèle : {error}",
       "Could not start the synthesis thread: {error}": "Impossible de démarrer le thread de synthèse : {error}",
       "Could not start voice scanning: {error}": "Impossible de démarrer la numérisation vocale : {error}",
@@ -10933,8 +10932,7 @@
       "Vocal export stopped unexpectedly": "L’exportation des voix s’est arrêtée de façon inattendue",
       "Choose a .{extension} file for {label}.": "Choisissez un fichier .{extension} pour {label}.",
       "No vocal notes found. For unlabelled MIDI or MusicXML, use Import and choose Voice for the melody.": "Aucune note vocale. Pour un MIDI ou MusicXML sans paroles, importez la mélodie comme piste vocale.",
-      "Vocal conversion failed: {}": "Échec de la conversion des voix : {}",
-      "Could not start the vocal converter (requires Node.js 20+): {error}": "Impossible de lancer le convertisseur vocal (Node.js 20+ requis) : {error}"
+      "Vocal conversion failed: {}": "Échec de la conversion des voix : {}"
     },
     "ja-jp": {
       "Delete Voicebank...": "音声データベースを削除...",
@@ -11212,7 +11210,6 @@
       "Could not start project import: {}": "プロジェクトのインポートを開始できません：{0}",
       "Could not start the MIDI reader thread: {}": "MIDI 読み込みスレッドを開始できません：{0}",
       "Could not start the audio thread: {}": "オーディオスレッドを開始できません：{0}",
-      "Could not start the local project converter (Node.js 20 or newer is required): {}": "ローカルプロジェクト変換器を開始できません（Node.js 20 以降が必要です）：{0}",
       "Could not start the model context task: {}": "モデルコンテキスト処理を開始できません：{0}",
       "Could not start the synthesis thread: {}": "合成スレッドを開始できません：{0}",
       "Could not start voice scanning: {}": "ボイスのスキャンを開始できません：{0}",
@@ -12856,7 +12853,6 @@
       "Could not start project import: {e}": "プロジェクトのインポートを開始できませんでした: {e}",
       "Could not start the MIDI reader thread: {error}": "MIDI リーダー スレッドを開始できませんでした: {error}",
       "Could not start the audio thread: {error}": "オーディオ スレッドを開始できませんでした: {error}",
-      "Could not start the local project converter (Node.js 20 or newer is required): {e}": "ローカル プロジェクト コンバーターを開始できませんでした (Node.js 20 以降が必要です): {e}",
       "Could not start the model context task: {error}": "モデル コンテキスト タスクを開始できませんでした: {error}",
       "Could not start the synthesis thread: {error}": "合成スレッドを開始できませんでした: {error}",
       "Could not start voice scanning: {error}": "音声スキャンを開始できませんでした: {error}",
@@ -13398,8 +13394,7 @@
       "Vocal export stopped unexpectedly": "歌声の書き出しが予期せず停止しました",
       "Choose a .{extension} file for {label}.": "{label} には .{extension} ファイルを選択してください。",
       "No vocal notes found. For unlabelled MIDI or MusicXML, use Import and choose Voice for the melody.": "歌声のノートがありません。歌詞のない MIDI や MusicXML は「読み込み」でメロディーを歌声トラックに指定してください。",
-      "Vocal conversion failed: {}": "歌声の変換に失敗しました：{}",
-      "Could not start the vocal converter (requires Node.js 20+): {error}": "歌声変換を開始できません（Node.js 20 以上が必要です）：{error}"
+      "Vocal conversion failed: {}": "歌声の変換に失敗しました：{}"
     },
     "ko-kr": {
       "Delete Voicebank...": "음성 데이터베이스 삭제...",
@@ -13677,7 +13672,6 @@
       "Could not start project import: {}": "프로젝트 가져오기를 시작할 수 없습니다: {0}",
       "Could not start the MIDI reader thread: {}": "MIDI 읽기 스레드를 시작할 수 없습니다: {0}",
       "Could not start the audio thread: {}": "오디오 스레드를 시작할 수 없습니다: {0}",
-      "Could not start the local project converter (Node.js 20 or newer is required): {}": "로컬 프로젝트 변환기를 시작할 수 없습니다(Node.js 20 이상 필요): {0}",
       "Could not start the model context task: {}": "모델 컨텍스트 작업을 시작할 수 없습니다: {0}",
       "Could not start the synthesis thread: {}": "합성 스레드를 시작할 수 없습니다: {0}",
       "Could not start voice scanning: {}": "음성 검색을 시작할 수 없습니다: {0}",
@@ -15307,7 +15301,6 @@
       "Could not start project import: {e}": "프로젝트 가져오기를 시작할 수 없습니다: {e}",
       "Could not start the MIDI reader thread: {error}": "MIDI 리더 스레드를 시작할 수 없습니다: {error}",
       "Could not start the audio thread: {error}": "오디오 스레드를 시작할 수 없습니다: {error}",
-      "Could not start the local project converter (Node.js 20 or newer is required): {e}": "로컬 프로젝트 변환기를 시작할 수 없습니다(Node.js 20 이상이 필요함): {e}",
       "Could not start the model context task: {error}": "모델 컨텍스트 작업을 시작할 수 없습니다: {error}",
       "Could not start the synthesis thread: {error}": "합성 스레드를 시작할 수 없습니다: {error}",
       "Could not start voice scanning: {error}": "음성 검색을 시작할 수 없습니다: {error}",
@@ -15863,8 +15856,7 @@
       "Vocal export stopped unexpectedly": "보컬 내보내기가 예기치 않게 중단되었습니다",
       "Choose a .{extension} file for {label}.": "{label}에 사용할 .{extension} 파일을 선택하세요.",
       "No vocal notes found. For unlabelled MIDI or MusicXML, use Import and choose Voice for the melody.": "보컬 노트가 없습니다. 가사 없는 MIDI나 MusicXML은 가져오기에서 멜로디를 보컬 트랙으로 지정하세요.",
-      "Vocal conversion failed: {}": "보컬 변환 실패: {}",
-      "Could not start the vocal converter (requires Node.js 20+): {error}": "보컬 변환기 시작 실패(Node.js 20 이상 필요): {error}"
+      "Vocal conversion failed: {}": "보컬 변환 실패: {}"
     },
     "pt-br": {
       "Delete Voicebank...": "Excluir banco de voz...",
@@ -16142,7 +16134,6 @@
       "Could not start project import: {}": "Não foi possível iniciar a importação do projeto: {0}",
       "Could not start the MIDI reader thread: {}": "Não foi possível iniciar a thread de leitura MIDI: {0}",
       "Could not start the audio thread: {}": "Não foi possível iniciar a thread de áudio: {0}",
-      "Could not start the local project converter (Node.js 20 or newer is required): {}": "Não foi possível iniciar o conversor local de projetos (requer Node.js 20 ou mais recente): {0}",
       "Could not start the model context task: {}": "Não foi possível iniciar a tarefa de contexto do modelo: {0}",
       "Could not start the synthesis thread: {}": "Não foi possível iniciar a thread de síntese: {0}",
       "Could not start voice scanning: {}": "Não foi possível iniciar a busca de vozes: {0}",
@@ -17772,7 +17763,6 @@
       "Could not start project import: {e}": "Não foi possível iniciar a importação do projeto: {e}",
       "Could not start the MIDI reader thread: {error}": "Não foi possível iniciar o thread do leitor MIDI: {error}",
       "Could not start the audio thread: {error}": "Não foi possível iniciar o thread de áudio: {error}",
-      "Could not start the local project converter (Node.js 20 or newer is required): {e}": "Não foi possível iniciar o conversor do projeto local (é necessário Node.js 20 ou mais recente): {e}",
       "Could not start the model context task: {error}": "Não foi possível iniciar a tarefa de contexto do modelo: {error}",
       "Could not start the synthesis thread: {error}": "Não foi possível iniciar o encadeamento de síntese: {error}",
       "Could not start voice scanning: {error}": "Não foi possível iniciar a varredura de voz: {error}",
@@ -18328,8 +18318,7 @@
       "Vocal export stopped unexpectedly": "A exportação de vocais parou inesperadamente",
       "Choose a .{extension} file for {label}.": "Escolha um arquivo .{extension} para {label}.",
       "No vocal notes found. For unlabelled MIDI or MusicXML, use Import and choose Voice for the melody.": "Nenhuma nota vocal. Para MIDI ou MusicXML sem letra, importe a melodia como faixa vocal.",
-      "Vocal conversion failed: {}": "Falha ao converter vocais: {}",
-      "Could not start the vocal converter (requires Node.js 20+): {error}": "Não foi possível iniciar o conversor de vocais (requer Node.js 20+): {error}"
+      "Vocal conversion failed: {}": "Falha ao converter vocais: {}"
     },
     "ru-ru": {
       "Delete Voicebank...": "Удалить голосовой банк...",
@@ -18607,7 +18596,6 @@
       "Could not start project import: {}": "Не удалось начать импорт проекта: {0}",
       "Could not start the MIDI reader thread: {}": "Не удалось запустить поток чтения MIDI: {0}",
       "Could not start the audio thread: {}": "Не удалось запустить аудиопоток: {0}",
-      "Could not start the local project converter (Node.js 20 or newer is required): {}": "Не удалось запустить локальный конвертер проектов (требуется Node.js 20 или новее): {0}",
       "Could not start the model context task: {}": "Не удалось запустить задачу контекста модели: {0}",
       "Could not start the synthesis thread: {}": "Не удалось запустить поток синтеза: {0}",
       "Could not start voice scanning: {}": "Не удалось начать поиск голосов: {0}",
@@ -20237,7 +20225,6 @@
       "Could not start project import: {e}": "Не удалось начать импорт проекта: {e}.",
       "Could not start the MIDI reader thread: {error}": "Не удалось запустить поток MIDI-ридера: {error}.",
       "Could not start the audio thread: {error}": "Не удалось запустить аудиопоток: {error}.",
-      "Could not start the local project converter (Node.js 20 or newer is required): {e}": "Не удалось запустить локальный конвертер проекта (требуется Node.js 20 или более поздней версии): {e}",
       "Could not start the model context task: {error}": "Не удалось запустить задачу контекста модели: {error}.",
       "Could not start the synthesis thread: {error}": "Не удалось запустить поток синтеза: {error}",
       "Could not start voice scanning: {error}": "Не удалось запустить голосовое сканирование: {error}",
@@ -20793,8 +20780,7 @@
       "Vocal export stopped unexpectedly": "Экспорт вокала неожиданно остановлен",
       "Choose a .{extension} file for {label}.": "Выберите файл .{extension} для {label}.",
       "No vocal notes found. For unlabelled MIDI or MusicXML, use Import and choose Voice for the melody.": "Вокальные ноты не найдены. При импорте MIDI или MusicXML без текста выберите для мелодии вокальную дорожку.",
-      "Vocal conversion failed: {}": "Ошибка преобразования вокала: {}",
-      "Could not start the vocal converter (requires Node.js 20+): {error}": "Не удалось запустить конвертер вокала (нужен Node.js 20+): {error}"
+      "Vocal conversion failed: {}": "Ошибка преобразования вокала: {}"
     },
     "vi-vn": {
       "Delete Voicebank...": "Xóa ngân hàng giọng hát...",
@@ -21072,7 +21058,6 @@
       "Could not start project import: {}": "Không thể bắt đầu nhập dự án: {0}",
       "Could not start the MIDI reader thread: {}": "Không thể khởi chạy luồng đọc MIDI: {0}",
       "Could not start the audio thread: {}": "Không thể khởi chạy luồng âm thanh: {0}",
-      "Could not start the local project converter (Node.js 20 or newer is required): {}": "Không thể khởi chạy bộ chuyển đổi dự án cục bộ (cần Node.js 20 trở lên): {0}",
       "Could not start the model context task: {}": "Không thể khởi chạy tác vụ ngữ cảnh mô hình: {0}",
       "Could not start the synthesis thread: {}": "Không thể khởi chạy luồng tổng hợp: {0}",
       "Could not start voice scanning: {}": "Không thể bắt đầu quét giọng: {0}",
@@ -22702,7 +22687,6 @@
       "Could not start project import: {e}": "Không thể bắt đầu nhập dự án: {e}",
       "Could not start the MIDI reader thread: {error}": "Không thể khởi động chuỗi trình đọc MIDI: {error}",
       "Could not start the audio thread: {error}": "Không thể khởi động chuỗi âm thanh: {error}",
-      "Could not start the local project converter (Node.js 20 or newer is required): {e}": "Không thể khởi động trình chuyển đổi dự án cục bộ (bắt buộc phải có Node.js 20 hoặc mới hơn): {e}",
       "Could not start the model context task: {error}": "Không thể khởi động tác vụ ngữ cảnh mô hình: {error}",
       "Could not start the synthesis thread: {error}": "Không thể bắt đầu chuỗi tổng hợp: {error}",
       "Could not start voice scanning: {error}": "Không thể bắt đầu quét giọng nói: {error}",
@@ -23258,8 +23242,7 @@
       "Vocal export stopped unexpectedly": "Quá trình xuất giọng hát dừng đột ngột",
       "Choose a .{extension} file for {label}.": "Chọn tệp .{extension} cho {label}.",
       "No vocal notes found. For unlabelled MIDI or MusicXML, use Import and choose Voice for the melody.": "Không tìm thấy nốt hát. Khi nhập MIDI hoặc MusicXML không lời, hãy chọn rãnh giọng hát cho giai điệu.",
-      "Vocal conversion failed: {}": "Chuyển đổi giọng hát thất bại: {}",
-      "Could not start the vocal converter (requires Node.js 20+): {error}": "Không thể khởi động bộ chuyển đổi giọng hát (cần Node.js 20+): {error}"
+      "Vocal conversion failed: {}": "Chuyển đổi giọng hát thất bại: {}"
     },
     "zh-cn": {
       "Delete Voicebank...": "删除声库...",
@@ -23535,7 +23518,6 @@
       "Could not start project import: {}": "无法启动工程导入：{0}",
       "Could not start the MIDI reader thread: {}": "无法启动 MIDI 读取线程：{0}",
       "Could not start the audio thread: {}": "无法启动音频线程：{0}",
-      "Could not start the local project converter (Node.js 20 or newer is required): {}": "无法启动本地工程转换器（需要 Node.js 20 或更新版本）：{0}",
       "Could not start the model context task: {}": "无法启动模型上下文任务：{0}",
       "Could not start the synthesis thread: {}": "无法启动合成线程：{0}",
       "Could not start voice scanning: {}": "无法启动声库扫描：{0}",
@@ -25054,7 +25036,6 @@
       "MIDI exceeds {MAX_EVENTS} events and cannot be imported": "MIDI 事件数超过 {MAX_EVENTS}，无法导入",
       "MIDI exceeds {MAX_NOTES} notes and cannot be imported": "MIDI 音符数超过 {MAX_NOTES}，无法导入",
       "HOME is not an absolute path; cannot locate the user configuration directory.": "HOME 未设置为绝对路径，无法定位用户配置目录。",
-      "Could not start the local project converter (Node.js 20 or newer is required): {e}": "无法启动本地工程转换器（需要 Node.js 20 或更新版本）：{e}",
       "The converter returned an invalid result: {e}": "转换器返回无效结果：{e}",
       "Invalid archived audio information: {e}": "归档音频信息无效：{e}",
       "Project parsing failed: {e}": "工程解析失败：{e}",
@@ -25393,7 +25374,7 @@
       "Note Default Pitch Mode": "注意默认音高模式",
       "Number of Threads Used for Rendering": "用于渲染的线程数",
       "Offline Performance (Experimental)": "离线性能（实验）",
-      "Open Product Manager ↗": "打开产品经理 ↗",
+      "Open Product Manager ↗": "打开产品管理器 ↗",
       "Optional instrument performance controller is not installed.": "未安装可选的仪器性能控制器。",
       "Override Vocoder for All R3 Voices": "覆盖所有 R3 语音的声码器",
       "Overwrite Existing Notes": "覆盖现有笔记",
@@ -25724,7 +25705,16 @@
       "Choose a .{extension} file for {label}.": "请为 {label} 选择 .{extension} 文件。",
       "No vocal notes found. For unlabelled MIDI or MusicXML, use Import and choose Voice for the melody.": "未找到歌声音符。对于无歌词的 MIDI 或 MusicXML，请在导入时将旋律指定为歌声轨道。",
       "Vocal conversion failed: {}": "歌声转换失败：{}",
-      "Could not start the vocal converter (requires Node.js 20+): {error}": "无法启动歌声转换器（需要 Node.js 20 或更高版本）：{error}"
+      "Deselect Group": "取消选择音符组",
+      "Move without snapping": "不对齐移动",
+      "Duplicate and Move Group": "复制并移动（默认链接音符组）",
+      "Add Group to Selection": "将音符组加入选择范围",
+      "Extend Selection to This Group": "将选择范围扩展至此音符组",
+      "Box-select Control Points": "框选控制点",
+      "Box-select Time Range": "框选时间范围",
+      "Move Control Points Vertically": "垂直移动控制点",
+      "Move Control Points Horizontally": "水平移动控制点",
+      "Move Control Points Slowly": "缓慢移动"
     },
     "zh-tw": {
       "Delete Voicebank...": "刪除聲庫...",
@@ -26000,7 +25990,6 @@
       "Could not start project import: {}": "無法啟動工程導入：{0}",
       "Could not start the MIDI reader thread: {}": "無法啟動 MIDI 讀取線程：{0}",
       "Could not start the audio thread: {}": "無法啟動音頻線程：{0}",
-      "Could not start the local project converter (Node.js 20 or newer is required): {}": "無法啟動本地工程轉換器（需要 Node.js 20 或更新版本）：{0}",
       "Could not start the model context task: {}": "無法啟動模型上下文任務：{0}",
       "Could not start the synthesis thread: {}": "無法啟動合成線程：{0}",
       "Could not start voice scanning: {}": "無法啟動聲庫掃描：{0}",
@@ -27646,7 +27635,6 @@
       "Could not start project import: {e}": "無法啟動專案導入：{e}",
       "Could not start the MIDI reader thread: {error}": "無法啟動 MIDI 讀取器執行緒：{error}",
       "Could not start the audio thread: {error}": "無法啟動音訊執行緒：{error}",
-      "Could not start the local project converter (Node.js 20 or newer is required): {e}": "無法啟動本機專案轉換器（需要 Node.js 20 或更高版本）：{e}",
       "Could not start the model context task: {error}": "無法啟動模型情境任務：{error}",
       "Could not start the synthesis thread: {error}": "無法啟動綜合線程：{error}",
       "Could not start voice scanning: {error}": "無法啟動語音掃描：{error}",
@@ -27758,7 +27746,7 @@
       "Number of Threads Used for Rendering": "用於渲染的執行緒數",
       "Offline Performance (Experimental)": "離線效能（實驗）",
       "Online model context import: {operation} failed ({code}).": "線上模型上下文導入：{operation} 失敗 ({code})。",
-      "Open Product Manager ↗": "開啟產品經理 ↗",
+      "Open Product Manager ↗": "開啟產品管理器 ↗",
       "Optional instrument performance controller is not installed.": "未安裝選用儀器性能控制器。",
       "Override Vocoder for All R3 Voices": "覆蓋所有 R3 語音的聲碼器",
       "Overwrite Existing Notes": "覆蓋現有筆記",
@@ -28189,7 +28177,16 @@
       "Choose a .{extension} file for {label}.": "請為 {label} 選擇 .{extension} 檔案。",
       "No vocal notes found. For unlabelled MIDI or MusicXML, use Import and choose Voice for the melody.": "找不到歌聲音符。若 MIDI 或 MusicXML 無歌詞，請在匯入時將旋律指定為歌聲音軌。",
       "Vocal conversion failed: {}": "歌聲轉換失敗：{}",
-      "Could not start the vocal converter (requires Node.js 20+): {error}": "無法啟動歌聲轉換器（需要 Node.js 20 以上版本）：{error}"
+      "Deselect Group": "取消選取音符組",
+      "Move without snapping": "不對齊移動",
+      "Duplicate and Move Group": "複製並移動（預設連結音符組）",
+      "Add Group to Selection": "將音符組加入選取範圍",
+      "Extend Selection to This Group": "將選取範圍擴展至此音符組",
+      "Box-select Control Points": "框選控制點",
+      "Box-select Time Range": "框選時間範圍",
+      "Move Control Points Vertically": "垂直移動控制點",
+      "Move Control Points Horizontally": "水平移動控制點",
+      "Move Control Points Slowly": "緩慢移動"
     },
     "en-us": {
       "Delete Voicebank...": "Delete Voicebank...",
@@ -28469,7 +28466,6 @@
       "Could not start project import: {}": "Could not start project import: {0}",
       "Could not start the MIDI reader thread: {}": "Could not start the MIDI reader thread: {0}",
       "Could not start the audio thread: {}": "Could not start the audio thread: {0}",
-      "Could not start the local project converter (Node.js 20 or newer is required): {}": "Could not start the local project converter (Node.js 20 or newer is required): {0}",
       "Could not start the model context task: {}": "Could not start the model context task: {0}",
       "Could not start the synthesis thread: {}": "Could not start the synthesis thread: {0}",
       "Could not start voice scanning: {}": "Could not start voice scanning: {0}",
@@ -30075,7 +30071,6 @@
       "Invalid MIDI track {}: {e}": "Invalid MIDI track {}: {e}",
       "R3 audio2score.dnni / audio2score-b.bin model files were not found": "R3 audio2score.dnni / audio2score-b.bin model files were not found",
       "System Shortcuts and Gestures": "System Shortcuts and Gestures",
-      "Could not start the local project converter (Node.js 20 or newer is required): {e}": "Could not start the local project converter (Node.js 20 or newer is required): {e}",
       "Unsupported project mixer setting projectMixer.{key} = {value}": "Unsupported project mixer setting projectMixer.{key} = {value}",
       "Using fallback duration model": "Using fallback duration model",
       "No duration models found": "No duration models found",
@@ -30609,7 +30604,6 @@
       "Choose a .{extension} file for {label}.": "Choose a .{extension} file for {label}.",
       "No vocal notes found. For unlabelled MIDI or MusicXML, use Import and choose Voice for the melody.": "No vocal notes found. For unlabelled MIDI or MusicXML, use Import and choose Voice for the melody.",
       "Vocal conversion failed: {}": "Vocal conversion failed: {}",
-      "Could not start the vocal converter (requires Node.js 20+): {error}": "Could not start the vocal converter (requires Node.js 20+): {error}",
       "Accept any DNNI v4 signature": "Accept any DNNI v4 signature",
       "Add an app from another folder…": "Add an app from another folder…",
       "Add files…": "Add files…",

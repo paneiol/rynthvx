@@ -130,9 +130,9 @@ fn activate_frames(
             for (target,&signal) in output.iter_mut().zip(&legacy_signal) {*target*=signal;}
             continue;
         }
-        #[cfg(target_arch = "x86_64")]
+        #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
         let result = ActivationOperator::Sigmoid.execute_baseline(gate_input, output);
-        #[cfg(not(target_arch = "x86_64"))]
+        #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
         let result = ActivationOperator::Sigmoid.execute_reference(gate_input, output);
 
         debug_assert!(result.is_ok());

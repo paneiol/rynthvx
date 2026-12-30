@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 use super::{Error, Result};
 
-pub(super) fn expand(step: f32, compact: &[f32]) -> Result<Vec<f32>> {
+pub(super) fn expand(step: f32, compact: &[f32], nyquist: f32) -> Result<Vec<f32>> {
     const N: usize = 1025;
     if !step.is_finite()
         || step <= 0.0
@@ -24,7 +24,7 @@ pub(super) fn expand(step: f32, compact: &[f32]) -> Result<Vec<f32>> {
         let third_plus_half = f64::from(previous) / 3.0 + f64::from(hc);
         let a3 = ((f64::from(hc) - f64::from(previous) / 6.0 - f64::from(hf)) + sixth_last) as f32;
         let a1 = (f64::from(following) - third_plus_half - sixth_last) as f32;
-        let scale = (N as f32) * (1.0 / 24000.0);
+        let scale = (N as f32) * (1.0 / nyquist);
         let index = |x: f32| -> Result<usize> {
             if x.is_finite() && (0.0..2147483648.0).contains(&x) {
                 Ok(x as usize)
@@ -44,7 +44,7 @@ pub(super) fn expand(step: f32, compact: &[f32]) -> Result<Vec<f32>> {
         let ceiling = current.max(previous).max(following).max(last);
         let bulk = begin + (end - begin) / 8 * 8;
         for (i, output_value) in output.iter_mut().enumerate().take(end).skip(begin) {
-            let t = (((i as f32) * (1.0 / N as f32)) * 24000.0 - (d as f32) * step) * (1.0 / step);
+            let t = (((i as f32) * (1.0 / N as f32)) * nyquist - (d as f32) * step) * (1.0 / step);
             let square = t * t;
             let cube = square * t;
             let left = cube * a3 + square * a2;

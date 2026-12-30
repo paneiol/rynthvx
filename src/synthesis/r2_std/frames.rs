@@ -163,7 +163,6 @@ impl StdBank {
             return Err(Error::Unsupported("encoder-only bank has no stored LLSM"));
         }
         for (key, value) in [
-            ("voc_fnyq", 24000.0),
             ("voc_nspec", 1025.0),
             ("voc_npsd", 256.0),
             ("voc_nchannel", 4.0),

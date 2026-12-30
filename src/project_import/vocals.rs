@@ -1,6 +1,6 @@
 use super::Imported;
 use crate::{model::Project, storage};
-use std::{collections::HashSet, path::Path, process::Stdio};
+use std::{collections::HashSet, path::Path};
 
 mod score;
 
@@ -134,27 +134,11 @@ pub fn export(mut project: Project, path: &Path, format: &str) -> Result<(), Str
         let bytes = serde_json::to_vec(&document).map_err(|error| error.to_string())?;
         return storage::atomic_write(path, &bytes);
     }
-    let mut child = super::converter()?
-        .arg("export-vocals")
-        .arg(format)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|error| {
-            format!("Could not start the vocal converter (requires Node.js 20+): {error}")
-        })?;
-    let input = child.stdin.take().ok_or("Missing converter input")?;
-    let sent = serde_json::to_writer(input, &document);
-    let output = child
-        .wait_with_output()
-        .map_err(|error| error.to_string())?;
-    if !output.status.success() || output.stdout.is_empty() {
-        return Err(format!(
-            "Vocal conversion failed: {}",
-            String::from_utf8_lossy(&output.stderr)
-        ));
-    }
-    sent.map_err(|error| error.to_string())?;
-    storage::atomic_write(path, &output.stdout)
+    let bytes = if format == "mid" {
+        crate::midi::export::encode_project(&project)?
+    } else {
+        let data: super::data::Document = serde_json::from_value(document).map_err(|e|e.to_string())?;
+        super::native::write(&data.project, format)?
+    };
+    storage::atomic_write(path, &bytes)
 }

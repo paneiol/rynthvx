@@ -222,7 +222,7 @@ impl SourceFrames {
             }
             let data = &self.stored[&unit];
             let (i, w) = position(time, f64::from(data.hop_seconds), data.frames.len())?;
-            Ok((stored(&data.frames[i], &data.frames[i + 1], w as f32)?, sp))
+            Ok((stored(&data.frames[i], &data.frames[i + 1], w as f32, decoder.nyquist)?, sp))
         }
     }
 }
@@ -275,7 +275,12 @@ pub(super) fn mix(
     }
     out
 }
-pub(super) fn stored(left: &StoredFrame, right: &StoredFrame, weight: f32) -> Result<DecodedFrame> {
+pub(super) fn stored(
+    left: &StoredFrame,
+    right: &StoredFrame,
+    weight: f32,
+    nyquist: f32,
+) -> Result<DecodedFrame> {
     let (left, right, weight) = if f64::from(weight) < 0.01 {
         (left, left, 0.0)
     } else if f64::from(weight) > 0.99 {
@@ -346,7 +351,7 @@ pub(super) fn stored(left: &StoredFrame, right: &StoredFrame, weight: f32) -> Re
         for value in &mut compact {
             *value = value.max(-80.0);
         }
-        vocal_tract_db = stored_vt::expand(step, &compact)?;
+        vocal_tract_db = stored_vt::expand(step, &compact, nyquist)?;
     }
     let mut noise_psd_db = [0.0; 256];
     for (i, noise_db) in noise_psd_db.iter_mut().enumerate() {

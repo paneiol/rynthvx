@@ -30,7 +30,13 @@ impl App {
         self.sync_plugin_project_state();
     }
 
-    pub(crate) fn poll_plugin_host(&mut self, ctx: &Context) {
+    /// Interpolation is cosmetic: editing, seeking and audio always use the host position.
+    pub(crate) fn playhead_position(&self) -> i64 {
+        self.display_host_position.unwrap_or(self.editor.transport.position)
+    }
+
+    pub(crate) fn poll_plugin_host(&mut self, _ctx: &Context) {
+        self.display_host_position = None;
         if !self.host.is_plugin() {
             return;
         }
@@ -97,7 +103,11 @@ impl App {
                 .max(0);
             if snapshot.playing {
                 self.editor.transport.sync_host(true, host_ticks);
-                ctx.request_repaint_after(std::time::Duration::from_millis(16));
+                self.display_host_position = Some(self.editor.project.time.position_at(
+                    snapshot.display_seconds_at(&self.editor.project.time, std::time::Instant::now()),
+                ).max(0));
+                #[cfg(not(target_os = "macos"))]
+                _ctx.request_repaint_after(std::time::Duration::from_millis(16));
             } else if self.host_was_playing {
                 self.editor.transport.sync_host(false, host_ticks);
             } else if self.is_host_transport_linked()
@@ -274,6 +284,52 @@ impl App {
                 }
             }
         }
+    }
+
+    pub(super) fn plugin_resize_grip(&self, ctx: &Context) {
+        let bounds = ctx.content_rect();
+        let corner = bounds.right_bottom();
+        let size = Vec2::splat(crate::plugin::RESIZE_GRIP_SIZE);
+        let id = Id::new("plugin-resize-grip");
+        Area::new(id)
+            .order(Order::Foreground)
+            .default_size(size)
+            .fixed_pos(corner - size)
+            .movable(false)
+            .fade_in(false)
+            .show(ctx, |ui| {
+                let (rect, response) = ui.allocate_exact_size(size, Sense::drag());
+                if !response.hovered() && !response.dragged() {
+                    return;
+                }
+                ctx.set_cursor_icon(CursorIcon::ResizeNwSe);
+                for distance in [5.0, 10.0, 15.0] {
+                    ui.painter().line_segment(
+                        [rect.max - vec2(distance, 0.0), rect.max - vec2(0.0, distance)],
+                        Stroke::new(1.0, Color32::from_gray(200)),
+                    );
+                }
+                if response.dragged_by(PointerButton::Primary)
+                    && let Some(pointer) = response.interact_pointer_pos()
+                {
+                    let offset = ctx.data_mut(|data| {
+                        if response.drag_started() {
+                            data.insert_temp(id, corner - pointer + response.drag_delta());
+                        }
+                        data.get_temp::<Vec2>(id).unwrap_or_default()
+                    });
+                    let requested = (pointer + offset - bounds.min) * ctx.zoom_factor();
+                    if let Ok(state) = self.host.saved_state.read() {
+                        let (w, h) = state.constrain_window_size(
+                            requested.x.round() as u32,
+                            requested.y.round() as u32,
+                        );
+                        if (w, h) != state.window_size() {
+                            self.host.push_command(HostCommand::ResizeWindow(w, h));
+                        }
+                    }
+                }
+            });
     }
 
     pub fn reset_plugin_window_size(&self) {

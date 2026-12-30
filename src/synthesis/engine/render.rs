@@ -70,7 +70,8 @@ pub(super) fn publish_acoustic(voice:&PreparedVoice,phrase:&PreparedPhrase,acous
     let started = Instant::now();
     #[cfg(feature = "synth-profile")]
     let profile = crate::synthesis::profiling::span("stage.vocoder");
-    let mut vocoder = VocoderStage::prepare(voice.model("vocoder")?)?;
+    let vocoder_tree = voice.shared_model("vocoder")?;
+    let mut vocoder = VocoderStage::from_program(&vocoder_tree, voice.vocoder_program()?.as_ref());
     let origin = phrase.start_seconds
         + acoustic.timbre.first_frame as f64 * crate::synthesis::score::FRAME_SECONDS;
     if voice.family==crate::synthesis::voice::VoiceFamily::Sv2 {

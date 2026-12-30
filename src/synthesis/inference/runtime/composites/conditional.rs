@@ -1,4 +1,5 @@
 use super::{ModelRuntime, queue::SumQueue};
+use std::borrow::Cow;
 use crate::synthesis::{
     inference::{Sequence, ops::conditional::ConditionalConfig},
     voice::{PreparedModule, PreparedTree, Result, VoiceError},
@@ -76,7 +77,7 @@ impl ConditionalState {
                 "Conditional direct projection has an invalid width",
             ));
         }
-        let mut state = input.clone();
+        let mut state = Cow::Borrowed(input);
         for (index, layer) in self.layers.iter_mut().enumerate() {
             let residual = runtime.execute(self.residuals[index], &state, flush)?;
             let gated = match condition {
@@ -87,12 +88,14 @@ impl ConditionalState {
             };
 
             let skip = runtime.execute(self.skips[index], &gated, flush)?;
-            state = layer
-                .residual
-                .process(&gated, &residual, flush, "conditional residual")?;
+            state = Cow::Owned(
+                layer
+                    .residual
+                    .process(gated, residual, flush, "conditional residual")?,
+            );
             output = layer
                 .skip
-                .process(&output, &skip, flush, "conditional skip")?;
+                .process(output, skip, flush, "conditional skip")?;
         }
         Ok(output)
     }

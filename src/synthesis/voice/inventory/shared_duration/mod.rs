@@ -10,26 +10,66 @@ use crate::synthesis::{
 };
 use std::{path::Path, sync::Arc};
 
-pub(super) fn attach(voice: &mut PreparedVoice, directory: &Path) -> Result<()> {
+use crate::synthesis::{settings::DurationModel, voice::PreparedTree};
+
+fn local_models(voice: &PreparedVoice) -> impl Iterator<Item = (&str, &Arc<PreparedTree>)> {
+    voice.files.iter().flat_map(|file| {
+        file.trees
+            .iter()
+            .filter(|model| model.role == "duration")
+            .map(move |model| (file.name.as_str(), &model.tree))
+    })
+}
+
+fn shared_models() -> Result<impl Iterator<Item = (DurationModel, library::Candidate)>> {
+    let root = duration_models::directory().map_err(VoiceError::new)?;
+    Ok(library::candidates(&root)?
+        .into_iter()
+        .filter_map(move |candidate| {
+            let relative = candidate.path.strip_prefix(&root).ok()?.to_owned();
+            Some((DurationModel::SharedFile(relative), candidate))
+        }))
+}
+
+pub(super) fn options(voice: &PreparedVoice) -> Result<Vec<DurationModel>> {
+    let mut models = Vec::new();
+    for (name, tree) in local_models(voice) {
+        if compatibility::matches(voice, tree).unwrap_or(false) {
+            models.push(DurationModel::VoiceFile(name.to_owned()));
+        }
+    }
+    match shared_models() {
+        Ok(shared) => {
+            for (model, candidate) in shared {
+                if compatibility::matches(voice, &candidate.tree).unwrap_or(false) {
+                    models.push(model);
+                }
+            }
+        }
+        Err(error) if models.is_empty() && duration_models::module_path().is_err() => {
+            return Err(error);
+        }
+        Err(_) => {}
+    }
+    models.dedup();
+    if duration_models::module_path().is_ok() {
+        models.push(DurationModel::Predictor);
+    }
+    Ok(models)
+}
+
+pub(super) fn attach(voice: &mut PreparedVoice, choice: Option<&DurationModel>) -> Result<()> {
     if !matches!(voice.family, VoiceFamily::Sv2 | VoiceFamily::Sv2Compatible) {
         return Ok(());
     }
-    let mut local = None;
-    for file in &voice.files {
-        for model in &file.trees {
-            if model.role == "duration"
-                && compatibility::matches(voice, &model.tree).unwrap_or(false)
-            {
-                local = Some(Arc::clone(&model.tree));
-                break;
-            }
-        }
-        if local.is_some() {
-            break;
-        }
-    }
-    // Keep the selected local tree and all non-duration stages. Invalid local
-    // duration files remain untouched on disk and cannot shadow the replacement.
+    let local = local_models(voice).find_map(|(name, tree)| {
+        let selected = match choice {
+            None => true,
+            Some(DurationModel::VoiceFile(file)) => file == name,
+            _ => false,
+        };
+        (selected && compatibility::matches(voice, tree).unwrap_or(false)).then(|| Arc::clone(tree))
+    });
     for file in &mut voice.files {
         file.trees.retain(|model| {
             model.role != "duration"
@@ -41,27 +81,32 @@ pub(super) fn attach(voice: &mut PreparedVoice, directory: &Path) -> Result<()> 
     if local.is_some() {
         return Ok(());
     }
-    let shared = duration_models::directory().map_err(VoiceError::new)?;
-    for candidate in library::candidates(&shared)? {
-        if !compatibility::matches(voice, &candidate.tree).unwrap_or(false) {
-            continue;
+    if choice == Some(&DurationModel::Predictor) {
+        duration_models::module_path().map_err(VoiceError::new)?;
+        voice.phoneme_model()?;
+        return Ok(());
+    }
+    if !matches!(choice, Some(DurationModel::VoiceFile(_))) {
+        for (model, candidate) in shared_models()? {
+            if choice.is_some_and(|selected| selected != &model)
+                || !compatibility::matches(voice, &candidate.tree).unwrap_or(false)
+            {
+                continue;
+            }
+            voice.files.push(PreparedFile {
+                name: candidate.path.display().to_string(),
+                trees: vec![PreparedModel {
+                    role: "duration",
+                    tree: candidate.tree,
+                }],
+            });
+            return Ok(());
         }
-        let (path, _) =
-            duration_models::copy_into(&candidate.path, directory).map_err(VoiceError::new)?;
-        let installed = library::read(&path)?
-            .into_iter()
-            .find(|model| compatibility::matches(voice, &model.tree).unwrap_or(false))
-            .ok_or_else(|| {
-                VoiceError::new("Copied duration model is incompatible with this voice")
-            })?;
-        voice.files.push(PreparedFile {
-            name: path.display().to_string(),
-            trees: vec![PreparedModel {
-                role: "duration",
-                tree: installed.tree,
-            }],
-        });
-        break;
+    }
+    if choice.is_some() {
+        return Err(VoiceError::new(
+            "Selected duration model is missing or incompatible. Choose another model or Automatic in Product Manager.",
+        ));
     }
     Ok(())
 }

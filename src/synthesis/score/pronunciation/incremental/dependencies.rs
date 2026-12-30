@@ -48,9 +48,12 @@ pub(super) fn units(notes:&[&NoteInput],joined:&[NoteInput],languages:&[Language
 }
 
 fn tail_boundary(note:&NoteInput,language:Language,frontend:&LyricFrontend,tree:&PreparedTree,dictionary:Option<&crate::model::PronunciationDictionary>,european:bool)->Result<bool> {
-    if note.lyrics.trim().starts_with(['\'','’']) && special::spelling(&note.lyrics).is_empty() {return Ok(false)}
+    if note.phonemes.trim().is_empty() && note.lyrics.trim().starts_with(['\'','’']) && special::spelling(&note.lyrics).is_empty() {return Ok(false)}
     let direct=special::direct(&note.lyrics);
-    let result=if let Some(phones)=direct {split_syllables(phones,language,tree,frontend,
+    let result=if !note.phonemes.trim().is_empty() {
+        split_syllables(&note.phonemes,language,tree,frontend,
+            note.attributes.get("phoneset").and_then(|v|v.as_str())==Some("xsampa"))
+    } else if let Some(phones)=direct {split_syllables(phones,language,tree,frontend,
         note.attributes.get("phoneset").and_then(|v|v.as_str())==Some("xsampa"))}
         else {automatic(note,language,frontend,european,tree).and_then(|parts|parts.into_iter().map(|part|
             part.iter().map(|token|frontend.model_token(language,token,tree)).collect()).collect())};

@@ -84,11 +84,12 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     if response.dragged_by(PointerButton::Primary) {
         super::gestures::edge_scroll_active(app, ui, canvas);
     }
+    let display_position = app.playhead_position();
     follow_playhead(
         ui,
         Rect::from_min_max(ruler.min, canvas.max),
         &mut app.view.piano,
-        app.editor.transport.position,
+        display_position,
         app.editor.transport.playing
             && app.preferences.follow_playhead
             && app.gesture.is_none()
@@ -97,6 +98,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             && !app.view_pan.is_active(),
         app.preferences.follow_playhead_continuous,
     );
+    super::navigation::reveal_lyric_focus(app, canvas);
     super::background::draw(app, ui, canvas);
     super::keyboard::show(app, ui, all, canvas);
     super::scale_guide::draw_tonic_lines(app, ui, canvas);
@@ -262,7 +264,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         Rect::from_min_max(ruler.min, canvas.max),
         ruler.bottom(),
         &app.view.piano,
-        app.editor.transport.position,
+        app.playhead_position(),
     );
     // Paint the keyboard divider after scrollbar backdrops, just as in arrangement.
     ui.painter()
@@ -337,13 +339,8 @@ fn interaction(
         app.commit_lyric();
         if let Some((reference, note)) = hit {
             app.editor.select_reference(app.editor.track, reference.id);
-            if ui.input(|i| i.modifiers.ctrl || i.modifiers.shift) {
-                if !app.editor.selected.remove(&note.id) {
-                    app.editor.selected.insert(note.id);
-                }
-            } else {
-                app.editor.selected = BTreeSet::from([note.id]);
-            }
+            let modifiers = ui.input(|i| i.modifiers);
+            app.editor.click_note(note.id, modifiers.ctrl || modifiers.command, modifiers.shift);
         } else if !ui.input(|i| i.modifiers.ctrl || i.modifiers.shift)
             && let Some(gap) = super::silence_indicators::hit(
                 &super::silence_indicators::collect(app, canvas, groups),

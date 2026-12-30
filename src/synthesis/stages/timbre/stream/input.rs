@@ -94,10 +94,10 @@ impl Input {
             ));
         }
         let frontend = crate::synthesis::stages::f0::frontend::NoteFrontend::prepare(
-            network.tree,
+            network.feature.tree,
             network.layout.frontend,
         )?;
-        let normalizer = network.tree.range_normalizer(
+        let normalizer = network.feature.tree.range_normalizer(
             frontend.pitch_normalizer_node,
         )?;
         let normalized_pitch = records
@@ -185,8 +185,7 @@ fn refinement_pitch(
     ) {
         return Ok(Vec::new());
     }
-    let normalizer = network
-        .tree
+    let normalizer = network.feature.tree
         .range_normalizer(network.layout.log_pitch_normalizer)?;
     values
         .map(|value| {

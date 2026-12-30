@@ -103,7 +103,15 @@ impl Sv1Controls {
                     None => Ok(default),
                 };
                 controls.duration_scales.push(read("dur", 1.0)? as f32);
-                controls.phone_strengths.push(read("strength", 1.0)? as f32);
+                // The editor stores a signed offset. R2 conditions the acoustic
+                // model with a multiplier, with 1.0 as its neutral value.
+                let strength = source
+                    .and_then(|key| phrase.phoneme_controls.get(&key))
+                    .and_then(|control| control.strength);
+                controls.phone_strengths.push(match strength {
+                    Some(offset) => 1.0 + offset,
+                    None => read("strength", 1.0)? as f32,
+                });
                 controls.phone_alternatives.push(read("alt", 0.0)? as u32);
             }
         }

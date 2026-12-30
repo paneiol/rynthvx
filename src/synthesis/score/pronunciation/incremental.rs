@@ -19,7 +19,7 @@ pub(super) fn resolve(notes:&[&NoteInput],inherited:Language,input:&OwnerInput,f
     if notes.is_empty() {return Ok(Vec::new())}
     let settings=key::Settings::new(input,inherited,family);
     let dictionary=input.voice.native_dictionary(inherited);
-    let languages=notes.iter().map(|note|super::native_note_language(note,inherited,frontend,dictionary)).collect::<Vec<_>>();
+    let languages=super::native_languages(notes,inherited,frontend,dictionary,None);
     let local=languages.iter().map(|value|value.as_ref().copied().unwrap_or(inherited)).collect::<Vec<_>>();
     let joined=super::hyphens::join(notes,&local);
     let units=dependencies::units(notes,&joined,&local,frontend,tree,dictionary,settings.european)?;

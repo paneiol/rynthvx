@@ -1,15 +1,24 @@
 use crate::synthesis::{
     stages::f0::{
         TimedPhone,
-        features::{FeatureEncoding, FeatureInputs, FeatureNetwork,FeaturePhones},
+        features::{FeatureEncoding, FeatureInputs, FeatureNetwork, FeaturePhones},
         frontend::{FrontendNote, NoteFeatures, NoteFrontend},
     },
-    voice::{Result, VoiceError},
+    voice::{PreparedTree, Result, VoiceError},
 };
 
-use super::TimbreNetwork;
+use super::{TimbreLayout, TimbreNetwork};
 
 pub type PreparedTimbreFeatures = FeatureEncoding;
+
+pub struct TimbreFeatureContext {
+    pub normalized_notes: Vec<f32>,
+    pub note_frame_counts: Vec<usize>,
+    pub note_frame_positions: Vec<usize>,
+    pub phone_features: FeaturePhones,
+    pub phone_to_note: Vec<usize>,
+    pub phone_durations: Vec<u32>,
+}
 
 pub(super) struct TimbreFeatureInputs<'a> {
     pub network: &'a FeatureNetwork<'a>,
@@ -20,23 +29,57 @@ pub(super) struct TimbreFeatureInputs<'a> {
     pub phone_durations: Vec<u32>,
 }
 
-impl TimbreNetwork<'_> {
+pub struct TimbreFeatureEncoder<'a> {
+    pub(super) tree: &'a PreparedTree,
+    pub(super) layout: TimbreLayout,
+    pub(super) feature_network: FeatureNetwork<'a>,
+    pub(super) speaker: Option<usize>,
+}
+
+impl<'a> TimbreFeatureEncoder<'a> {
+    pub fn prepare(tree: &'a PreparedTree, speaker: Option<usize>) -> Result<Self> {
+        let layout = TimbreLayout::prepare(tree, speaker)?;
+        let feature_network = FeatureNetwork::prepare(tree, layout.feature_network)?;
+        Ok(Self {
+            tree,
+            layout,
+            feature_network,
+            speaker,
+        })
+    }
 
     pub fn prepare_features(
         &self,
         notes: &[FrontendNote],
         phones: &[TimedPhone],
     ) -> Result<PreparedTimbreFeatures> {
+        Ok(self.prepare_features_with_context(notes, phones)?.0)
+    }
+
+    pub fn prepare_features_with_context(
+        &self,
+        notes: &[FrontendNote],
+        phones: &[TimedPhone],
+    ) -> Result<(PreparedTimbreFeatures, TimbreFeatureContext)> {
         #[cfg(feature = "synth-profile")]
         let _profile = crate::synthesis::profiling::span("timbre.prepare_features");
         let input = self.feature_inputs(notes, phones)?;
         let style = self.feature_style(notes.len())?;
-        input.network.encode(&FeatureInputs {
+        let features = input.network.encode(&FeatureInputs {
             notes: &input.normalized_notes,
             style: style.as_deref(),
             phone_to_note: &input.phone_to_note,
             phones: &input.phone_features,
-        })
+        })?;
+        let context = TimbreFeatureContext {
+            normalized_notes: input.normalized_notes,
+            note_frame_counts: input.notes.frame_counts,
+            note_frame_positions: input.notes.frame_positions,
+            phone_features: input.phone_features,
+            phone_to_note: input.phone_to_note,
+            phone_durations: input.phone_durations,
+        };
+        Ok((features, context))
     }
 
     pub(super) fn feature_style(&self, notes: usize) -> Result<Option<Vec<f32>>> {
@@ -70,7 +113,7 @@ impl TimbreNetwork<'_> {
             .range_normalizer(frontend.normalizer_node)?
             .normalize(&notes.values, &mut normalized_notes, true)
             .map_err(|error| VoiceError::new(error.to_string()))?;
-        let phone_features=network.prepare_phones(phones)?;
+        let phone_features = network.prepare_phones(phones)?;
         let mut phone_to_note = Vec::with_capacity(phones.len());
         let mut phone_durations = Vec::with_capacity(phones.len());
         let mut per_note_frames = vec![0_usize; notes.frame_counts.len()];
@@ -104,5 +147,27 @@ impl TimbreNetwork<'_> {
             phone_to_note,
             phone_durations,
         })
+    }
+}
+
+impl TimbreNetwork<'_> {
+    pub fn prepare_features(
+        &self,
+        notes: &[FrontendNote],
+        phones: &[TimedPhone],
+    ) -> Result<PreparedTimbreFeatures> {
+        self.feature.prepare_features(notes, phones)
+    }
+
+    pub(super) fn feature_style(&self, notes: usize) -> Result<Option<Vec<f32>>> {
+        self.feature.feature_style(notes)
+    }
+
+    pub(super) fn feature_inputs(
+        &self,
+        notes: &[FrontendNote],
+        phones: &[TimedPhone],
+    ) -> Result<TimbreFeatureInputs<'_>> {
+        self.feature.feature_inputs(notes, phones)
     }
 }

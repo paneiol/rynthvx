@@ -77,7 +77,11 @@ impl Binding {
             parts.push("Shift");
         }
         if self.modifiers & 4 != 0 {
-            parts.push("Alt");
+            parts.push(if cfg!(target_os = "macos") {
+                "Option"
+            } else {
+                "Alt"
+            });
         }
         parts
     }
@@ -92,5 +96,20 @@ mod key_name {
     pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Key, D::Error> {
         let name = String::deserialize(deserializer)?;
         Key::from_name(&name).ok_or_else(|| serde::de::Error::custom("Unknown shortcut key"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn modifier_label_uses_platform_option_name() {
+        let expected = if cfg!(target_os = "macos") { "Option+" } else { "Alt+" };
+        assert_eq!(Binding::modifier_label(Modifiers::ALT), expected);
+        assert_eq!(
+            Binding::new(Key::A, false, false, true).label(),
+            format!("{expected}A")
+        );
     }
 }

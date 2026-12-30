@@ -32,12 +32,21 @@ pub(crate) fn prepare_members(voice:&PreparedVoice,phrase:&PreparedPhrase,seatin
         || n!=phrase.retake_seeds.len() || !(2..=1_000_000).contains(&n) {
         return Err(VoiceError::new("Invalid central ensemble note timeline"));
     }
-    let input=features(notes)?;
-    let hashes=notes.iter().map(note_hash).collect::<Vec<_>>();
+    // A multi-syllable note's part records are one ensemble row: they share
+    // one word duration, so dispersion runs per note rather than per syllable.
+    let units=super::timeline::units(notes);
+    let rows=units.len();
+    if !(2..=1_000_000).contains(&rows) {
+        return Err(VoiceError::new("Invalid central ensemble note timeline"));
+    }
+    let ensemble_notes=units.iter().map(|unit|ensemble_row(notes,unit)).collect::<Vec<_>>();
+    let unit_seeds=units.iter().map(|unit|phrase.retake_seeds[unit.start]).collect::<Vec<_>>();
+    let input=features(&ensemble_notes)?;
+    let hashes=ensemble_notes.iter().map(note_hash).collect::<Vec<_>>();
     // Evaluate over the full seating plan so split unison tracks (including 1-singer tracks)
     // keep per-seat ensemble dispersion and Choir Spread normalization.
     let mut variations=Vec::with_capacity(seating.count);
-    let mut means=vec![[0.;2];n];
+    let mut means=vec![[0.;2];rows];
     let mut predictions = std::collections::BTreeMap::new();
     for member in 0..total {
         crate::synthesis::execution::checkpoint()?;
@@ -51,21 +60,21 @@ pub(crate) fn prepare_members(voice:&PreparedVoice,phrase:&PreparedPhrase,seatin
                 let mut runtime=ModelRuntime::new(tree);
                 let prediction=runtime.execute(index,&input,true)?;
                 let mut coefficients=prediction.values.as_chunks::<4>().0.iter().map(|r|[r[0],r[1],r[2],r[3]]).collect::<Vec<_>>();
-                if coefficients.len()!=n {return Err(VoiceError::new("Ensemble prediction length differs"));}
-                for i in 0..n {
-                    if is_silence(&notes[i]) && is_silence(&notes[i.saturating_sub(1)]) {
+                if coefficients.len()!=rows {return Err(VoiceError::new("Ensemble prediction length differs"));}
+                for i in 0..rows {
+                    if is_silence(&ensemble_notes[i]) && is_silence(&ensemble_notes[i.saturating_sub(1)]) {
                         coefficients[i]=[0.05,0.5,0.07071068,0.70710677];
                     }
                 }
-                apply_spread(&mut coefficients,notes);
+                apply_spread(&mut coefficients,&ensemble_notes);
                 entry.insert(coefficients)
             }
         };
-        let mut random=vec![[0.;2];n];
-        for i in 0..n {
+        let mut random=vec![[0.;2];rows];
+        for i in 0..rows {
             if i%128==0 {crate::synthesis::execution::checkpoint()?;}
-            let seeds=phrase.retake_seeds[i];
-            random[i]=[normal(hashes[i],member,central_duration_seed(&phrase.retake_seeds,i),0x3415_8ee8_41da_03f4) * duration_temperature,
+            let seeds=unit_seeds[i];
+            random[i]=[normal(hashes[i],member,central_duration_seed(&unit_seeds,i),0x3415_8ee8_41da_03f4) * duration_temperature,
                 normal(hashes[i],member,seeds.map(|s|s.pitch),0xb578_a886_de24_5e20) * pitch_temperature];
         }
         let variation = temporal(coefficients, &random)?;
@@ -83,9 +92,9 @@ pub(crate) fn prepare_members(voice:&PreparedVoice,phrase:&PreparedPhrase,seatin
     for (local, variation) in variations.iter_mut().enumerate() {
         let member = seating.first + local;
         for (v,mean) in variation.iter_mut().zip(&means) {v[0]=(v[0]-mean[0])*normalization;v[1]=(v[1]-mean[1])*normalization;}
-        let boundaries = super::timeline::dispersed_boundaries(notes, variation)?;
+        let boundaries = super::timeline::dispersed_boundaries(notes, &units, variation)?;
         let mut selected=member_phrase(settings, phrase, local, member, true)?;
-        super::timeline::apply(&mut selected, &boundaries, variation)?;
+        super::timeline::apply(&mut selected, &units, &boundaries, variation)?;
 
         for record in &mut selected.records {record.linked_durations_seconds.clear();}
         let mut previous:Option<usize>=None;
@@ -129,6 +138,14 @@ fn apply_spread(coefficients:&mut [[f32;4]],notes:&[FrontendNote]) {
     }
 }
 
+fn ensemble_row(notes:&[FrontendNote],unit:&super::timeline::Unit)->FrontendNote {
+    let mut note=notes[unit.start].clone();
+    if unit.count>1 {
+        note.phones=notes[unit.start..unit.start+unit.count].iter()
+            .flat_map(|part|part.phones.iter().cloned()).collect();
+    }
+    note
+}
 fn duration_frame_seconds(note:&FrontendNote)->Result<f64> {
     Ok(crate::synthesis::stages::f0::frontend::frame_count(note)? as f64*note.frame_seconds)
 }

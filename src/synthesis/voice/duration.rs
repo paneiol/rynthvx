@@ -5,7 +5,7 @@ use crate::synthesis::stages::duration::{
 
 impl PreparedVoice {
     pub fn uses_independent_timing(&self) -> bool {
-        self.family == VoiceFamily::Sv2
+        matches!(self.family, VoiceFamily::Sv2 | VoiceFamily::Sv2Compatible)
             && !self
                 .files
                 .iter()
@@ -53,5 +53,24 @@ impl PreparedVoice {
                 frontend::postprocess_controlled(tree, records, &result.prediction, control)?;
         }
         Ok(result)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_sv2_families_can_use_independent_timing_without_a_duration_model() {
+        for (family, expected) in [
+            (VoiceFamily::Sv2Compatible, true),
+            (VoiceFamily::Sv2, true),
+            (VoiceFamily::Sv1, false),
+            (VoiceFamily::R1Std, false),
+            (VoiceFamily::R2Std, false),
+        ] {
+            let voice = PreparedVoice::new(Vec::new(), family, None, Vec::new());
+            assert_eq!(voice.uses_independent_timing(), expected);
+        }
     }
 }

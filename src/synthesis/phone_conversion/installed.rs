@@ -1,4 +1,4 @@
-use super::PhoneConversion;
+use super::payload;
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -44,11 +44,16 @@ pub(super) fn candidates(directory: &Path) -> Vec<PathBuf> {
             roots.push(root.join("Programs/Common/VST3"));
         }
     }
+    #[cfg(target_os = "linux")]
+    super::wine::add_roots(&mut roots);
     let mut paths = Vec::new();
     // The plugin's loader exposes its data without starting an editor session.
     for name in [PLUGIN, EDITOR] {
         for root in &roots {
-            let path = root.join(name);
+            let mut path = root.join(name);
+            if name == PLUGIN && path.is_dir() {
+                path = path.join("Contents/x86_64-win").join(name);
+            }
             if path.is_file() && !paths.contains(&path) {
                 paths.push(path);
             }
@@ -70,22 +75,5 @@ pub(super) fn from_image(path: &Path) -> Option<Vec<u8>> {
     if bytes.len() as u64 > MAX_IMAGE_BYTES {
         return None;
     }
-    find(&bytes)
-}
-
-pub(super) fn find(bytes: &[u8]) -> Option<Vec<u8>> {
-    for (offset, _) in bytes
-        .windows(PhoneConversion::SIGNATURE.len())
-        .enumerate()
-        .filter(|(_, window)| *window == PhoneConversion::SIGNATURE)
-    {
-        let Some(candidate) = bytes.get(offset..offset.checked_add(PhoneConversion::BYTE_LENGTH)?)
-        else {
-            continue;
-        };
-        if PhoneConversion::from_bytes(candidate).is_ok() {
-            return Some(candidate.to_vec());
-        }
-    }
-    None
+    payload::find(&bytes)
 }

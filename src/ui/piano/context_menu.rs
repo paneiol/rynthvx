@@ -5,6 +5,7 @@ use eframe::egui::*;
 pub(super) struct Context {
     pub at: i64,
     pub target: NotePasteTarget,
+    pub note: Option<crate::model::EntityId>,
 }
 
 pub(super) fn prepare(
@@ -26,8 +27,10 @@ pub(super) fn prepare(
     crate::ui::phonemes::phoneme_deactivate(app);
     let beat = crate::ui::timeline::beat_at(canvas, &app.view.piano, pointer.x);
     let at = crate::model::ticks(app.view.snap_beat(beat)).max(0);
+    let mut hit_note = None;
     let target =
         if let Some((reference, note)) = super::scene::hit_note(app, groups, canvas, pointer) {
+            hit_note = Some(note.id);
             app.editor.select_reference(app.editor.track, reference.id);
             if !app.editor.selected.contains(&note.id) {
                 app.editor.selected = std::collections::BTreeSet::from([note.id]);
@@ -41,7 +44,7 @@ pub(super) fn prepare(
             NotePasteTarget::NewGroup
         };
     ui.ctx()
-        .data_mut(|data| data.insert_temp(Id::new("piano-paste-context"), Context { at, target }));
+        .data_mut(|data| data.insert_temp(Id::new("piano-paste-context"), Context { at, target, note: hit_note }));
 }
 
 pub(super) fn is_empty(ui: &Ui) -> bool {
@@ -57,6 +60,7 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
         .unwrap_or(Context {
             at: app.editor.transport.position,
             target: app.editor.note_paste_target(),
+            note: None,
         });
     if context.target == NotePasteTarget::NewGroup {
         if ui.button(crate::i18n::t("Insert New Group")).clicked() {
@@ -107,6 +111,15 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
         app.commit_lyric();
         app.editor.mute_selected();
         ui.close();
+    }
+    if let Some(note) = context.note {
+        let enabled = app.editor.can_split_notes_at(context.at, Some(note));
+        let label = app.preferences.shortcuts.id_label("split-note");
+        if ui.add_enabled(enabled, Button::new(crate::i18n::t("Split Note")).shortcut_text(label)).clicked() {
+            app.commit_lyric();
+            app.editor.split_notes_at(context.at, Some(note));
+            ui.close();
+        }
     }
     ui.separator();
     crate::ui::retakes::commands(app, ui);

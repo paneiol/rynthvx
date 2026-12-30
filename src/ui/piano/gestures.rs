@@ -137,7 +137,7 @@ pub(super) fn start_gesture(
             .filter(|n| app.editor.selected.contains(&n.id))
             .cloned()
             .collect();
-        let duplicating = modifiers.alt && !modifiers.ctrl && matches!(kind, NoteDrag::Move);
+        let duplicating = modifiers.alt && !modifiers.command && matches!(kind, NoteDrag::Move);
         let baseline_neighbors: Vec<_> = app
             .editor
             .notes()
@@ -172,10 +172,10 @@ pub(super) fn start_gesture(
             },
             movement,
         });
-    } else if app.piano_tool == super::Tool::NoteDraw || modifiers.ctrl {
+    } else if app.piano_tool == super::Tool::NoteDraw || modifiers.command {
         app.editor.begin(crate::i18n::t("Create Notes"));
         let beat = beat_at(rect, &app.view.piano, origin.x);
-        let at = ticks(if app.view.snap && !(modifiers.ctrl && modifiers.alt) {
+        let at = ticks(if app.view.snap && !(modifiers.command && modifiers.alt) {
             app.view.snap_beat(beat)
         } else {
             beat
@@ -193,7 +193,7 @@ pub(super) fn start_gesture(
                 .collect();
             if app.preferences.prevent_note_overlap_drag {
                 let polyphonic = app.editor.current_track().is_instrument();
-                let min_len = ticks(if app.view.snap && !(modifiers.ctrl && modifiers.alt) {
+                let min_len = ticks(if app.view.snap && !(modifiers.command && modifiers.alt) {
                     app.view.step()
                 } else {
                     0.01
@@ -243,7 +243,7 @@ pub(super) fn update_gesture(app: &mut App, ui: &Ui, rect: Rect) {
         return;
     };
     let modifiers = ui.input(|i| i.modifiers);
-    let snapping = app.view.snap && !(modifiers.ctrl && modifiers.alt);
+    let snapping = app.view.snap && !(modifiers.command && modifiers.alt);
     let minimum = ticks(if snapping { app.view.step() } else { 0.01 });
     let Some(reference) = app.editor.active_ref().cloned() else {
         app.gesture = Some(gesture);
@@ -271,7 +271,7 @@ pub(super) fn update_gesture(app: &mut App, ui: &Ui, rect: Rect) {
                 raw
             };
             let mut pitch = ((origin.y - p.y) / app.view.row_height).round() as i32;
-            if modifiers.ctrl && !modifiers.alt {
+            if modifiers.command && !modifiers.alt {
                 if modifiers.shift {
                     delta = 0;
                 } else {

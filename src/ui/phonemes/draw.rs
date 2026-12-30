@@ -11,6 +11,9 @@ pub(super) fn body(painter: &Painter, cell: &Cell, body: Rect, color: Color32) {
     let painter = painter.with_clip_rect(body.intersect(painter.clip_rect()));
     let activity = cell.phone.boundary_strength as f32;
     if cell.phone.has_activity {
+        let edited = cell.phone.predicted_activity != Some(cell.phone.boundary_strength)
+            || cell.phone.predicted_position != cell.phone.boundary_position;
+        let color = if edited { color } else { MUTED() };
         let peak = left + (right - left) * cell.phone.boundary_position as f32;
         let height = activity * activity * body.height();
         let first = peak.max(body.left());

@@ -18,6 +18,6 @@ pub use config::{TIMBRE_ROOT_TYPE_ID, TIMBRE16_ROOT_TYPE_ID, TimbreArchitecture,
 pub use frames::PreparedTimbreFrames;
 pub use frontend::TimbreRequest;
 pub use pipeline::{TimbreConditions, TimbreNetwork, TimbreOutput};
-pub use prepared::PreparedTimbreFeatures;
+pub use prepared::{PreparedTimbreFeatures, TimbreFeatureContext, TimbreFeatureEncoder};
 pub use stream::TimbreStream;
 pub use styles::TimbreStyles;

@@ -1,6 +1,7 @@
 use super::{group_edit, theme::*, timeline::*, track_color::TrackColors};
 use crate::{app::App, editor::GroupEdit, model::*};
 use eframe::egui::*;
+use std::collections::BTreeSet;
 
 pub fn show(app: &mut App, ui: &mut Ui, timeline_left: f32, scroll: f32) {
     let rect = ui.max_rect();
@@ -9,6 +10,7 @@ pub fn show(app: &mut App, ui: &mut Ui, timeline_left: f32, scroll: f32) {
     let mut track_rects = Vec::new();
     let canvas = Rect::from_min_max(pos2(timeline_left, rect.top()), rect.max);
     let marquee = ui.interact(canvas, Id::new("arrangement-selection"), Sense::drag());
+    let linked_groups = app.editor.selected_group_link_ids();
     for index in 0..count {
         let Some(track) = app.editor.project.tracks.get(index).map(Track::header_copy) else {
             break;
@@ -105,7 +107,7 @@ pub fn show(app: &mut App, ui: &mut Ui, timeline_left: f32, scroll: f32) {
             .collect();
         references.sort_by_key(|r| app.editor.reference == Some(r.id));
         for reference in references {
-            group(app, ui, body, track, reference);
+            group(app, ui, body, track, reference, &linked_groups);
         }
     }
     for index in 1..=count {
@@ -158,6 +160,7 @@ pub fn show(app: &mut App, ui: &mut Ui, timeline_left: f32, scroll: f32) {
             }
         }
         app.editor.selected_groups = selection;
+        app.editor.group_anchor = None;
         app.editor.group_focus = true;
         app.editor.track_focus = false;
         ui.painter().rect_filled(area, 0, ui.visuals().selection.bg_fill.gamma_multiply(0.3));
@@ -165,7 +168,7 @@ pub fn show(app: &mut App, ui: &mut Ui, timeline_left: f32, scroll: f32) {
     }
     super::track_header::finish_drag(app, ui, &track_rects);
 }
-fn group(app: &mut App, ui: &mut Ui, body: Rect, track: &Track, reference: &GroupRef) {
+fn group(app: &mut App, ui: &mut Ui, body: Rect, track: &Track, reference: &GroupRef, linked_groups: &BTreeSet<String>) {
     let colors = TrackColors::new(track);
     let Some(group) = app.editor.project.group(&reference.group_id) else {
         return;
@@ -224,9 +227,16 @@ fn group(app: &mut App, ui: &mut Ui, body: Rect, track: &Track, reference: &Grou
     painter.rect_filled(region, 3, fill);
     let content = painter.with_clip_rect(clip);
     let name = track.group_display_name(group).into_owned();
-    let name_position = pos2(region.left() + 6.0, region.top() + 5.0);
+    let linked = linked_groups.contains(&reference.group_id);
+    let name_start = pos2(region.left() + 6.0, region.top() + 5.0);
+    let icon_offset = if linked { 14.0 } else { 0.0 };
+    let name_position = name_start + vec2(icon_offset, 0.0);
     let name_galley = content.layout_no_wrap(name.clone(), FontId::proportional(11.0), title_color);
-    let name_rect = Rect::from_min_size(name_position, name_galley.size() + vec2(4.0, 3.0)).intersect(clip);
+    let name_rect = Rect::from_min_size(
+        name_start,
+        name_galley.size() + vec2(icon_offset + 4.0, 3.0),
+    )
+    .intersect(clip);
     for note in &group.notes {
         if let Some((start, end)) = reference.note_range(note) {
             let y = (body.top() + if missing {29.0}else{40.0} - (note.pitch + reference.pitch_offset - 60) as f32 * 0.6)
@@ -259,11 +269,19 @@ fn group(app: &mut App, ui: &mut Ui, body: Rect, track: &Track, reference: &Grou
     let split_context_id = Id::new(("group-split-position", reference.id));
     if response.clicked() || response.secondary_clicked() {
         app.commit_lyric();
-        let multiple=response.clicked() && ui.input(|i| i.modifiers.command || i.modifiers.shift);
-        if response.secondary_clicked() && app.editor.selected_groups.contains(&(track.id,reference.id)) {
-            app.editor.group_focus=true;
-        }else{
-            app.editor.select_group_clipboard(track.id,reference.id,multiple);
+        if response.secondary_clicked() && app.editor.selected_groups.contains(&(track.id, reference.id)) {
+            app.editor.group_focus = true;
+        } else if response.clicked() {
+            let modifiers = ui.input(|i| i.modifiers);
+            if modifiers.command {
+                app.editor.select_group_clipboard(track.id, reference.id, true);
+            } else if modifiers.shift {
+                app.editor.extend_group_selection(track.id, reference.id);
+            } else {
+                app.editor.select_group_clipboard(track.id, reference.id, false);
+            }
+        } else {
+            app.editor.select_group_clipboard(track.id, reference.id, false);
         }
         if response.secondary_clicked()
             && let Some(pointer) = response.interact_pointer_pos()
@@ -296,7 +314,17 @@ fn group(app: &mut App, ui: &mut Ui, body: Rect, track: &Track, reference: &Grou
         if response.hovered() || response.dragged() {
             let origin = ui.input(|input| input.pointer.press_origin()).unwrap_or(p);
             let resize = !matches!(kind_at(origin), GroupEdit::Move);
-            super::status_bar::target(ui, super::status_bar::Target::Group { resize });
+            let other_selected = app.editor.group_focus
+                && app.editor.selected_groups.iter().any(|(t, id)| *t != track.id || *id != reference.id);
+            super::status_bar::target(
+                ui,
+                super::status_bar::Target::Group {
+                    resize,
+                    rename: name_rect.contains(p),
+                    selected,
+                    other_selected,
+                },
+            );
         }
         response.clone().on_hover_cursor(match kind_at(p) {
             GroupEdit::Move => CursorIcon::Grab,
@@ -306,6 +334,7 @@ fn group(app: &mut App, ui: &mut Ui, body: Rect, track: &Track, reference: &Grou
     if response.drag_started_by(PointerButton::Primary)
         && let Some(origin) = ui.input(|i| i.pointer.press_origin())
     {
+        let modifiers = ui.input(|i| i.modifiers);
         group_edit::start(
             app,
             reference,
@@ -314,12 +343,20 @@ fn group(app: &mut App, ui: &mut Ui, body: Rect, track: &Track, reference: &Grou
             kind_at(origin),
             app.view.arrangement.beat_width,
             true,
+            modifiers,
         );
     }
     let split_at = ui.ctx().data(|d| d.get_temp::<i64>(split_context_id));
     response.context_menu(|ui| group_edit::context_menu(app, ui, track.id, reference, split_at));
     let edit_rect = Rect::from_min_size(name_position - vec2(3.0, 2.0),
         vec2((clip.right() - name_position.x + 3.0).max(0.0), 20.0)).intersect(clip);
+    if linked {
+        let icon_rect = Rect::from_min_size(
+            pos2(name_start.x, name_start.y + (name_galley.size().y - 11.0) / 2.0),
+            Vec2::splat(11.0),
+        );
+        super::icons::Icon::Link.paint_clipped(ui, clip, icon_rect, title_color);
+    }
     if !super::rename::group_field(app, ui, edit_rect, reference.id, FontId::proportional(11.0), title_color) {
         content.galley(name_position, name_galley, title_color);
     }

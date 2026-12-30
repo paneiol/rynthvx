@@ -79,12 +79,22 @@ pub(super) fn partition_coda(
 
         let use_parent_duration = note.parts == 1 && note.appended_durations.is_empty();
         let parent_frames = frame_count(note)?;
+        // SV2P 2.3.1 (0x10afb0) gives each syllable its own phone range.
+        // Only phones within the trailing transition belong to the next note.
+        let suffix_start = range.end.checked_sub(note.gap_suffix)
+            .filter(|&start| start >= range.start)
+            .ok_or_else(|| VoiceError::new("Cached gap suffix exceeds source phones"))?;
         for (part_i, slice) in slices.into_iter().enumerate() {
             let new_idx = out_notes.len();
             let slice_phones = &phones[slice.clone()];
             let slice_frames: usize = slice_phones.iter().map(|p| p.frames).sum();
             let mut sub = note.clone();
             sub.phones = slice_phones.iter().map(|p| p.token.clone()).collect();
+            if part_i != 0 {
+                sub.leading_gap_seconds = 0.0;
+                sub.gap_prefix.clear();
+            }
+            sub.gap_suffix = slice.end - suffix_start.clamp(slice.start, slice.end);
             if use_parent_duration {
                 sub.parts = parts as u32;
                 sub.part_index = part_i as u32;
@@ -211,6 +221,7 @@ pub(super) fn partition_conditioning(
             }
             if part_i == 0 && split.rest_prefix {
                 sub.phones = Vec::new();
+                sub.gap_suffix = 0;
             } else if sub.phones.is_empty()
                 || (sub.phones.len() == 1
                     && super::frontend::is_silent_phone(&sub.phones[0]))

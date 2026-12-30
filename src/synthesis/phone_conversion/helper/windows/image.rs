@@ -1,5 +1,5 @@
 use super::read;
-use crate::synthesis::phone_conversion::{PhoneConversion, installed};
+use super::payload;
 use std::ffi::c_void;
 
 fn word(bytes: &[u8], offset: usize) -> Option<u16> {
@@ -32,7 +32,7 @@ pub(super) fn extract(process: *mut c_void, base: usize) -> Option<Vec<u8>> {
         }
         let size = integer(&header, section + 8)?;
         let offset = integer(&header, section + 12)?;
-        if !(PhoneConversion::BYTE_LENGTH..=128 * 1024 * 1024).contains(&size) {
+        if !(payload::BYTE_LENGTH..=128 * 1024 * 1024).contains(&size) {
             continue;
         }
         let mut cursor = 0;
@@ -43,14 +43,14 @@ pub(super) fn extract(process: *mut c_void, base: usize) -> Option<Vec<u8>> {
                 process,
                 base.checked_add(offset)?.checked_add(cursor)?,
                 &mut bytes,
-            ) && let Some(data) = installed::find(&bytes)
+            ) && let Some(data) = payload::find(&bytes)
             {
                 return Some(data);
             }
-            if count <= PhoneConversion::BYTE_LENGTH {
+            if count <= payload::BYTE_LENGTH {
                 break;
             }
-            cursor += count - PhoneConversion::BYTE_LENGTH + 1;
+            cursor += count - payload::BYTE_LENGTH + 1;
         }
     }
     None

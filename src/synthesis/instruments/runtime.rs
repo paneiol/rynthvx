@@ -1396,6 +1396,7 @@ impl Instruments {
                     Ok(notes) => notes,
                     Err(error) => {
                         self.errors.insert(id, error);
+                        self.pending.remove(&id);
                         self.requests.remove(&id);
                         self.jobs.remove(&id);
                         self.hashes.remove(&id);

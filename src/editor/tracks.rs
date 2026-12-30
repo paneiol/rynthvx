@@ -86,6 +86,21 @@ impl Editor {
     }
 
     pub fn duplicate_tracks(&mut self, unlinked: bool) {
+        let main_refs: Vec<_> = self.project.tracks.iter()
+            .filter(|track| self.selected_tracks.contains(&track.id))
+            .map(|track| track.main_ref.id)
+            .collect();
+        if main_refs.is_empty() { return; }
+        self.begin(if unlinked {
+            "Duplicate Track (Unlinked)"
+        } else {
+            "Duplicate Track"
+        });
+        if !unlinked {
+            for main_ref in main_refs {
+                self.prepare_group_edit(main_ref);
+            }
+        }
         let selected: Vec<_> = self
             .project
             .tracks
@@ -93,36 +108,23 @@ impl Editor {
             .filter(|t| self.selected_tracks.contains(&t.id))
             .cloned()
             .collect();
-        if selected.is_empty() {
-            return;
-        }
-        let originals: BTreeMap<_, _> = self
-            .project
-            .library
-            .iter()
-            .chain(self.project.tracks.iter().map(|t| &t.main_group))
-            .map(|g| (g.uuid.clone(), g.clone()))
-            .collect();
-        self.begin(if unlinked {
-            "Duplicate Track (Unlinked)"
-        } else {
-            "Duplicate Track"
-        });
         let mut added = BTreeSet::new();
-        for source in selected {
-            let mut copy = source.clone();
+        let mut copies = BTreeMap::new();
+        for mut copy in selected {
+            let source_id = copy.id;
+            let main_group_id = copy.main_group.uuid.clone();
             copy.id = new_id();
-            copy.name = format!("{} - {}", source.name, crate::i18n::t("Copy"));
+            copy.name = format!("{} - {}", copy.name, crate::i18n::t("Copy"));
             renew_group(&mut copy.main_group);
             copy.main_ref.renew_identity();
             copy.main_ref.group_id = copy.main_group.uuid.clone();
             let mut remap =
-                BTreeMap::from([(source.main_group.uuid, copy.main_group.uuid.clone())]);
+                BTreeMap::from([(main_group_id, copy.main_group.uuid.clone())]);
             for reference in &mut copy.groups {
                 reference.renew_identity();
                 if unlinked {
                     if !remap.contains_key(&reference.group_id)
-                        && let Some(original) = originals.get(&reference.group_id)
+                        && let Some(original) = self.project.group(&reference.group_id)
                     {
                         let mut group = original.clone();
                         renew_group(&mut group);
@@ -135,8 +137,17 @@ impl Editor {
                 }
             }
             added.insert(copy.id);
-            self.project.tracks.push(copy);
+            copies.insert(source_id, copy);
         }
+        let mut tracks = Vec::with_capacity(self.project.tracks.len() + copies.len());
+        for track in std::mem::take(&mut self.project.tracks) {
+            let id = track.id;
+            tracks.push(track);
+            if let Some(copy) = copies.remove(&id) {
+                tracks.push(copy);
+            }
+        }
+        self.project.tracks = tracks;
         self.selected_tracks = added;
         self.track = *self.selected_tracks.first().unwrap();
         self.reference = None;
@@ -199,5 +210,52 @@ pub(super) fn renew_group(group: &mut Group) {
     group.uuid = uuid::Uuid::new_v4().to_string();
     for note in &mut group.notes {
         note.renew_identity();
+    }
+}
+
+#[cfg(test)]
+mod duplication_tests {
+    use super::*;
+    use crate::model::{Note, Project, QUARTER};
+
+    #[test]
+    fn linked_duplicates_follow_each_source_and_undo_restores_main_groups() {
+        let mut project = Project::default();
+        project.tracks.extend([Track::new(1), Track::new(2)]);
+        for (index, track) in project.tracks.iter_mut().enumerate() {
+            track.main_group.notes.push(Note::new(0, QUARTER, 60 + index as i32));
+        }
+        let ids: Vec<_> = project.tracks.iter().map(|track| track.id).collect();
+        let before = project.clone();
+        let mut editor = Editor::new(project);
+        editor.selected_tracks = BTreeSet::from([ids[0], ids[2]]);
+        editor.duplicate_tracks(false);
+        let tracks = &editor.project.tracks;
+        assert_eq!([tracks[0].id, tracks[2].id, tracks[3].id], [ids[0], ids[1], ids[2]]);
+        for (source, copy) in [(0,1), (3,4)] {
+            assert_eq!(tracks[source].groups[0].group_id, tracks[copy].groups[0].group_id);
+            assert_ne!(tracks[source].groups[0].id, tracks[copy].groups[0].id);
+            assert_ne!(tracks[source].groups[0].uuid, tracks[copy].groups[0].uuid);
+        }
+        let after = editor.project.clone();
+        editor.undo();
+        assert_eq!(editor.project, before);
+        editor.redo();
+        assert_eq!(editor.project, after);
+    }
+
+    #[test]
+    fn unlinked_duplicate_preserves_notes_but_renews_group_and_note_identity() {
+        let mut project = Project::default();
+        project.tracks[0].main_group.notes.push(Note::new(0, QUARTER, 60));
+        let mut editor = Editor::new(project);
+        editor.duplicate_tracks(true);
+        let tracks = &editor.project.tracks;
+        let left = &tracks[0].main_group;
+        let right = &tracks[1].main_group;
+        assert_ne!(left.uuid, right.uuid);
+        assert_ne!(left.notes[0].id, right.notes[0].id);
+        assert_eq!(left.notes[0].pitch, right.notes[0].pitch);
+        assert!(editor.project.library.is_empty());
     }
 }

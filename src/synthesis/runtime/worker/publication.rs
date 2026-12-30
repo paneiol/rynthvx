@@ -112,10 +112,10 @@ impl<'network, 'tree> WorkState<'network, 'tree> {
                 }
             }
         }
+        let stats = self.cache.stats();
         if self.force_publication || changed {
             self.force_publication = false;
             self.published_revision = publication;
-            let stats = self.cache.stats();
             let complete = stats.queued == 0 && stats.running == 0;
             let mut owners = snapshot.unwrap_or_else(|| self.cache.snapshot());
             for owner in &owners {
@@ -146,7 +146,7 @@ impl<'network, 'tree> WorkState<'network, 'tree> {
                 visuals: self.cache.visual_snapshot(),
             });
         }
-        self.publish_status(events);
+        self.publish_status(events, stats);
     }
 
     pub fn publish_prepared(&mut self, owner: OwnerId, events: &Events) -> Result<(), String> {
@@ -212,8 +212,7 @@ impl<'network, 'tree> WorkState<'network, 'tree> {
         Ok(())
     }
 
-    fn publish_status(&mut self, events: &Events) {
-        let stats = self.cache.stats();
+    fn publish_status(&mut self, events: &Events, stats: crate::synthesis::render_cache::CacheStats) {
         let unchanged = self.last_status_revision == Some(self.revision)
             && self.last_stats.is_some_and(|old| {
                 old.queued == stats.queued

@@ -60,9 +60,12 @@ impl Buffer {
     }
 
     pub fn discard_before(&mut self, sample: i64) {
-        self.offset =
-            (sample - self.origin).clamp(self.offset as i64, self.samples[0].len() as i64) as usize;
-        if self.offset >= 48_000 {
+        self.offset = sample
+            .saturating_sub(self.origin)
+            .clamp(self.offset as i64, self.samples[0].len() as i64) as usize;
+        // Avoid repeatedly shifting a large remaining buffer. Retained
+        // discarded samples are bounded by the live suffix (or 48000).
+        if self.offset >= 48_000 && self.offset >= self.samples[0].len() / 2 {
             for channel in &mut self.samples {
                 channel.drain(..self.offset);
             }
@@ -78,12 +81,70 @@ impl Buffer {
             ));
         }
         if required_end > self.end() {
-            let length = usize::try_from(required_end - self.origin)
-                .map_err(|_| VoiceError::new("Natural PCM padding size overflow"))?;
+            let length = required_end
+                .checked_sub(self.origin)
+                .and_then(|length| usize::try_from(length).ok())
+                .ok_or_else(|| VoiceError::new("Natural PCM padding size overflow"))?;
+            // Reserve both channels before altering either logical length.
+            for channel in &mut self.samples {
+                channel
+                    .try_reserve(length - channel.len())
+                    .map_err(|_| VoiceError::new("Natural PCM padding allocation failed"))?;
+            }
             for channel in &mut self.samples {
                 channel.resize(length, 0.0);
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn discard_extreme_position_without_integer_overflow() {
+        let mut buffer = Buffer {
+            origin: -100,
+            samples: [vec![1.0; 8], vec![2.0; 8]],
+            ..Buffer::default()
+        };
+        buffer.discard_before(i64::MAX);
+        assert_eq!(buffer.offset, 8);
+        assert!(buffer.slices(-100..-99).is_none());
+    }
+
+    #[test]
+    fn compaction_preserves_remaining_samples_and_clock() {
+        let mut buffer = Buffer {
+            origin: 100,
+            samples: [vec![1.0; 200_000], vec![2.0; 200_000]],
+            received_end: Some(200_100),
+            ..Buffer::default()
+        };
+        buffer.discard_before(48_100);
+        assert_eq!(buffer.origin, 100);
+        assert!(buffer.slices(48_099..48_100).is_none());
+        buffer.discard_before(100_100);
+        assert_eq!(buffer.origin, 100_100);
+        assert_eq!(buffer.offset, 0);
+        assert_eq!(buffer.end(), 200_100);
+        assert_eq!(buffer.received_end(), Some(200_100));
+        assert_eq!(
+            buffer.slices(100_100..100_101),
+            Some([&[1.0][..], &[2.0][..]])
+        );
+    }
+
+    #[test]
+    fn reject_padding_distance_overflow() {
+        let mut buffer = Buffer {
+            origin: -100,
+            received_end: Some(-100),
+            ..Buffer::default()
+        };
+        assert!(buffer.natural_padding(-100, i64::MAX).is_err());
+        assert!(buffer.samples.iter().all(Vec::is_empty));
     }
 }

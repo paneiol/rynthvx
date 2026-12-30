@@ -62,6 +62,8 @@ impl PhoneConversion {
             candidates.push(parent.join("data/models/phoneme-conversion.bin"));
         }
         candidates.extend(saved_path());
+        #[cfg(target_os = "linux")]
+        candidates.extend(super::wine::cached_conversion(directory));
         let mut invalid_override = None;
         for path in candidates {
             let Some(key) = key(&path) else { continue };
@@ -102,7 +104,15 @@ impl PhoneConversion {
             if let Some(conversion) = cached(&key) {
                 return Ok(conversion);
             }
-            let bytes = installed::from_image(&path).or_else(|| helper::request(&path).ok());
+            let bytes = installed::from_image(&path).or_else(|| match helper::request(&path) {
+                Ok(bytes) => Some(bytes),
+                Err(error) => {
+                    if cfg!(target_os = "linux") && invalid_override.is_none() {
+                        invalid_override = Some(VoiceError::new(format!("{}: {error}", path.display())));
+                    }
+                    None
+                }
+            });
             if let Some(bytes) = bytes {
                 let conversion = Arc::new(Self::from_bytes(&bytes)?);
                 persist(&bytes);

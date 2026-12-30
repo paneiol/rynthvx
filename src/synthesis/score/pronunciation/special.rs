@@ -62,7 +62,9 @@ fn continuations(row: &mut ResolvedNote, pluses: usize) -> std::collections::Vec
     pending
 }
 
-pub(super) fn distribute(notes: &[&NoteInput], rows: &mut [ResolvedNote], tree: &PreparedTree, frontend: &super::LyricFrontend, default_language: crate::model::Language) -> Result<()> {
+pub(super) fn distribute(notes: &[&NoteInput], rows: &mut [ResolvedNote],
+    automatic_tails: &mut std::collections::BTreeMap<usize, ResolvedNote>, tree: &PreparedTree,
+    frontend: &super::LyricFrontend, default_language: crate::model::Language) -> Result<()> {
 
     let mut pending: std::collections::VecDeque<Continuation> = std::collections::VecDeque::new();
     let mut previous_tail: Option<Vec<Phone>> = None;
@@ -74,9 +76,14 @@ pub(super) fn distribute(notes: &[&NoteInput], rows: &mut [ResolvedNote], tree: 
         let linked = index > 0 && adjacent(notes, rows, index-1, index);
         if !linked { pending.clear(); previous_tail = None; previous_tail_owner=None;previous_tail_alphabet=None; previous_tail_vietnamese = None; }
         let reattack = notes[index].lyrics.trim().starts_with(['\'', '’']);
+        let manual = !notes[index].phonemes.trim().is_empty();
+        // An explicit + replaces its allotted syllable (if any); explicit -
+        // is a normal phoneme row, rather than an automatic sustain.
         match marker(&notes[index].lyrics) {
             Some(Marker::Syllable) => {
-                if let Some(part) = pending.pop_front() {
+                if manual {
+                    pending.pop_front();
+                } else if let Some(part) = pending.pop_front() {
                     let row = &mut rows[index];
                     row.syllables = part.syllables;
                     row.vietnamese = part.vietnamese;
@@ -90,7 +97,9 @@ pub(super) fn distribute(notes: &[&NoteInput], rows: &mut [ResolvedNote], tree: 
                 } else { fail(&mut rows[index], "The preceding lyrics have no syllable left to distribute"); }
             }
             Some(Marker::Sustain) => {
-                if !linked {
+                if manual {
+                    // Keep the explicitly authored row intact.
+                } else if !linked {
                     fail(&mut rows[index],"A sustain note lacks a connected preceding note");
 
                     rows[index].placeholder_language=Some(default_language);
@@ -115,7 +124,7 @@ pub(super) fn distribute(notes: &[&NoteInput], rows: &mut [ResolvedNote], tree: 
                 }
             }
             None => {
-                if reattack && spelling(&notes[index].lyrics).is_empty() {
+                if !manual && reattack && spelling(&notes[index].lyrics).is_empty() {
                     rows[index].syllables=vec![Vec::new()];rows[index].kind=0;rows[index].error=None;
                 }
                 let mut end = index+1;
@@ -127,12 +136,20 @@ pub(super) fn distribute(notes: &[&NoteInput], rows: &mut [ResolvedNote], tree: 
                 }
 
                 pending = continuations(&mut rows[index], pluses);
+                // A one-syllable override can edit only the current note of
+                // an already split word. Preserve that word's automatic
+                // trailing syllables when the override has none to distribute.
+                if pluses > 0 && pending.is_empty() && rows[index].error.is_none()
+                    && let Some(mut automatic) = automatic_tails.remove(&index) {
+                    super::codas::allocate_tail(&mut automatic.syllables, pluses);
+                    pending = continuations(&mut automatic, pluses);
+                }
             }
         }
-        if reattack && rows[index].kind == 0
+        if !manual && reattack && rows[index].kind == 0
             && let Some(first) = rows[index].syllables.first_mut() { first.insert(0,"cl".into()); }
         if rows[index].kind != 2 && rows[index].error.is_none() {
-            if notes[index].lyrics.trim().is_empty() {
+            if !manual && notes[index].lyrics.trim().is_empty() {
                 pending.clear();
                 continue;
             }

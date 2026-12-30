@@ -51,9 +51,12 @@ EOF
     codesign --force --deep -s - "$stage/standalone/Applications/RynthVX.app"
 else
     plugins="$stage/vst3"
+    cargo build --release --locked -p rynthvx_phone_helper --target x86_64-pc-windows-gnu
+    helper="$PWD/target/x86_64-pc-windows-gnu/release/rynthvx-phone-helper.exe"
     bin=x86_64-linux
     ext=so
     mkdir -p "$stage/standalone"
+    cp "$helper" "$stage/standalone/"
     cp -R "$build/rynthvx" "$build/std-resources" assets/branding/app-icon.png LICENSE "$stage/standalone/"
 fi
 for type in plugin ara; do
@@ -62,6 +65,7 @@ for type in plugin ara; do
     bundle="$plugins/$name.vst3"
     mkdir -p "$bundle/Contents/$bin" "$bundle/Contents/Resources"
     cp LICENSE "$bundle/Contents/Resources/"
+    if [[ $os == Linux ]]; then cp "$helper" "$bundle/Contents/Resources/"; fi
     cp -R "$build/std-resources" "$bundle/Contents/Resources/"
     lib="$build/librynthv_${type}_vst3.$ext"
     if [[ $os == Darwin ]]; then

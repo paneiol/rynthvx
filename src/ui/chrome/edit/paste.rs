@@ -106,7 +106,7 @@ fn paste_text(app: &mut App, ctx: &Context, text: &str) {
         data.remove::<Request>(request_id());
         request
     });
-    if !text.starts_with("SVR2CLIP") {
+    if !rynthvx::clipboard::is_marker(text) {
         return;
     }
     let content = match rynthvx::clipboard::read(text) {

@@ -54,6 +54,56 @@ impl ActivationOperator {
         Ok(())
     }
 
+    #[cfg(target_arch = "aarch64")]
+    pub fn execute_baseline(self, input: &[f32], output: &mut [f32]) -> Result<(), InferenceError> {
+        check_lengths(input, output)?;
+        let vector_len = input.len() / 4 * 4;
+        for (source, target) in input[..vector_len]
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(output[..vector_len].as_chunks_mut::<4>().0.iter_mut())
+        {
+            unsafe { self.neon_four(source.as_ptr(), target.as_mut_ptr()) };
+        }
+        self.scalar_remainder(&input[vector_len..], &mut output[vector_len..]);
+        Ok(())
+    }
+
+    #[cfg(target_arch = "aarch64")]
+    unsafe fn neon_four(self, input: *const f32, output: *mut f32) {
+        use std::arch::aarch64::{
+            vaddq_f32, vbslq_f32, vcgtq_f32, vcltq_f32, vdivq_f32, vdupq_n_f32, vld1q_f32,
+            vmulq_f32, vst1q_f32,
+        };
+
+        unsafe {
+            let x = vld1q_f32(input);
+            let z = vmulq_f32(x, x);
+            let mut numerator = vaddq_f32(x, vdupq_n_f32(NUMERATOR[0]));
+            for coefficient in &NUMERATOR[1..] {
+                numerator = vaddq_f32(vmulq_f32(numerator, x), vdupq_n_f32(*coefficient));
+            }
+            let mut denominator = vaddq_f32(
+                vmulq_f32(z, vdupq_n_f32(DENOMINATOR[0])),
+                vdupq_n_f32(DENOMINATOR[1]),
+            );
+            for coefficient in &DENOMINATOR[2..] {
+                denominator = vaddq_f32(vmulq_f32(denominator, z), vdupq_n_f32(*coefficient));
+            }
+            let ratio = vdivq_f32(numerator, denominator);
+            let zero = vdupq_n_f32(0.0);
+            let one = vdupq_n_f32(1.0);
+            let nonnegative = vbslq_f32(vcgtq_f32(ratio, zero), ratio, zero);
+            let sigmoid = vbslq_f32(vcltq_f32(nonnegative, one), nonnegative, one);
+            let result = match self {
+                Self::Sigmoid => sigmoid,
+                Self::Silu => vmulq_f32(sigmoid, x),
+            };
+            vst1q_f32(output, result);
+        }
+    }
+
     #[cfg(target_arch = "x86_64")]
     pub fn execute_baseline(self, input: &[f32], output: &mut [f32]) -> Result<(), InferenceError> {
         check_lengths(input, output)?;

@@ -138,6 +138,7 @@ pub(crate) fn prepared(
             hash.update(model(voice.model(role)?)?);
         }
     }
+    bytes(&mut hash, b"vocoder-filter-drain-v1");
     resource(&mut hash, dictionaries)?;
     bytes(&mut hash, conversion.unwrap_or_default().as_bytes());
     Ok(super::hex(&hash.finalize()))

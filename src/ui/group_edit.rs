@@ -1,4 +1,5 @@
 use crate::{app::App, editor::GroupEdit, model::*};
+use std::collections::BTreeSet;
 use eframe::egui::*;
 
 pub struct GroupGesture {
@@ -8,6 +9,7 @@ pub struct GroupGesture {
     pub beat_width: f32,
     pub arrangement: bool,
     anchor: i64,
+    protected: Vec<EntityId>,
     baselines: Vec<(EntityId, GroupRef, Vec<GroupRef>)>,
 }
 pub fn start(
@@ -18,8 +20,10 @@ pub fn start(
     kind: GroupEdit,
     beat_width: f32,
     arrangement: bool,
+    modifiers: Modifiers,
 ) {
     app.commit_lyric();
+    let duplicating = arrangement && matches!(kind, GroupEdit::Move) && modifiers.alt && !modifiers.command;
     let mut ids = if arrangement && app.editor.group_focus {
         app.editor.group_targets(track, original.id)
     } else {
@@ -39,7 +43,7 @@ pub fn start(
     });
     // Prepare all track-owned groups before taking the drag snapshot.
     // The grabbed group is last so it remains the active reference.
-    let mut members = Vec::new();
+    let mut prepared = Vec::new();
     let mut anchor = original.blick_absolute_begin;
     for id in ids {
         let Some(mut member) = app.editor.prepare_group_edit(id) else {
@@ -56,8 +60,35 @@ pub fn start(
         if id == original.id && matches!(kind, GroupEdit::Right) {
             anchor = member.blick_absolute_end;
         }
-        members.push((row, member));
+        prepared.push((row, member));
     }
+    let originals: Vec<EntityId> = prepared.iter().map(|(_, member)| member.id).collect();
+    let mut members = prepared;
+    if duplicating {
+        let mut copies = Vec::new();
+        let mut selected = BTreeSet::new();
+        for (row, member) in &members {
+            let mut copy = member.clone();
+            copy.renew_identity();
+            let track_id = app.editor.project.tracks[*row].id;
+            app.editor.project.tracks[*row].groups.push(copy.clone());
+            selected.insert((track_id, copy.id));
+            copies.push((*row, copy));
+        }
+        app.editor.selected_groups = selected;
+        if let Some((row, copy)) = copies.last() {
+            let track_id = app.editor.project.tracks[*row].id;
+            app.editor.track = track_id;
+            app.editor.track_anchor = track_id;
+            app.editor.reference = Some(copy.id);
+            app.editor.group_anchor = Some((track_id, copy.id));
+        }
+        app.editor.group_focus = arrangement;
+        app.editor.track_focus = false;
+        members = copies;
+    }
+    let mut protected = originals;
+    protected.extend(members.iter().map(|(_, member)| member.id));
     app.group_gesture = Some(GroupGesture {
         members,
         origin,
@@ -65,6 +96,7 @@ pub fn start(
         beat_width,
         arrangement,
         anchor,
+        protected,
         baselines: app.editor.project.tracks.iter()
             .map(|track| (track.id, track.main_ref.clone(), track.groups.clone()))
             .collect(),
@@ -79,7 +111,9 @@ pub fn update(app: &mut App, ctx: &Context, target_track: Option<EntityId>) {
     };
     let raw = ticks((pointer.x - drag.origin.x) as f64 / drag.beat_width as f64);
     let anchor = drag.anchor;
-    let mut delta = if app.view.snap && !ctx.input(|i| i.modifiers.alt) {
+    let modifiers = ctx.input(|i| i.modifiers);
+    let snapping = app.view.snap && !(modifiers.command && modifiers.alt);
+    let mut delta = if snapping {
         ticks(app.view.snap_beat(beats(anchor.saturating_add(raw)))) - anchor
     } else {
         raw
@@ -106,7 +140,7 @@ pub fn update(app: &mut App, ctx: &Context, target_track: Option<EntityId>) {
             offset = shift;
         }
     }
-    let minimum = if app.view.snap {
+    let minimum = if snapping {
         ticks(app.view.step())
     } else {
         ticks(0.01)
@@ -129,13 +163,14 @@ pub fn update(app: &mut App, ctx: &Context, target_track: Option<EntityId>) {
         };
     }
     for (row, member) in &drag.members {
-        let target = drag.baselines[row.checked_add_signed(offset).unwrap()].0;
+        let target_row = row.checked_add_signed(offset).unwrap();
+        let target = drag.baselines[target_row].0;
         app.editor.edit_group(member, target, drag.kind, delta, minimum);
     }
     if prevent_overlap {
         for (row, member) in &drag.members {
             let track = &mut app.editor.project.tracks[row.checked_add_signed(offset).unwrap()];
-            crate::editor::group_overlap::resolve(track, member.id, minimum, &drag.members);
+            crate::editor::group_overlap::resolve(track, member.id, minimum, &drag.protected);
         }
     }
     if drag.arrangement {
@@ -200,7 +235,7 @@ pub fn context_menu(
             split_at.unwrap_or(app.editor.transport.position),
             crate::editor::NotePasteTarget::Group(reference.id));
     }
-    if menu_item(ui, crate::i18n::t("Delete Selection"), "Delete", editable) {
+    if menu_item(ui, crate::i18n::t("Delete Selection"), crate::ui::shortcuts::delete_label(), editable) {
         app.editor.group_focus = true;
         super::chrome::edit::delete(app);
     }

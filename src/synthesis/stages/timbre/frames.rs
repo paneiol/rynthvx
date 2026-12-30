@@ -103,6 +103,7 @@ impl PreparedTimbreFrames {
                 crate::synthesis::execution::checkpoint()?;
 
                 let projected = network
+                    .feature
                     .feature_network
                     .project_range(&self.expanded, block_start..block_end)?;
                 if projected

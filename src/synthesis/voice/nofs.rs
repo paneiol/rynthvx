@@ -49,11 +49,19 @@ pub(super) fn database_id(path: &Path) -> Result<String> {
     Ok(format!("sv1:{directory}"))
 }
 
-pub(super) fn describe(archive: &mut NofsArchive) -> Result<Description> {
+pub(super) fn filename_revision(path: &Path) -> Option<super::VoiceRevision> {
+    let (stem, version) = path.file_stem()?.to_str()?.split_once('.')?;
+    if !stem.eq_ignore_ascii_case("voice") && !stem.eq_ignore_ascii_case("info") {
+        return None;
+    }
+    version.parse().ok()
+}
+
+// Read the product identity before examining model support. Older revisions
+// can still identify themselves even when their synthesis models cannot load.
+pub(super) fn metadata(archive: &mut NofsArchive) -> Result<BTreeMap<String, String>> {
     let mut metadata = BTreeMap::new();
     let mut metadata_bytes = 0usize;
-    let mut models = BTreeMap::new();
-    let mut best_f0_rank = 0u8;
     for index in 0..archive.records.len() {
         let key = archive.records[index].key.clone();
         if key.starts_with(b".") || key == b"f0model-configs" {
@@ -66,7 +74,30 @@ pub(super) fn describe(archive: &mut NofsArchive) -> Result<Description> {
                 String::from_utf8(value)
                     .map_err(|_| VoiceError::new("SV1 public metadata value is not UTF-8"))?,
             );
-        } else if let Some(rank) = f0_dds_rank(&key) {
+        }
+    }
+    if metadata.get(".version").is_none_or(|v| v.is_empty())
+        && let Some(revision) = filename_revision(&archive.path)
+    {
+        metadata.insert(".version".into(), revision.to_string());
+    }
+    Ok(metadata)
+}
+
+pub(super) fn describe(archive: &mut NofsArchive) -> Result<Description> {
+    let fields = metadata(archive)?;
+    describe_with_metadata(archive, fields)
+}
+
+pub(super) fn describe_with_metadata(
+    archive: &mut NofsArchive,
+    metadata: BTreeMap<String, String>,
+) -> Result<Description> {
+    let mut models = BTreeMap::new();
+    let mut best_f0_rank = 0u8;
+    for index in 0..archive.records.len() {
+        let key = archive.records[index].key.clone();
+        if let Some(rank) = f0_dds_rank(&key) {
             let header = archive.prefix(index, 28)?;
             if embedded::root_type(&header)? != types::F0_WRAPPER_TYPE_ID {
                 return Err(VoiceError::new("Unsupported SV1 model type"));

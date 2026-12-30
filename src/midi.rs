@@ -149,3 +149,39 @@ impl Budget {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod short_meter_tests {
+    use super::*;
+
+    // One track with a meter and a single quarter note at 480 PPQN.
+    fn with_meter(payload: &[u8]) -> Vec<u8> {
+        let mut events = vec![0, 0xff, 0x58, payload.len() as u8];
+        events.extend_from_slice(payload);
+        events.extend_from_slice(&[0, 0x90, 60, 64, 0x83, 0x60, 0x80, 60, 0, 0, 0xff, 0x2f, 0]);
+        let mut file = b"MThd\0\0\0\x06\0\0\0\x01\x01\xe0MTrk".to_vec();
+        file.extend_from_slice(&(events.len() as u32).to_be_bytes());
+        file.extend(events);
+        file
+    }
+
+    #[test]
+    fn short_meter_has_same_notes_tempo_and_bar_length_as_full_meter() {
+        let full = parse_bytes(&with_meter(&[6, 3, 24, 8])).unwrap();
+        for payload in [&[6, 3][..], &[6, 3, 24]] {
+            let short = parse_bytes(&with_meter(payload)).unwrap();
+            assert_eq!(short.time.meter, full.time.meter);
+            assert_eq!(short.time.tempo, full.time.tempo);
+            assert_eq!((short.time.meter[0].numerator, short.time.meter[0].denominator), (6, 8));
+            assert_eq!(short.tracks.len(), 1);
+            let notes = &short.tracks[0].notes;
+            assert_eq!(notes.len(), 1);
+            assert_eq!((notes[0].onset, notes[0].duration, notes[0].pitch), (0, crate::model::QUARTER, 60));
+        }
+    }
+
+    #[test]
+    fn a_missing_denominator_is_not_guessed() {
+        assert!(parse_bytes(&with_meter(&[6])).is_err());
+    }
+}

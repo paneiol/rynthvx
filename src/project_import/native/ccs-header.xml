@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Scenario Code="7251BC4B6168E7B2992FA620BD3E1E77">
+    <Generation>
+        <Author Version="3.2.21.2"/>
+        <TTS Version="3.1.0">
+            <Dictionary Version="1.4.0"/>
+            <SoundSources/>
+        </TTS>
+        <SVSS Version="3.0.5">
+            <Dictionary Version="1.0.0"/>
+            <SoundSources>
+                <SoundSource Version="1.0.0" Id="XSV-JPF-W" Name="緑咲 香澄"/>
+                <SoundSource Version="1.0.0" Id="XSV-JPM-P" Name="赤咲 湊"/>
+            </SoundSources>
+        </SVSS>
+    </Generation>
+    <Sequence Id="">
+        <Scene Id="">
+            <Units>

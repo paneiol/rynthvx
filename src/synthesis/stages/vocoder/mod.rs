@@ -26,5 +26,5 @@ mod stream_parameters;
 mod stream_queue;
 mod stream_signals;
 pub use render::VocoderOutput;
-pub use stage::{VocoderParameters, VocoderStage};
+pub use stage::{VocoderParameters, VocoderProgram, VocoderStage};
 pub use stream::VocoderStream;

@@ -73,10 +73,11 @@ impl Profile {
                 .unwrap_or("")
                 .to_owned()
         };
-        let language = match json.get("language") {
+        let language = match json.get("language").and_then(Value::as_str) {
+            Some(language) => normalize(language).ok_or_else(|| {
+                VoiceError::new("Flat profile language must identify a recognized native language")
+            })?,
             None => defaults::LANGUAGE.to_owned(),
-            Some(Value::String(language)) => normalize(language),
-            Some(_) => return Err(VoiceError::new("Invalid Flat profile language")),
         };
         let f0 = json
             .get("f0_enhancement")
@@ -89,26 +90,17 @@ impl Profile {
             language,
             f0,
         )?;
-        let languages = match json.get("support_languages") {
-            None => defaults::LANGUAGES.into_iter().map(str::to_owned).collect(),
-            Some(Value::Array(languages)) => languages
-                .iter()
-                .map(|language| {
-                    language
-                        .as_str()
-                        .map(normalize)
-                        .ok_or_else(|| VoiceError::new("Invalid Flat profile language list"))
-                })
-                .collect::<Result<Vec<_>>>()?,
-            Some(_) => return Err(VoiceError::new("Invalid Flat profile language list")),
-        };
-        if !languages.contains(&configuration.default_language) || languages.is_empty() {
-            return Err(VoiceError::new("Invalid Flat profile languages"));
+        let rap_languages = support_languages(&json)?;
+        let mut singing_languages = rap_languages.clone();
+        // Flat exposes the native language independently of .multi. It is valid
+        // for .multi to omit it (including an empty array). This does not imply
+        // that the native language supports rap.
+        if !singing_languages.contains(&configuration.default_language) {
+            singing_languages.push(configuration.default_language.clone());
         }
-        // The Flat NOFS hook advertises HDVM and Rap for every supported language.
         configuration.sv1_features.hdvm = true;
-        configuration.sv1_features.rap_languages = languages.clone();
-        configuration.supported_languages = languages;
+        configuration.sv1_features.rap_languages = rap_languages;
+        configuration.supported_languages = singing_languages;
         if let Some(styles) = json.get("styles").and_then(Value::as_array) {
             let names = styles
                 .iter()
@@ -267,17 +259,45 @@ fn pick_consistent_model(mut choices: Vec<PathBuf>) -> Result<Option<PathBuf>> {
     }
     Ok(Some(first.clone()))
 }
-fn normalize(text: &str) -> String {
-    match text.to_ascii_lowercase().as_str() {
+fn support_languages(json: &Value) -> Result<Vec<String>> {
+    // Singer::supportLanguages catches both a missing field and JSON type
+    // failures; the original returns its fixed legacy default in either case.
+    let entries = match json.get("support_languages").and_then(Value::as_array) {
+        Some(values) if values.iter().all(Value::is_string) => values
+            .iter()
+            .filter_map(Value::as_str)
+            .collect::<Vec<_>>(),
+        _ => defaults::LANGUAGES.to_vec(),
+    };
+    let mut languages = Vec::new();
+    for (index, text) in entries.into_iter().enumerate() {
+        // The original Flat NOFS hook joins array members with spaces.
+        for text in text.split_whitespace() {
+            let language = normalize(text).ok_or_else(|| {
+                VoiceError::new(format!(
+                    "Flat profile support_languages[{index}] contains an unrecognized language"
+                ))
+            })?;
+            if !languages.contains(&language) {
+                languages.push(language);
+            }
+        }
+    }
+    Ok(languages)
+}
+
+fn normalize(text: &str) -> Option<String> {
+    let normalized = text.trim().to_ascii_lowercase();
+    let alias = match normalized.as_str() {
         "ja" | "jp" => "japanese",
         "zh" | "cn" => "mandarin",
         "en" => "english",
         "ko" | "kr" => "korean",
         "yue" => "cantonese",
         "es" => "spanish",
-        _ => text,
-    }
-    .into()
+        _ => normalized.as_str(),
+    };
+    crate::model::Language::parse(alias).map(|language| language.id().to_owned())
 }
 pub(super) fn load(path: &Path) -> Result<(PreparedVoice, VoiceConfiguration)> {
     let profile = Profile::open(path)?;
@@ -305,6 +325,89 @@ mod tests {
     use super::*;
     use std::fs;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn profile_configuration(fields: Value) -> Result<VoiceConfiguration> {
+        let mut manifest = serde_json::json!({
+            "name": "Synthetic fixture", "version": "101", "vendor": "Fixture"
+        });
+        manifest.as_object_mut().unwrap().extend(fields.as_object().unwrap().clone());
+        let dir = std::env::temp_dir().join(format!("rvx-flat-language-{}", uuid::Uuid::new_v4()));
+        fs::create_dir(&dir).unwrap();
+        let path = dir.join("info.nofs");
+        fs::write(&path, manifest.to_string()).unwrap();
+        let result = Profile::open(&path).map(|profile| profile.configuration);
+        fs::remove_file(&path).unwrap();
+        fs::remove_dir(&dir).unwrap();
+        result
+    }
+
+    #[test]
+    fn flat_missing_languages_use_defaults_but_explicit_empty_does_not() {
+        let profile = profile_configuration(serde_json::json!({})).unwrap();
+        assert_eq!(profile.default_language, "japanese");
+        assert_eq!(profile.supported_languages, defaults::LANGUAGES);
+        assert_eq!(profile.sv1_features.rap_languages, defaults::LANGUAGES);
+
+        let profile = profile_configuration(serde_json::json!({
+            "language": "en", "support_languages": []
+        })).unwrap();
+        assert_eq!(profile.default_language, "english");
+        assert_eq!(profile.supported_languages, ["english"]);
+        assert!(profile.sv1_features.rap_languages.is_empty());
+    }
+
+    #[test]
+    fn flat_native_language_remains_available_when_omitted_from_multilingual_list() {
+        let profile = profile_configuration(serde_json::json!({
+            "language": "Japanese", "support_languages": ["en", "ENGLISH", "Spanish", "es"]
+        })).unwrap();
+        assert_eq!(profile.default_language, "japanese");
+        assert_eq!(profile.supported_languages, ["english", "spanish", "japanese"]);
+        assert_eq!(profile.sv1_features.rap_languages, ["english", "spanish"]);
+
+        let normalized = profile_configuration(serde_json::json!({
+            "language": " Japanese ", "support_languages": ["JP", " Japanese "]
+        })).unwrap();
+        assert_eq!(normalized.supported_languages, ["japanese"]);
+        assert_eq!(normalized.sv1_features.rap_languages, ["japanese"]);
+    }
+
+    #[test]
+    fn flat_language_type_errors_use_original_legacy_defaults() {
+        for fields in [
+            serde_json::json!({"language": 1, "support_languages": "japanese"}),
+            serde_json::json!({"language": null, "support_languages": ["en", false]}),
+            serde_json::json!({"language": false, "support_languages": null}),
+        ] {
+            let profile = profile_configuration(fields).unwrap();
+            assert_eq!(profile.default_language, defaults::LANGUAGE);
+            assert_eq!(profile.supported_languages, defaults::LANGUAGES);
+            assert_eq!(profile.sv1_features.rap_languages, defaults::LANGUAGES);
+        }
+    }
+
+    #[test]
+    fn flat_explicit_nonlegacy_languages_are_preserved() {
+        let profile = profile_configuration(serde_json::json!({
+            "language": "French",
+            "support_languages": ["french-xsampa", "German", "italian", "portuguese", "vietnamese"]
+        })).unwrap();
+        let expected = ["french", "german", "italian", "portuguese", "vietnamese"];
+        assert_eq!(profile.default_language, "french");
+        assert_eq!(profile.supported_languages, expected);
+        assert_eq!(profile.sv1_features.rap_languages, expected);
+    }
+
+    #[test]
+    fn flat_unknown_language_values_have_field_specific_errors() {
+        for (fields, expected) in [
+            (serde_json::json!({"language": "  "}), "recognized native language"),
+            (serde_json::json!({"language": "unknown"}), "recognized native language"),
+            (serde_json::json!({"support_languages": ["en", "unknown"]}), "support_languages[1] contains an unrecognized language"),
+        ] {
+            assert!(profile_configuration(fields).unwrap_err().to_string().contains(expected));
+        }
+    }
 
     #[test]
     fn bundled_voice_models_resolve_without_flat_directory_settings() {

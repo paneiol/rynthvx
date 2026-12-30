@@ -120,7 +120,11 @@ pub fn load_svp_bytes_with_meta(bytes: &[u8], path: &Path) -> Result<LoadedProje
 fn decode_project(bytes: &[u8], path: &Path, format: ProjectFormat) -> Result<LoadedProject, String> {
     let bytes = if format==ProjectFormat::Tlpx {bytes} else {
         let bytes=bytes.strip_prefix(&[0xef,0xbb,0xbf]).unwrap_or(bytes);
-        bytes.trim_ascii_end().strip_suffix(&[0]).unwrap_or(bytes).trim_ascii_end()
+        // Native JSON projects can have several NUL terminators mixed with whitespace.
+        // Trim padding only at EOF; an embedded NUL must still fail JSON parsing.
+        let end = bytes.iter().rposition(|&byte| byte != 0 && !byte.is_ascii_whitespace())
+            .map_or(0, |last| last + 1);
+        &bytes[..end]
     };
     let mut project: Project = if matches!(format,ProjectFormat::Tlp|ProjectFormat::Tlpx) {tunelab::decode(bytes,format==ProjectFormat::Tlpx)?}
     else if format==ProjectFormat::Ixp {instrument::decode(bytes)?}else{
@@ -317,7 +321,9 @@ pub(crate) fn validate(p: &Project) -> Result<(), String> {
             return bad("Note group UUID is missing or duplicated");
         }
         if g.notes.iter().any(|n| {
-            n.duration <= 0
+            // A zero-length SVP note can still carry lyrics, edits and an identity.
+            // Preserve the record; note-local synthesis validation handles playback.
+            n.duration < 0
                 || n.onset.checked_add(n.duration).is_none()
                 || !(0..=127).contains(&n.pitch)
         }) {
@@ -388,4 +394,57 @@ pub(crate) fn validate(p: &Project) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod import_compatibility_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn zero_length_note_and_unknown_properties_survive_project_roundtrip() {
+        let mut project = Project::default();
+        let mut marker = Note::new(0, 0, 60);
+        marker.lyrics = "rest".into();
+        marker.phonemes = "sil".into();
+        marker.extra.insert("futureProperty".into(), json!([1, 2]));
+        let uuid = marker.uuid.clone();
+        project.tracks[0].main_group.notes = vec![marker, Note::new(0, QUARTER, 62)];
+        let svp = encode_project_bytes(None, &project, ProjectFormat::Svp).unwrap();
+        let mut padded = vec![0xef, 0xbb, 0xbf];
+        padded.extend(svp);
+        padded.extend_from_slice(b"\0 \n\t\0\r\n");
+        let reopened = load_svp_bytes(&padded, Path::new("fixture.svp")).unwrap();
+        let rvp = encode_rvp_bytes(&reopened).unwrap();
+        let after = decode_rvp_bytes(&rvp).unwrap().project;
+        let notes = &after.tracks[0].main_group.notes;
+        assert_eq!(notes.len(), 2);
+        assert_eq!(notes[0].uuid, uuid);
+        assert_eq!((notes[0].duration, notes[0].lyrics.as_str(), notes[0].phonemes.as_str()), (0, "rest", "sil"));
+        assert_eq!(notes[0].extra["futureProperty"], json!([1, 2]));
+        assert_eq!((notes[1].duration, notes[1].pitch), (QUARTER, 62));
+        let errors = crate::synthesis::plan::note_issues::timeline(
+            notes.iter().map(|n| (n.id, n.onset, n.duration, n.pitch, false)), false);
+        assert_eq!(errors.len(), 1);
+        assert!(errors.contains_key(&notes[0].id));
+        // A zero-width note is not a visible piano-roll region or a MIDI event.
+        let reference = &after.tracks[0].main_ref;
+        assert!(reference.note_range(&notes[0]).is_none());
+        assert!(reference.note_range(&notes[1]).is_some());
+        let smf = crate::midi::export::encode_project(&after).unwrap();
+        let midi = crate::midi::parse_bytes(&smf).unwrap();
+        let played: Vec<_> = midi.tracks.iter().flat_map(|track| &track.notes).collect();
+        assert_eq!(played.len(), 1);
+        assert_eq!((played[0].pitch, played[0].duration), (62, QUARTER));
+    }
+
+    #[test]
+    fn padding_recovery_does_not_accept_corrupt_notes_or_embedded_nuls() {
+        let mut project = Project::default();
+        project.tracks[0].main_group.notes.push(Note::new(0, -1, 60));
+        assert!(encode_rvp_bytes(&project).is_err());
+        let mut bytes = encode_rvp_bytes(&Project::default()).unwrap();
+        bytes.insert(1, 0);
+        assert!(decode_rvp_bytes(&bytes).is_err());
+    }
 }

@@ -603,9 +603,22 @@ impl Runtime {
             self.phonemes.clear();
         }
     }
+    pub fn set_duration_model(&mut self, voice: VoiceSelection, model: Option<crate::synthesis::settings::DurationModel>) {
+        let mut settings = self.library.settings.clone();
+        settings.duration_models.retain(|(key, _)| key != &voice);
+        if let Some(model) = model {
+            settings.duration_models.push((voice.clone(), model));
+        }
+        self.apply_voice_settings(voice, settings);
+    }
+
     pub fn set_voice_duration_key_override(&mut self, voice: VoiceSelection, enabled: bool, value: u64) {
         let mut settings = self.library.settings.clone();
         settings.set_voice_duration_key_override(voice.clone(), enabled, value);
+        self.apply_voice_settings(voice, settings);
+    }
+
+    fn apply_voice_settings(&mut self, voice: VoiceSelection, settings: SynthesisSettings) {
         if settings == self.library.settings { return; }
         if self.library.update(settings) {
 

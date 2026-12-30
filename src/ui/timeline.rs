@@ -48,23 +48,25 @@ pub fn reveal(view:&mut Viewport,width:f32,position:i64) {
 
 pub fn scroll(ui: &Ui, response: &Response, rect: Rect, view: &mut Viewport, zoom: std::ops::RangeInclusive<f32>, settings: &super::settings::EditorPreferences) -> f32 {
     if !response.contains_pointer() { return 0.0; }
-    let (modifiers, pointer) = ui.input(|input| (input.modifiers, input.pointer.hover_pos()));
+    let delta = wheel_delta(ui, rect.height());
     // Touch-screen and trackpad pinch: zoom the time axis around the pointer.
-    let pinch = pinch_factor(ui);
-    if pinch != 1.0 {
+    let pinch = pinch_delta(ui);
+    let (modifiers, pointer) = ui.input(|input| (input.modifiers, input.pointer.hover_pos()));
+    if pinch.is_finite() && pinch > 0.0 && pinch != 1.0 {
         let x = pointer.map_or(rect.center().x, |pointer| pointer.x);
         let anchor = beat_at(rect, view, x);
-        view.beat_width = (view.beat_width * pinch).clamp(*zoom.start(), *zoom.end());
+        let factor = if settings.horizontal_zoom_reversed { 1.0 / pinch } else { pinch };
+        view.beat_width = (view.beat_width * factor).clamp(*zoom.start(), *zoom.end());
         view.start = (anchor - f64::from(x - rect.left()) / f64::from(view.beat_width)).max(view.min_start);
+        return 0.0;
     }
-    let delta = wheel_delta(ui, rect.height());
     if settings.horizontal_zoom.matches(modifiers) && delta.y != 0.0 {
         let x = pointer.map_or(rect.center().x, |pointer| pointer.x);
         let anchor = beat_at(rect, view, x);
         let direction = if settings.horizontal_zoom_reversed { -1.0 } else { 1.0 };
         view.beat_width = (view.beat_width * (delta.y * direction * 0.002).exp()).clamp(*zoom.start(), *zoom.end());
         view.start = (anchor - f64::from(x - rect.left()) / f64::from(view.beat_width)).max(view.min_start);
-    } else if settings.two_dimensional_scroll && modifiers.is_none() {
+    } else if settings.two_dimensional_scroll && modifiers.is_none() && !settings.horizontal_navigation.matches(modifiers) {
         let horizontal = if settings.horizontal_navigation_reversed { -delta.x } else { delta.x };
         view.start = (view.start - f64::from(horizontal * settings.horizontal_scroll_speed) / f64::from(view.beat_width)).max(view.min_start);
         return if settings.vertical_navigation_reversed { -delta.y } else { delta.y };
@@ -80,7 +82,7 @@ pub fn scroll(ui: &Ui, response: &Response, rect: Rect, view: &mut Viewport, zoo
 /// Pinch zoom this frame: raw trackpad pinch events, else the two-finger
 /// touch-screen gesture. egui's own `zoom_delta` also folds in Ctrl+wheel,
 /// which this app already handles through its settings.
-fn pinch_factor(ui: &Ui) -> f32 {
+pub fn pinch_delta(ui: &Ui) -> f32 {
     ui.input(|i| {
         let raw = i.raw.events.iter().fold(1.0, |product, event| match event {
             Event::Zoom(factor) if factor.is_finite() && *factor > 0.0 => product * *factor,

@@ -12,6 +12,7 @@ use std::{
 };
 
 use serde::Serialize;
+use crate::synthesis::settings::{DurationModel, VoiceSelection};
 
 use super::{
     Result, VoiceError,
@@ -47,6 +48,8 @@ pub struct VoiceInventory {
     _models: Vec<LoadedModel>,
     #[serde(skip)]
     preparation: OnceLock<Result<Arc<PreparedVoice>>>,
+    #[serde(skip)]
+    duration_model: Option<DurationModel>,
     #[serde(skip)]
     vocoder_override: Option<Arc<super::vocoder_override::VocoderOverride>>,
 }
@@ -106,8 +109,27 @@ impl VoiceInventory {
         let ready=OnceLock::new();let _=ready.set(Ok(Arc::new(voice)));
         Ok(Self {standard:None,vocaloid7:None,vocaloid6:None,database_id:super::nofs::database_id(path)?.replacen("sv1:","flat:",1),directory:path.to_owned(),
             display_name:configuration.name.clone(),source_identity:source_identity(path),cache_identity:None,resource_count:0,graph_count:4,tensor_count:0,
-            files:Vec::new(),configuration:Some(configuration),_models:Vec::new(),preparation:ready,vocoder_override:None})
+            files:Vec::new(),configuration:Some(configuration),_models:Vec::new(),preparation:ready,duration_model:None,vocoder_override:None})
     }
+    fn prepare_base(&self, configuration: &VoiceConfiguration) -> Result<PreparedVoice> {
+        let files = self._models.iter().zip(&self.files)
+            .map(|(model, metadata)| preparation::file(model, metadata, configuration))
+            .collect::<Result<Vec<_>>>()?;
+        Ok(PreparedVoice::new(
+            files,
+            configuration.family,
+            configuration.f0_enhancement,
+            configuration.speakers.clone(),
+        ))
+    }
+
+    pub fn duration_models(directory: &Path) -> Result<Vec<DurationModel>> {
+        let inventory = Self::load_source(directory)?;
+        let configuration = inventory.configuration.as_ref()
+            .ok_or_else(|| VoiceError::new("Voice configuration is missing"))?;
+        shared_duration::options(&inventory.prepare_base(configuration)?)
+    }
+
     pub fn prepare(&self) -> Result<Arc<PreparedVoice>> {
         if self.standard.is_some(){return Err(VoiceError::new("STD banks use their dedicated inference backend"));}
         if self.vocaloid7.is_some(){return Err(VoiceError::new("VOCALOID7 banks use their dedicated inference backend"));}
@@ -116,16 +138,8 @@ impl VoiceInventory {
             .get_or_init(|| {
                 let configuration = self.configuration.as_ref()
                     .ok_or_else(|| VoiceError::new("Voice configuration is missing"))?;
-                let files = self._models.iter().zip(&self.files)
-                    .map(|(model, metadata)| preparation::file(model, metadata, configuration))
-                    .collect::<Result<Vec<_>>>()?;
-                let mut voice = PreparedVoice::new(
-                    files,
-                    configuration.family,
-                    configuration.f0_enhancement,
-                    configuration.speakers.clone(),
-                );
-                shared_duration::attach(&mut voice, &self.directory)?;
+                let mut voice = self.prepare_base(configuration)?;
+                shared_duration::attach(&mut voice, self.duration_model.as_ref())?;
                 Ok(Arc::new(voice.with_vocoder_override(self.vocoder_override.clone())
                 .with_acoustic_version(&configuration.version)
                 .with_sv1_features(configuration.sv1_features.clone())
@@ -159,11 +173,17 @@ impl VoiceInventory {
                 Some(if settings.vocoder_r3 { super::VocoderSource::R3Voice(path) } else { super::VocoderSource::R2Voice(path) })
             } else { settings.r2_vocoder.clone().map(|path| if settings.vocoder_r3 { super::VocoderSource::R3File(path) } else { super::VocoderSource::R2File(path) }) }
         } else { None };
-        Self::load_with_vocoder(directory, settings.experiments.r2_vocoder, source.as_ref())
+        let mut inventory = Self::load_with_vocoder(directory, settings.experiments.r2_vocoder, source.as_ref(), None)?;
+        if let Some(revision) = directory.file_name().and_then(|name| name.to_str()?.parse().ok()) {
+            let voice = VoiceSelection { database_id: inventory.database_id.clone(), revision };
+            inventory.duration_model = settings.duration_model_for(&voice).cloned();
+        }
+        Ok(inventory)
     }
 
-    pub(crate) fn load_with_vocoder(directory: &Path, required: bool, source: Option<&super::VocoderSource>) -> Result<Self> {
+    pub(crate) fn load_with_vocoder(directory: &Path, required: bool, source: Option<&super::VocoderSource>, duration_model: Option<DurationModel>) -> Result<Self> {
         let mut inventory = Self::load_source(directory)?;
+        inventory.duration_model = duration_model;
         if required && inventory.configuration.as_ref().is_some_and(|c| c.family.requires_identity()) {
             let source = source.ok_or_else(|| VoiceError::new("VOCODER_OVERRIDE_REQUIRED"))?;
             let model = super::vocoder_override::load(source)?;
@@ -182,19 +202,19 @@ impl VoiceInventory {
             return Ok(Self {database_id:standard.database_id.clone(),directory:standard.profile.clone(),
                 display_name:standard.configuration.name.clone(),source_identity:source_identity(&standard.profile),cache_identity:None,
                 resource_count:0,graph_count:0,tensor_count:0,files:Vec::new(),configuration:Some(standard.configuration.clone()),
-                _models:Vec::new(),preparation:OnceLock::new(),vocoder_override:None,standard:Some(standard),vocaloid7:None,vocaloid6:None});
+                _models:Vec::new(),preparation:OnceLock::new(),duration_model:None,vocoder_override:None,standard:Some(standard),vocaloid7:None,vocaloid6:None});
         }
         if let Some(voice)=super::vocaloid7::native_voice(directory)? {
             return Ok(Self {database_id:voice.database_id.clone(),directory:voice.directory.clone(),
                 display_name:voice.configuration.name.clone(),source_identity:source_identity(&voice.directory),cache_identity:None,
                 resource_count:0,graph_count:0,tensor_count:0,files:Vec::new(),configuration:Some(voice.configuration.clone()),
-                _models:Vec::new(),preparation:OnceLock::new(),vocoder_override:None,standard:None,vocaloid7:Some(voice),vocaloid6:None});
+                _models:Vec::new(),preparation:OnceLock::new(),duration_model:None,vocoder_override:None,standard:None,vocaloid7:Some(voice),vocaloid6:None});
         }
         if let Some(voice)=super::vocaloid6::native_voice(directory)? {
             return Ok(Self {database_id:voice.database_id.clone(),directory:voice.directory.clone(),
                 display_name:voice.configuration.name.clone(),source_identity:source_identity(&voice.directory),cache_identity:None,
                 resource_count:0,graph_count:0,tensor_count:0,files:Vec::new(),configuration:Some(voice.configuration.clone()),
-                _models:Vec::new(),preparation:OnceLock::new(),vocoder_override:None,standard:None,vocaloid7:None,vocaloid6:Some(voice)});
+                _models:Vec::new(),preparation:OnceLock::new(),duration_model:None,vocoder_override:None,standard:None,vocaloid7:None,vocaloid6:Some(voice)});
         }
         if super::flat::is_profile(directory) {
             let (voice,configuration)=super::flat::load(directory)?;
@@ -212,11 +232,6 @@ impl VoiceInventory {
         }
         let nofs_files = super::nofs::paths(directory)?;
         if !nofs_files.is_empty() {
-            if nofs_files.len() != 1 {
-                return Err(VoiceError::new(
-                    "The SV1 directory contains multiple voices; select an exact revision from the voice list",
-                ));
-            }
             let has_dnni = fs::read_dir(directory)?.try_fold(false, |found, entry| {
                 let path = entry?.path();
                 Ok::<_, std::io::Error>(
@@ -232,7 +247,10 @@ impl VoiceInventory {
                     "The directory contains both SV1 and SV2 models; select an exact voice file or revision directory",
                 ));
             }
-            return Self::load_source(&nofs_files[0]);
+            if nofs_files.len() == 1 {
+                return Self::load_source(&nofs_files[0]);
+            }
+            return Self::load_source(&super::catalog::preferred_nofs(&nofs_files)?);
         }
         let context = FormatContext::dnni_v3();
         let mut paths = fs::read_dir(directory)?
@@ -257,7 +275,9 @@ impl VoiceInventory {
             standard:None,
             vocaloid7:None,
             vocaloid6:None,
-            database_id: resolved.map(|id| id.to_string()).unwrap_or_default(),
+            database_id: resolved.map(|id| id.to_string())
+                .unwrap_or_else(|| bank.file_name()
+                    .unwrap_or_default().to_string_lossy().into_owned()),
             directory: directory.to_owned(),
             files: Vec::new(),
             configuration: None,
@@ -269,6 +289,7 @@ impl VoiceInventory {
             tensor_count: 0,
             _models: Vec::new(),
             preparation: OnceLock::new(),
+            duration_model: None,
             vocoder_override: None,
         };
         let mut file_failure = None;

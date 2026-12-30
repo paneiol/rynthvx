@@ -133,6 +133,7 @@ impl Runtime {
                     dictionaries,
                     self.library.settings.converter_for(entry)?.map(ToOwned::to_owned),
                     self.library.settings.duration_key_override_for(&key),
+                    self.library.settings.duration_model_for(&key).cloned(),
                     self.library.settings.experiments.r2_vocoder,
                     r2_vocoder_source,
                     self.repaint.clone(),
@@ -169,18 +170,47 @@ impl Runtime {
 
     pub(super) fn sync_project_inner(&mut self, project: &Project, revision: u64, pitch_preview: bool) {
         self.instrumentals.reconcile(project, &self.repaint);
-        if self.last_revision == Some(revision)
+        let unchanged = self.last_revision == Some(revision)
             && self.last_audio_generation == self.instrumentals.generation
-            && self.last_time.as_ref() == Some(&project.time)
-        {
-            if self.instruments_changed || self.instruments.needs_sync() {
-                self.instruments_changed=false;
-                if self.instruments.needs_sync() {
-                    self.instruments.sync(project,self.library.settings.instruments.clone(),self.library.settings.experiments.zero_gru_weights,pitch_preview,&self.repaint);
+            && self.last_time.as_ref() == Some(&project.time);
+        if unchanged && !self.instruments_changed && !self.instruments.needs_sync() {
+            return;
+        }
+
+        // Keep invalid tracks out of every playback path, including effects
+        // and subsequent instrument updates. The editable project stays intact.
+        let mut filtered = None;
+        if !unchanged || self.project_error.is_some() {
+            let mut invalid = BTreeSet::new();
+            let mut errors = Vec::new();
+            self.solo_tracks.clear();
+            for track in &project.tracks {
+                match super::mixer::track_solo(track) {
+                    Ok(true) => { self.solo_tracks.insert(track.id); }
+                    Ok(false) => {}
+                    Err(error) => {
+                        invalid.insert(track.id);
+                        errors.push(format!("Track {}: {error}", track.name));
+                    }
                 }
-                self.prepare_recordings(project);
-                self.refresh_playback();
             }
+            if !invalid.is_empty() {
+                let mut playable = project.clone();
+                playable.tracks.retain(|track| !invalid.contains(&track.id));
+                filtered = Some(playable);
+            }
+            if !unchanged {
+                self.project_error = (!errors.is_empty()).then(|| errors.join("\n"));
+            }
+        }
+        let project = filtered.as_ref().unwrap_or(project);
+        if unchanged {
+            self.instruments_changed = false;
+            if self.instruments.needs_sync() {
+                self.instruments.sync(project,self.library.settings.instruments.clone(),self.library.settings.experiments.zero_gru_weights,pitch_preview,&self.repaint);
+            }
+            self.prepare_recordings(project);
+            self.refresh_playback();
             return;
         }
         self.instruments_changed=false;
@@ -210,58 +240,31 @@ impl Runtime {
         self.planner
             .update(project, revision, |owner| identities.get(&owner).cloned());
         self.sync_visuals();
-        let solo = crate::synthesis::mixing_options::validate_project_mixer(
-            project.extra.get("projectMixer"),
-        )
-        .and_then(|()| {
-            project
-                .tracks
-                .iter()
-                .try_fold(BTreeSet::new(), |mut solo, track| {
-                    crate::synthesis::mixing_options::validate_track_mixer(track)
-                        .map_err(|error| format!("Track {}: {error}", track.name))?;
-                    if track.rocoflex.as_ref().is_some_and(|r|r.enabled) && super::mixer::has_effects(&track.mixer) {
-                        return Err(format!("{}: Rocoflex with track effects is not supported",track.name));
-                    }
-                    match track.mixer.get("solo").and_then(serde_json::Value::as_bool) {
-                        Some(true) => {
-                            solo.insert(track.id);
-                        }
-                        Some(false) => {}
-                        None => {
-                            return Err(format!("Track {} is missing a valid solo field.", track.name));
-                        }
-                    }
-                    Ok(solo)
-                })
-        });
         self.last_revision = Some(revision);
         self.last_time = Some(project.time.clone());
         self.last_audio_generation = self.instrumentals.generation;
         self.request_serial = self.request_serial.wrapping_add(1);
-        self.project_error = None;
-        match solo {
-            Ok(solo) => self.solo_tracks = solo,
-            Err(error) => {
-                self.project_error = Some(error);
-                self.morphs.reset();
-                self.effects=Default::default();
-                self.recordings = super::mixer::RecordingMix::default();
-                self.piano = None;
-                for voice in self.voices.values_mut() {
-                    if let Some(worker) = &voice.worker {
-                        worker.send(worker::Command::Reset);
-                    }
-                    voice.live = None;
-                    voice.audio = None;
-                    voice.owners.clear();
-                    voice.plan = RenderPlan::default();
-                    voice.revision = self.request_serial;
+        if let Err(error) = crate::synthesis::mixing_options::validate_project_mixer(
+            project.extra.get("projectMixer"),
+        ) {
+            self.project_error = Some(error);
+            self.morphs.reset();
+            self.effects=Default::default();
+            self.recordings = super::mixer::RecordingMix::default();
+            self.piano = None;
+            for voice in self.voices.values_mut() {
+                if let Some(worker) = &voice.worker {
+                    worker.send(worker::Command::Reset);
                 }
-                self.playback.clear();
-                self.aggregate_voices();
-                return;
+                voice.live = None;
+                voice.audio = None;
+                voice.owners.clear();
+                voice.plan = RenderPlan::default();
+                voice.revision = self.request_serial;
             }
+            self.playback.clear();
+            self.aggregate_voices();
+            return;
         }
         self.dispatch_voices(pitch_preview);
         self.aggregate_voices();

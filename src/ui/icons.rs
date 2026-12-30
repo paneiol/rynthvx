@@ -160,6 +160,12 @@ impl Icon {
         let size = image.load_and_calc_size(ui, rect.size()).unwrap_or(rect.size());
         image.paint_at(ui, Rect::from_center_size(rect.center(), size));
     }
+
+    pub fn paint_clipped(self, ui: &mut Ui, clip: Rect, rect: Rect, tint: Color32) {
+        let mut child = ui.new_child(UiBuilder::new().max_rect(clip));
+        child.set_clip_rect(clip.intersect(ui.clip_rect()));
+        self.paint(&child, rect, tint);
+    }
 }
 
 pub struct IconButton {

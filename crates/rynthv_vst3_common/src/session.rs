@@ -197,28 +197,32 @@ impl PluginSession {
 
     fn tick_background(&self) {
         let attached = self.view_attached.load(Ordering::Acquire);
-        if !attached {
-            self.dispatch_host_commands();
-            if let Ok(mut app_guard) = self.shared_app.try_lock()
-                && let Some(app) = app_guard.app.as_mut()
-            {
-                app.tick_plugin_background();
-            } else if let Ok(mut guard) = self.headless.try_lock()
-                && let Some(engine) = guard.as_mut()
-            {
-                if let Ok(t) = self.host.transport.try_read() {
-                    if self.host.effective_sync_tempo_with_host() {
-                        sync_time_axis_from_host(&mut engine.project, &t);
-                    }
-                    self.host.audio.set_time_axis(&engine.project.time);
-                    engine.runtime.sync_mixer(&engine.project);
-                    engine.runtime.sync_project(&engine.project, 1);
-                    engine
-                        .runtime
-                        .sync_transport(t.playing, t.effective_seconds(&engine.project.time), false);
-                }
-                engine.runtime.poll();
+        if attached {
+            if self.host.take_transport_wake() {
+                self.host.request_repaint();
             }
+            return;
+        }
+        self.dispatch_host_commands();
+        if let Ok(mut app_guard) = self.shared_app.try_lock()
+            && let Some(app) = app_guard.app.as_mut()
+        {
+            app.tick_plugin_background();
+        } else if let Ok(mut guard) = self.headless.try_lock()
+            && let Some(engine) = guard.as_mut()
+        {
+            if let Ok(t) = self.host.transport.try_read() {
+                if self.host.effective_sync_tempo_with_host() {
+                    sync_time_axis_from_host(&mut engine.project, &t);
+                }
+                self.host.audio.set_time_axis(&engine.project.time);
+                engine.runtime.sync_mixer(&engine.project);
+                engine.runtime.sync_project(&engine.project, 1);
+                engine
+                    .runtime
+                    .sync_transport(t.playing, t.effective_seconds(&engine.project.time), false);
+            }
+            engine.runtime.poll();
         }
     }
 

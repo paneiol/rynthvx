@@ -1,7 +1,7 @@
 use std::{
     fs,
     path::{Path, PathBuf},
-    sync::OnceLock,
+    sync::{Arc, Mutex},
 };
 
 use crate::synthesis::{
@@ -176,24 +176,41 @@ pub struct AcousticOutputs {
     pub frames_5ms: usize,
 }
 
-static CACHED_MODEL: OnceLock<Result<Audio2ScoreModel, String>> = OnceLock::new();
+struct CachedModel {
+    paths: (PathBuf, PathBuf),
+    model: Arc<Audio2ScoreModel>,
+}
+static CACHED_MODEL: Mutex<Option<CachedModel>> = Mutex::new(None);
 
 impl Audio2ScoreModel {
-    /// Returns a shared, lazily loaded `Audio2ScoreModel` from disk.
-    pub fn global() -> Result<&'static Self, String> {
-        CACHED_MODEL
-            .get_or_init(Self::load_default)
-            .as_ref()
-            .map_err(Clone::clone)
+    pub fn global() -> Result<Arc<Self>, String> {
+        Self::for_directory(None)
+    }
+
+    pub fn for_directory(directory: Option<&Path>) -> Result<Arc<Self>, String> {
+        let paths = locate_assets(directory)?;
+        let mut cache = CACHED_MODEL
+            .lock()
+            .map_err(|_| "Audio2Score model cache is unavailable")?;
+        if let Some(cached) = cache.as_ref().filter(|cached| cached.paths == paths) {
+            return Ok(Arc::clone(&cached.model));
+        }
+        let model = Arc::new(Self::load_assets(&paths.0, &paths.1)?);
+        *cache = Some(CachedModel { paths, model: Arc::clone(&model) });
+        Ok(model)
     }
 
     pub fn load_default() -> Result<Self, String> {
-        let (dnni_path, bin_path) = locate_assets()?;
-        let bytes = fs::read(&dnni_path)
+        let (dnni_path, bin_path) = locate_assets(None)?;
+        Self::load_assets(&dnni_path, &bin_path)
+    }
+
+    fn load_assets(dnni_path: &Path, bin_path: &Path) -> Result<Self, String> {
+        let bytes = fs::read(dnni_path)
             .map_err(|e| format!("Cannot read {}: {e}", dnni_path.display()))?;
         let tree = PreparedTree::prepare_embedded(&bytes)
             .map_err(|e| format!("Failed to parse audio2score.dnni: {e}"))?;
-        let trie = IntervalTrie::load(&bin_path)?;
+        let trie = IntervalTrie::load(bin_path)?;
         Self::from_tree(tree, trie)
     }
 
@@ -822,7 +839,21 @@ fn step_phoneme_beam(
     Ok(true)
 }
 
-fn locate_assets() -> Result<(PathBuf, PathBuf), String> {
+fn assets_in(directory: &Path) -> Option<(PathBuf, PathBuf)> {
+    let dnni = directory.join("audio2score.dnni");
+    let bin = directory.join("audio2score-b.bin");
+    (dnni.is_file() && bin.is_file()).then_some((dnni, bin))
+}
+
+fn locate_assets(directory: Option<&Path>) -> Result<(PathBuf, PathBuf), String> {
+    if let Some(directory) = directory {
+        return assets_in(directory).ok_or_else(|| {
+            format!(
+                "Both audio2score.dnni and audio2score-b.bin are required in {}",
+                directory.display()
+            )
+        });
+    }
     let mut dirs = Vec::new();
     if let Ok(exe) = std::env::current_exe()
         && let Some(parent) = exe.parent() {
@@ -831,17 +862,15 @@ fn locate_assets() -> Result<(PathBuf, PathBuf), String> {
                 dirs.push(grand.to_path_buf());
             }
         }
-    dirs.push(PathBuf::from(r"C:\Program Files\Synthesizer V Studio 2 Pro"));
-    dirs.push(PathBuf::from(r"C:\Program Files\Synthesizer V Studio Pro"));
-
-    for dir in dirs {
-        let dnni = dir.join("audio2score.dnni");
-        let bin = dir.join("audio2score-b.bin");
-        if dnni.is_file() && bin.is_file() {
-            return Ok((dnni, bin));
-        }
+    dirs.extend(crate::platform::resource_directories());
+    #[cfg(windows)]
+    {
+        dirs.push(PathBuf::from(r"C:\Program Files\Synthesizer V Studio 2 Pro"));
+        dirs.push(PathBuf::from(r"C:\Program Files\Synthesizer V Studio Pro"));
     }
-    Err("R3 audio2score.dnni / audio2score-b.bin model files were not found".into())
+    dirs.iter().find_map(|dir| assets_in(dir)).ok_or_else(|| {
+        "Audio2Score model files were not found. Choose the folder containing audio2score.dnni and audio2score-b.bin.".into()
+    })
 }
 
 fn voice_err(e: VoiceError) -> String {

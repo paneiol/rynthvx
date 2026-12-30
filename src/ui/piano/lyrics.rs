@@ -111,6 +111,7 @@ pub(super) fn lyric(app: &mut App, ui: &mut Ui, rect: Rect, reference: &GroupRef
                     phonemes: edit.phonemes,
                 });
                 app.editor.selected = BTreeSet::from([next.id]);
+                ui.ctx().request_repaint();
             }
         }
     } else {

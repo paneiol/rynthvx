@@ -1,6 +1,6 @@
 [package]
 name = "rynthvx"
-version = "1.2.4"
+version = "1.5.0"
 edition = "2024"
 rust-version = "1.99"
 publish = false
@@ -16,6 +16,7 @@ name = "rynthvx-synth"
 path = "src/synthesis_cli.rs"
 
 [dependencies]
+open = "=5.4.5"
 semver = "1"
 tempfile = "3"
 whatlang = "=0.18.0"
@@ -47,6 +48,8 @@ cpal = "=0.18.2"
 midir = "=0.11.2"
 symphonia = { version = "=0.6.1", default-features = false, features = ["pcm", "wav", "mp3", "flac", "ogg", "vorbis", "aiff"] }
 rayon = "=1.12.0"
+aes = { version = "=0.9.4", features = ["zeroize"] }
+cbc = { version = "=0.2.1", features = ["zeroize"] }
 blowfish = { version = "=0.10.0", features = ["zeroize"] }
 zeroize = { version = "=1.9.1", features = ["alloc"] }
 midly = { version = "=0.5.3", default-features = false, features = ["std", "strict"] }
@@ -65,12 +68,17 @@ saphyr = "=0.5.0"
 rfd = { version = "=0.17.2", default-features = false }
 arboard = { version = "=3.6.1", default-features = false }
 trash = "=5.4.0"
+roxmltree = "0.20"
+anyhow = "1"
+serde-saphyr = { version = "3.1.0", default-features = false, features = ["serialize", "deserialize"] }
 
 [target.'cfg(windows)'.dependencies]
 wgpu = { version = "=30.0.1", default-features = false, features = ["dx12", "vulkan"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 wgpu = { version = "=30.0.1", default-features = false, features = ["metal"] }
+objc2 = "=0.6.5"
+objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["NSApplication", "NSMenu", "NSMenuItem", "NSResponder"] }
 
 [target.'cfg(target_os = "ios")'.dependencies]
 wgpu = { version = "=30.0.1", default-features = false, features = ["metal"] }
@@ -101,6 +109,7 @@ members = [
     ".",
     "crates/ios_shell",
     "crates/ara2_sys",
+    "crates/rynthvx_phone_helper",
     "crates/rynthv_vst3_common",
     "crates/rynthv_plugin_vst3",
     "crates/rynthv_ara_vst3",

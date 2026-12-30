@@ -185,6 +185,24 @@ mod tests {
     }
 
     #[test]
+    fn pitch_word_keeps_an_odd_shared_duration_across_dispersed_syllables() {
+        use crate::synthesis::stages::f0::partition::apply_pitch_word_clock;
+
+        // After unison dispersion both syllables share the word duration.
+        let mut first = frontend_note(&["o"], 0.0, &[], 0);
+        first.duration_seconds = 5.0 * 0.005;
+        first.parts = 2;
+        let mut last = first.clone();
+        last.part_index = 1;
+        last.phones = vec!["u".into()];
+        let mut notes = [first, last];
+        let mut frames = [3, 2];
+        apply_pitch_word_clock(&mut notes, &mut frames).unwrap();
+        assert_eq!(frames, [0, 5]);
+        assert_eq!(notes.iter().map(|n| frame_count(n).unwrap()).sum::<usize>(), 5);
+    }
+
+    #[test]
     fn pitch_owns_a_bare_separator_on_the_next_note_only() {
         use crate::synthesis::stages::f0::{TimedPhone, partition::partition_coda};
 

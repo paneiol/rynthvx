@@ -1,11 +1,11 @@
 use crate::synthesis::{
     inference::Sequence,
-    stages::f0::features::FeatureNetwork,
     voice::{PreparedTree, Result, VoiceError},
 };
 
 use super::{
     config::{TimbreArchitecture, TimbreLayout},
+    prepared::TimbreFeatureEncoder,
     records::AcousticRecords,
     refinement::Refinement,
     sampling::{AcousticSampler, SamplerChildren},
@@ -13,13 +13,11 @@ use super::{
 };
 
 pub struct TimbreNetwork<'a> {
-    pub(super) tree: &'a PreparedTree,
+    pub(super) feature: TimbreFeatureEncoder<'a>,
     pub layout: TimbreLayout,
     pub(super) sampler: AcousticSampler,
     pub(super) refinement: Refinement,
-    pub(super) feature_network: FeatureNetwork<'a>,
     pub styles: TimbreStyles,
-    pub(super) speaker: Option<usize>,
     pub(super) retained_noise_only: bool,
 }
 
@@ -56,14 +54,14 @@ impl<'a> TimbreNetwork<'a> {
     pub fn prepare(tree: &'a PreparedTree, speaker: Option<usize>, retained_noise_only: bool) -> Result<Self> {
         #[cfg(feature = "synth-profile")]
         let _profile = crate::synthesis::profiling::span("timbre.prepare");
-        let layout = TimbreLayout::prepare(tree, speaker)?;
+        let feature = TimbreFeatureEncoder::prepare(tree, speaker)?;
+        let layout = &feature.layout;
         let sampler = AcousticSampler::prepare(tree, layout.sampler)?;
         let refinement = Refinement::prepare(tree, layout.refinement)?;
         let styles = TimbreStyles::prepare(
             tree,
             crate::synthesis::voice::speakers::style(tree, layout.styles, speaker)?,
         )?;
-        let feature_network = FeatureNetwork::prepare(tree, layout.feature_network)?;
         if sampler.config.ppg_noise != layout.ppg_noise_channels
             || sampler.config.timbre_noise != layout.timbre_noise_channels
         {
@@ -97,13 +95,11 @@ impl<'a> TimbreNetwork<'a> {
             ));
         }
         Ok(Self {
-            tree,
-            layout,
+            layout: feature.layout.clone(),
+            feature,
             sampler,
             refinement,
-            feature_network,
             styles,
-            speaker,
             retained_noise_only,
         })
     }

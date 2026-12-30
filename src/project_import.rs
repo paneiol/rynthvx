@@ -1,16 +1,22 @@
-use std::{path::{Path,PathBuf},process::Command};
-use serde::Deserialize;
-use crate::model::{Project,Track,InstrumentalTrack,AudioClip};
-mod data;
+use std::path::{Path, PathBuf};
+mod archive;
 mod native;
-pub mod vocals;
+use crate::model::{AudioClip, InstrumentalTrack, Project, Track};
+mod data;
+mod vprx;
 pub mod musicxml;
+pub mod vocals;
 
-pub const EXTENSIONS:&[&str]=&["svp","ixp","tlp","tlpx","vsqx","vpr","vsq","mid","midi","ust","ustx","vprx","ccs","xml","musicxml","mxl","s5p","dv","ppsf","tssln","ufdata","zip"];
+pub const EXTENSIONS: &[&str] = &[
+    "svp", "ixp", "tlp", "tlpx", "vsqx", "vpr", "vsq", "mid", "midi", "ust", "ustx", "vprx", "ccs",
+    "xml", "musicxml", "mxl", "s5p", "dv", "ppsf", "tssln", "ufdata", "zip",
+];
 
 pub fn supports(path: &Path) -> bool {
     path.extension().is_some_and(|extension| {
-        EXTENSIONS.iter().any(|candidate| extension.eq_ignore_ascii_case(candidate))
+        EXTENSIONS
+            .iter()
+            .any(|candidate| extension.eq_ignore_ascii_case(candidate))
     })
 }
 
@@ -19,15 +25,15 @@ pub fn is_midi(path: &Path) -> bool {
         extension.eq_ignore_ascii_case("mid") || extension.eq_ignore_ascii_case("midi")
     })
 }
-#[derive(Deserialize)]
+#[derive(Default)]
 pub struct Asset {
-    pub track_name:String,
-    pub onset_blick:i64,
-    pub existing_group:Option<String>,
-    pub path:Option<PathBuf>,
-    pub region:Option<serde_json::Value>,
-    #[serde(default)]pub muted:bool,
-    #[serde(default)]pub entry:Option<String>,
+    pub track_name: String,
+    pub onset_blick: i64,
+    pub existing_group: Option<String>,
+    entry: String,
+    name: String,
+    pub region: Option<serde_json::Value>,
+    pub muted: bool,
 }
 pub struct Imported {
     pub project: Project,
@@ -47,43 +53,6 @@ impl Imported {
     }
 }
 
-fn converter() -> Result<Command, String> {
-    const BUNDLE:&[u8]=include_bytes!("../assets/project-import.mjs");
-    let directory=crate::platform::config_directory()?.join("project-import");
-    std::fs::create_dir_all(&directory).map_err(|e|e.to_string())?;
-    let musicxml = directory.join("musicxml");
-    std::fs::create_dir_all(&musicxml).map_err(|e| e.to_string())?;
-    for (name, contents) in [
-        ("xml.mjs", include_bytes!("../assets/musicxml/xml.mjs").as_slice()),
-        ("expression.mjs", include_bytes!("../assets/musicxml/expression.mjs").as_slice()),
-        ("score.mjs", include_bytes!("../assets/musicxml/score.mjs").as_slice()),
-    ] {
-        let path = musicxml.join(name);
-        if std::fs::read(&path).ok().as_deref() != Some(contents) {
-            crate::storage::atomic_write(&path, contents)?;
-        }
-    }
-    let script=directory.join("convert.mjs");
-    if std::fs::read(&script).ok().as_deref()!=Some(BUNDLE) {crate::storage::atomic_write(&script,BUNDLE)?;}
-    let mut command=Command::new("node");
-    command.arg(&script);
-    #[cfg(windows)]{
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x08000000);
-    }
-    Ok(command)
-}
-
-fn helper(action: &str, path: &Path, destination: Option<&Path>) -> Result<serde_json::Value, String> {
-    let mut command = converter()?;
-    command.arg(action).arg(path);
-    if let Some(destination) = destination {
-        command.arg(destination);
-    }
-    let output=command.output().map_err(|e|format!("Could not start the local project converter (Node.js 20 or newer is required): {e}"))?;
-    if !output.status.success(){return Err(format!("Project conversion failed: {}",String::from_utf8_lossy(&output.stderr)));}
-    serde_json::from_slice(&output.stdout).map_err(|e|format!("The converter returned an invalid result: {e}"))
-}
 pub fn convert(path: &Path) -> Result<Imported, String> {
     read_project(path, false)
 }
@@ -96,62 +65,74 @@ fn read_project(path: &Path, vocals_only: bool) -> Result<Imported, String> {
         let loaded = crate::storage::load_with_meta(path)?;
         return Ok(Imported {
             musicxml: false,
-            svp_source_version: loaded.needs_sv1_migration().then_some(loaded.source_version),
+            svp_source_version: loaded
+                .needs_sv1_migration()
+                .then_some(loaded.source_version),
             project: loaded.project,
             assets: Vec::new(),
             source: path.into(),
             dropped: Vec::new(),
         });
     }
-    if let Some(native) = native::read(path)? {
-        let project = data::project(native.data)?;
+    if vprx::is_vprx(path) {
+        let native = vprx::read(path)?;
         let assets = if vocals_only { Vec::new() } else { native.assets };
-        return Ok(Imported { project, assets, source: path.into(), svp_source_version: None, musicxml: false, dropped: native.dropped });
+        return Ok(Imported {
+            project: native.project,
+            assets,
+            source: path.into(),
+            svp_source_version: None,
+            musicxml: false,
+            dropped: native.dropped,
+        });
     }
-    let action = if vocals_only { "vocals" } else { "convert" };
-    let result = helper(action, path, None)?;
-    let (project, svp_source_version) = if result["svp"].is_null() {
-        (data::project(result["data"].clone())?, None)
-    } else {
-        let bytes=serde_json::to_vec(&result["svp"]).map_err(|e|e.to_string())?;
-        let loaded = crate::storage::load_svp_bytes_with_meta(&bytes, path)?;
-        let svp_version = loaded.needs_sv1_migration().then_some(loaded.source_version);
-        (loaded.project, svp_version)
-    };
-    let assets=serde_json::from_value(result["assets"].clone()).map_err(|e|format!("Invalid archived audio information: {e}"))?;
-    Ok(Imported{project,assets,source:path.into(),svp_source_version,musicxml:result["musicxml"] == true,dropped:Vec::new()})
+    archive::read(path, vocals_only)
 }
 impl Imported {
-    pub fn extract(&mut self,destination:&Path)->Result<PathBuf,String> {
-        let (files,folder):(Vec<Asset>,PathBuf)=if native::is_vprx(&self.source) {
-            native::extract_vprx(&self.source,destination,std::mem::take(&mut self.assets))?
-        } else {
-            let result=helper("extract",&self.source,Some(destination))?;
-            let files:Vec<Asset>=serde_json::from_value(result["files"].clone()).map_err(|e|e.to_string())?;
-            let folder=result["folder"].as_str().map(PathBuf::from).ok_or("Archived audio lacks a destination directory")?;
-            (files,folder)
-        };
-        for file in files {
-            let path=file.path.ok_or("Archived audio lacks an extraction path")?;
-            if let Some(group)=&file.existing_group {
-
-                let clip=self.project.tracks.iter_mut().find(|t|&t.main_ref.group_id==group)
-                    .and_then(|t|t.instrumental.as_mut()).and_then(|t|t.clip.as_mut())
+    pub fn extract(&mut self, destination: &Path) -> Result<PathBuf, String> {
+        let folder = tempfile::Builder::new()
+            .prefix("RynthVX-import-")
+            .tempdir_in(destination)
+            .map_err(|e| e.to_string())?;
+        let paths = archive::extract(&self.source, &self.assets, folder.path())?;
+        let mut project = self.project.clone();
+        for (file, path) in self.assets.iter().zip(paths) {
+            if let Some(group) = &file.existing_group {
+                let clip = project
+                    .tracks
+                    .iter_mut()
+                    .find(|t| &t.main_ref.group_id == group)
+                    .and_then(|t| t.instrumental.as_mut())
+                    .and_then(|t| t.clip.as_mut())
                     .ok_or("An archived track reference does not exist")?;
-                clip.path=path;
+                clip.path = path;
                 continue;
             }
-            let audio=crate::synthesis::instrumental::load(&path)?;
-            let duration=audio.audio.duration_seconds();
-            let onset_seconds=self.project.time.seconds_at(file.onset_blick);
-            self.project.tracks.push(Track::new(self.project.tracks.len()));
-            let track=self.project.tracks.last_mut().unwrap();
-            track.name=file.track_name;
-            track.instrumental=Some(InstrumentalTrack{clip:Some(AudioClip{path,onset_seconds,duration_seconds:duration,trim_begin_seconds:None,trim_end_seconds:None,bpm:0.0,alternative_bpms:Vec::new(),beat_locations:Vec::new()})});
-            track.mixer.insert("mute".into(),file.muted.into());
-            if let Some(region)=file.region {track.extra.insert("vprSourceRegion".into(),region);}
+            let audio = crate::synthesis::instrumental::load(&path)?;
+            let duration = audio.audio.duration_seconds();
+            let onset_seconds = project.time.seconds_at(file.onset_blick);
+            project.tracks.push(Track::new(project.tracks.len()));
+            let track = project.tracks.last_mut().unwrap();
+            track.name = file.track_name.clone();
+            track.instrumental = Some(InstrumentalTrack {
+                clip: Some(AudioClip {
+                    path,
+                    onset_seconds,
+                    duration_seconds: duration,
+                    trim_begin_seconds: None,
+                    trim_end_seconds: None,
+                    bpm: 0.0,
+                    alternative_bpms: Vec::new(),
+                    beat_locations: Vec::new(),
+                }),
+            });
+            track.mixer.insert("mute".into(), file.muted.into());
+            if let Some(region) = file.region.clone() {
+                track.extra.insert("vprSourceRegion".into(), region);
+            }
         }
+        self.project = project;
         self.assets.clear();
-        Ok(folder)
+        Ok(folder.keep())
     }
 }

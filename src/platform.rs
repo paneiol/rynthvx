@@ -2,6 +2,8 @@ use std::path::{Path, PathBuf};
 
 mod system;
 pub mod file_association;
+#[cfg(target_os = "macos")]
+pub mod macos;
 #[cfg(windows)]
 mod windows;
 

@@ -2,6 +2,7 @@ mod priority;
 
 use super::state::WorkState;
 use crate::synthesis::plan::OwnerId;
+use std::collections::BTreeSet;
 
 impl WorkState<'_, '_> {
 
@@ -9,7 +10,21 @@ impl WorkState<'_, '_> {
         self.next_work_with_preparation(self.preparation_limit == 0 || self.preparing.len() < self.preparation_limit)
     }
 
+    /// Picks the next owner to advance while skipping owners whose vocoder
+    /// cannot make progress right now. Returns `None` when every remaining
+    /// work item is excluded, so the caller can park on a blocking wait.
+    pub fn next_work_excluding(&self, excluded: &BTreeSet<OwnerId>) -> Option<(OwnerId, f64)> {
+        let allow_preparation = self.preparation_limit == 0 || self.preparing.len() < self.preparation_limit;
+        self.next_work_with_preparation_excluding(allow_preparation, Some(excluded))
+    }
+
     pub fn next_work_with_preparation(&self, allow_preparation: bool) -> Option<(OwnerId, f64)> {
+        self.next_work_with_preparation_excluding(allow_preparation, None)
+    }
+
+    fn next_work_with_preparation_excluding(
+        &self, allow_preparation: bool, excluded: Option<&BTreeSet<OwnerId>>,
+    ) -> Option<(OwnerId, f64)> {
         let mut owners = if allow_preparation { self.cache.queued_owners() } else { Vec::new() };
         if self.pitch_preview {
             owners.retain(|owner| self.plan.changes.iter()
@@ -19,6 +34,12 @@ impl WorkState<'_, '_> {
         // Prepared sessions remain available when the gesture is committed.
         if !self.pitch_preview {
             owners.extend(self.sessions.keys().copied());
+        }
+        if let Some(excluded) = excluded {
+            owners.retain(|owner| !excluded.contains(owner));
+            if owners.is_empty() {
+                return None;
+            }
         }
         let lookahead = if self.playing { 4 } else { 1 };
         let upcoming = self.next_upcoming_target(&owners);

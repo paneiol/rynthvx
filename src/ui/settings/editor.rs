@@ -75,6 +75,11 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
     .into_iter()
     .enumerate()
     {
+        let control_wheel = {
+            let label = crate::i18n::t("Ctrl + Mouse Wheel");
+            if cfg!(target_os = "macos") { label.replace("Ctrl", "⌘") } else { label.to_owned() }
+        };
+        let control_wheel = control_wheel.as_str();
         let mut bindings = [
             settings.horizontal_navigation,
             settings.horizontal_zoom,
@@ -88,7 +93,7 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
                 &mut bindings[index],
                 &[
                     (WheelModifier::None, "Mouse Wheel"),
-                    (WheelModifier::Control, "Ctrl + Mouse Wheel"),
+                    (WheelModifier::Control, control_wheel),
                     (WheelModifier::Shift, "Shift + Mouse Wheel"),
                 ],
             );

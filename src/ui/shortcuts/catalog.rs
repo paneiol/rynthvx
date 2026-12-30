@@ -10,13 +10,25 @@ pub(crate) struct Shortcut {
 
 macro_rules! shortcut {
     ($id:literal, $category:literal, $label:literal, $key:ident, $command:literal, $shift:literal, $alt:literal) => {
+        shortcut!($id, $category, $label, Key::$key, $command, $shift, $alt)
+    };
+    ($id:literal, $category:literal, $label:literal, $key:expr, $command:literal, $shift:literal, $alt:literal) => {
         Shortcut {
             id: $id,
             category: $category,
             label: $label,
-            default: Some(Binding::new(Key::$key, $command, $shift, $alt)),
+            default: Some(Binding::new($key, $command, $shift, $alt)),
         }
     };
+}
+
+/// Mac keyboards label Backspace as "delete" and have no standalone Delete key.
+pub(crate) const fn delete_key() -> Key {
+    if cfg!(target_os = "macos") {
+        Key::Backspace
+    } else {
+        Key::Delete
+    }
 }
 
 macro_rules! unassigned {
@@ -68,8 +80,9 @@ pub(crate) const ALL: &[Shortcut] = &[
         true
     ),
     shortcut!("duplicate", "Edit", "Duplicate", D, true, false, false),
-    shortcut!("delete", "Edit", "Delete", Delete, false, false, false),
+    shortcut!("delete", "Edit", "Delete", delete_key(), false, false, false),
     shortcut!("lyrics", "Edit", "Insert Lyrics", L, true, false, false),
+    shortcut!("split-note", "Edit", "Split Note", E, true, false, false),
     shortcut!("mute", "Edit", "Mute / Unmute", M, true, false, false),
     shortcut!(
         "lyrics-left",
@@ -279,3 +292,15 @@ pub(crate) const ALL: &[Shortcut] = &[
     unassigned!("art-tech-senza-sordino", "Articulation", "Technique: Senza Sordino"),
     unassigned!("art-tech-con-sordino", "Articulation", "Technique: Con Sordino"),
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn delete_shortcut_uses_platform_default_key() {
+        let delete = ALL.iter().find(|s| s.id == "delete").unwrap();
+        let expected = if cfg!(target_os = "macos") { Key::Backspace } else { Key::Delete };
+        assert_eq!(delete.default.unwrap().key, expected);
+    }
+}

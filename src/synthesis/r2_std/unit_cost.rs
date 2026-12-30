@@ -13,7 +13,7 @@ pub(crate) fn embedding_name(selector: &[u8]) -> Vec<u8> {
 
 const CATEGORIES: &[&str] = &[
     "vowel", "diphthong", "stop", "affricate", "fricative", "aspirate",
-    "liquid", "nasal", "semivowel", "coda", "silence",
+    "liquid", "nasal", "semivowel", "coda", "silence", "breath",
 ];
 pub(crate) struct UnitCostModel {
     members: Vec<Member>,
@@ -94,11 +94,24 @@ impl UnitCostModel {
         self.ids["sil"]
     }
 
-    fn index(&self, label: &str) -> Option<usize> {
+    fn direct_index(&self, label: &str) -> Option<usize> {
         self.ids.get(label).or_else(|| {
             if !self.japanese { return None; }
             self.ids.get(label.trim_end_matches(|c: char| c.is_ascii_digit()))
         }).copied()
+    }
+
+    // SV1 1.11.2, RVA 35d250: both synthetic phones borrow the silence
+    // embedding, but retain distinct classes for timing and unit selection.
+    fn index(&self, label: &str) -> Option<usize> {
+        self.direct_index(label).or_else(|| match label {
+            "cl" | "br" => self.ids.get("sil").copied(),
+            _ => None,
+        })
+    }
+
+    pub(super) fn represents(&self, context: [&str; 5]) -> bool {
+        context.iter().all(|label| self.index(label).is_some())
     }
 
     pub(super) fn map(&self, context: [&str; 5]) -> Result<[usize; 5]> {
@@ -140,10 +153,22 @@ impl UnitCostModel {
         Ok(features)
     }
     pub fn category_name(&self, phone: &str) -> Option<&'static str> {
-        self.index(phone).map(|i| CATEGORIES[usize::from(self.categories[i])])
+        self.phone_class(phone).map(|id| CATEGORIES[usize::from(id)])
     }
+
+    fn phone_class(&self, phone: &str) -> Option<u8> {
+        if let Some(index) = self.direct_index(phone) {
+            return Some(self.categories[index]);
+        }
+        match phone {
+            "cl" => Some(2),
+            "br" => Some(11),
+            _ => None,
+        }
+    }
+
     pub fn category(&self, phone: &str) -> u8 {
-        self.index(phone).map_or(10, |i| self.categories[i])
+        self.phone_class(phone).unwrap_or(10)
     }
     pub fn cost(&self, target: [&str; 5], candidate: [&str; 5], silence: bool) -> Result<f64> {
         let equal = target[2] == candidate[2];

@@ -20,7 +20,17 @@ pub struct VoiceSelection {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub enum DurationModel {
+    VoiceFile(String),
+    SharedFile(PathBuf),
+    Predictor,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SynthesisSettings {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub duration_models: Vec<(VoiceSelection, DurationModel)>,
     #[serde(default)]
     pub instruments: super::instruments::InstrumentSettings,
     #[serde(default)]
@@ -73,11 +83,16 @@ impl Default for SynthesisSettings {
             audio_converter: None, phone_conversion: None, r2_vocoder: None, r2_vocoder_voice: None, vocoder_r3: false,
             duration_key_override_enabled: false, duration_key_override_value: default_duration_key(),
             voice_duration_key_overrides: Vec::new(),
+            duration_models: Vec::new(),
         }
     }
 }
 
 impl SynthesisSettings {
+    pub fn duration_model_for(&self, voice: &VoiceSelection) -> Option<&DurationModel> {
+        self.duration_models.iter().find(|(key, _)| key == voice).map(|(_, model)| model)
+    }
+
     pub fn duration_key_override(&self) -> Option<u64> {
         self.duration_key_override_enabled.then_some(self.duration_key_override_value)
     }

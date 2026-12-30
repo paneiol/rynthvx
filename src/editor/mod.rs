@@ -27,6 +27,7 @@ mod note_cleanup;
 mod note_extraction;
 pub use note_extraction::build_extracted_vocal_track;
 mod note_properties;
+mod note_split;
 pub mod ornament;
 mod parameter_tools;
 mod performance;
@@ -71,6 +72,7 @@ pub struct SelectionState {
     pub track_anchor:EntityId,
     pub group_focus:bool,
     pub groups:BTreeSet<(EntityId,EntityId)>,
+    pub group_anchor:Option<(EntityId,EntityId)>,
 }
 pub struct Editor {
     pub instance: EntityId,
@@ -83,6 +85,7 @@ pub struct Editor {
     pub track_anchor:EntityId,
     pub group_focus:bool,
     pub selected_groups:BTreeSet<(EntityId,EntityId)>,
+    pub group_anchor:Option<(EntityId,EntityId)>,
     pub revision: u64,
     pub transport: Transport,
     history: History,
@@ -109,6 +112,7 @@ impl Editor {
             track_anchor:track_id,
             group_focus:false,
             selected_groups:BTreeSet::new(),
+            group_anchor:None,
             revision: 0,
             transport: Transport::default(),
             history: History::default(),
@@ -174,6 +178,7 @@ impl Editor {
             track_anchor:self.track_anchor,
             group_focus:self.group_focus,
             groups:self.selected_groups.clone(),
+            group_anchor:self.group_anchor,
         }
     }
     fn restore_selection(&mut self, selection: SelectionState) {
@@ -185,6 +190,7 @@ impl Editor {
         self.track_anchor=selection.track_anchor;
         self.group_focus=selection.group_focus;
         self.selected_groups=selection.groups;
+        self.group_anchor=selection.group_anchor;
         self.reconcile();
     }
     pub fn begin(&mut self, label: &str) {
@@ -290,11 +296,15 @@ impl Editor {
         self.selected.retain(|id| ids.contains(id));
         self.selected_tracks.retain(|id|self.project.tracks.iter().any(|t|t.id==*id));
         self.selected_groups.retain(|(t,r)|self.project.tracks.iter().any(|track|track.id==*t && track.references().any(|reference|reference.id==*r)));
+        if self.group_anchor.is_some_and(|(t,r)| !self.project.tracks.iter().any(|track|track.id==t && track.references().any(|reference|reference.id==r))) {
+            self.group_anchor=None;
+        }
         if !self.project.tracks.iter().any(|t|t.id==self.track_anchor){self.track_anchor=self.track;}
         if !self.track_focus {self.selected_tracks=BTreeSet::from([self.track]);}
     }
     pub fn select_track(&mut self, track: EntityId) {
         self.group_focus=false;
+        self.group_anchor=None;
         if !self
             .project
             .tracks
@@ -329,6 +339,7 @@ impl Editor {
         self.finish();
         self.track = track;
         self.reference = Some(reference);
+        self.group_anchor = Some((track, reference));
         self.selected.clear();
         self.reconcile();
     }

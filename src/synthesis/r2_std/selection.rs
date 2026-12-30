@@ -172,12 +172,17 @@ impl Selector {
                     unit: handle.unit,
                     phone: handle.phone + 1,
                 };
+                let left_context = context(bank, handle);
+                let right_context = context(bank, right);
+                if !model.represents(left_context) || !model.represents(right_context) {
+                    continue;
+                }
                 let cost =
                     model.cost(
                         target.refs(),
-                        context(bank, handle),
+                        left_context,
                         model.category(target.context[2].as_str()) == 10,
-                    )? + model.cost(next, context(bank, right), model.category(next[2]) == 10)?;
+                    )? + model.cost(next, right_context, model.category(next[2]) == 10)?;
                 if !cost.is_finite() {
                     return Err(Error::Format("nonfinite candidate rank"));
                 }

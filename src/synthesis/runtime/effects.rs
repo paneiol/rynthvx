@@ -140,7 +140,11 @@ impl Runtime {
             self.effects.fail_source(*id);
         }
         if self.effects.job.as_ref().is_some_and(|j|self.effects.tracks[&j.track].error.is_some()){self.effects.job=None;}
+        let had_error = self.effects.error().is_some();
         self.effects.poll(&self.repaint);
+        if !had_error && self.effects.error().is_some() {
+            self.refresh_playback();
+        }
         if let Some(error)=self.effects.error(){self.error=Some(error.to_owned());}
     }
 }

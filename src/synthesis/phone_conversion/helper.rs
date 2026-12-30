@@ -1,5 +1,7 @@
 #[cfg(windows)]
 mod windows;
+#[cfg(windows)]
+use super::payload;
 
 use super::{PhoneConversion, installed};
 use crate::synthesis::voice::{Result, VoiceError};
@@ -38,15 +40,20 @@ fn extract(path: &Path) -> Result<Vec<u8>> {
     }
     #[cfg(windows)]
     {
-        windows::extract(path)
+        windows::extract(path).map_err(|error| VoiceError::new(error.to_string()))
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        request(path)
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         Err(VoiceError::new("Installed conversion data is unavailable"))
     }
 }
 
-pub(super) fn request(path: &Path) -> Result<Vec<u8>> {
+#[cfg(not(target_os = "linux"))]
+fn native_command(path: &Path) -> Result<Command> {
     let executable = if crate::plugin::resource_directory().is_some() {
         #[cfg(windows)]
         {
@@ -60,9 +67,17 @@ pub(super) fn request(path: &Path) -> Result<Vec<u8>> {
         std::env::current_exe().map_err(|error| VoiceError::new(error.to_string()))?
     };
     let mut command = Command::new(executable);
+    command.arg(ARGUMENT).arg(path);
+    Ok(command)
+}
+
+pub(super) fn request(path: &Path) -> Result<Vec<u8>> {
+    #[cfg(target_os = "linux")]
+    let mut command = super::wine::command(path, crate::plugin::resource_directory())
+        .map_err(|error| VoiceError::new(error.to_string()))?;
+    #[cfg(not(target_os = "linux"))]
+    let mut command = native_command(path)?;
     command
-        .arg(ARGUMENT)
-        .arg(path)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
@@ -71,19 +86,18 @@ pub(super) fn request(path: &Path) -> Result<Vec<u8>> {
         use std::os::windows::process::CommandExt;
         command.creation_flags(0x08000000);
     }
-    let mut child = command
-        .spawn()
-        .map_err(|error| VoiceError::new(error.to_string()))?;
+    let mut child = command.spawn().map_err(|error| {
+        VoiceError::new(format!("{}: {error}", command.get_program().to_string_lossy()))
+    })?;
     let output = child
         .stdout
         .take()
         .ok_or_else(|| VoiceError::new("Missing conversion helper output"))?;
-    let reader = std::thread::spawn(move || {
+    let (sender, reader) = std::sync::mpsc::sync_channel(1);
+    std::thread::spawn(move || {
         let mut bytes = Vec::new();
-        output
-            .take(PhoneConversion::BYTE_LENGTH as u64 + 1)
-            .read_to_end(&mut bytes)
-            .map(|_| bytes)
+        let result = output.take(PhoneConversion::BYTE_LENGTH as u64).read_to_end(&mut bytes);
+        let _ = sender.send(result.map(|_| bytes));
     });
     let start = Instant::now();
     let status = loop {
@@ -107,7 +121,7 @@ pub(super) fn request(path: &Path) -> Result<Vec<u8>> {
         ));
     }
     let bytes = reader
-        .join()
+        .recv_timeout(Duration::from_secs(2))
         .map_err(|_| VoiceError::new("Conversion helper output stopped"))?
         .map_err(|error| VoiceError::new(error.to_string()))?;
     PhoneConversion::from_bytes(&bytes)?;

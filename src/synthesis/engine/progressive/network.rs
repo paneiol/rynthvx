@@ -111,10 +111,11 @@ impl<'tree> Network<'tree> {
                 Ok(PreparedFrames::Dds(Arc::new(frames)))
             }
             Self::Sv2(network) => network
-                .prepare_frame_features_with_modes(
+                .prepare_frame_features_with_modes_and_context(
                     &prepared.phrase.notes,
                     &prepared.phones,
                     prepared.sv2_features()?.1,
+                    acoustic.timbre_context.as_ref(),
                     prepared.phrase.mode_coefficients.as_ref(),
                 )
                 .map(|frames| PreparedFrames::Sv2(Arc::new(frames))),

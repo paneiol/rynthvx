@@ -223,6 +223,10 @@ impl SessionVisuals {
     }
 
     fn store(&mut self, patch: VisualPatch) {
+        if self.patches.last().is_none_or(|last| last.range.end <= patch.range.start) {
+            self.patches.push(patch);
+            return;
+        }
         let start = patch.range.start;
         let end = patch.range.end;
         let first = self.patches.partition_point(|previous| previous.range.end <= start);

@@ -13,11 +13,11 @@ fn control<'a>(
 
 pub fn activity(phrase: &PreparedPhrase, duration: &DurationResult, index: usize) -> Option<f64> {
     let raw = *duration.prediction.impulse_values.get(index)?;
-    if raw <= 0.0 {
-        return None;
-    }
     let specified = control(phrase, duration, index).and_then(|c| c.activity);
     let offset = phrase.voice_parameters.consonant_strength;
+    if specified.is_none() && raw <= 0.0 {
+        return None;
+    }
     if specified.is_none() && offset == 0.0 {
         return Some(raw);
     }

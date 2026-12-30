@@ -1,8 +1,6 @@
 //! R3 voice and instrument models: `<id>/<revision>/*.dnni`.
 //!
-//! A model file does not record which voice or instrument it belongs to; that comes only from
-//! the `<id>/<revision>` folders it sits in. Files outside that layout are refused rather than
-//! installed under an invented ID, which would not match projects that use the bank.
+//! Resolve named banks with the same product identity used by the voice catalog.
 
 use super::{Installed, Kind, file_name, folders, place, staged};
 use crate::synthesis::{
@@ -197,8 +195,7 @@ pub(super) fn is_installed(path: &Path) -> bool {
 }
 
 fn identifier(folder: &Path) -> Option<String> {
-    let name = folder.file_name()?.to_str()?;
-    uuid::Uuid::parse_str(name).ok().map(|_| name.to_owned())
+    crate::synthesis::voice::bank_id(folder).map(|id| id.to_string())
 }
 
 fn revision_name(folder: &Path) -> Option<String> {

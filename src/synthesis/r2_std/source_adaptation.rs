@@ -85,10 +85,11 @@ pub(super) fn adapt(
         .collect();
     let mut output = Vec::with_capacity(se - sb);
     for row in &stored.frames[sb..se] {
-        output.push(source_frames::stored(row, row, 0.0)?);
+        output.push(source_frames::stored(row, row, 0.0, bank.profile.nyquist)?);
     }
     let raw = conditions(bank, model, handle, target, encoded, begin, end)?;
-    let axis = compact_axis(24000.0);
+    let nyquist = bank.profile.nyquist;
+    let axis = compact_axis(nyquist);
     for reverse in [true, false] {
         if !(if reverse { backward } else { forward }) {
             continue;
@@ -134,9 +135,9 @@ pub(super) fn adapt(
                 working[wi].0[j + 3] = predicted[j + 3];
             }
             let row = &mut output[si];
-            feedback(&axis, &delta, &mut row.noise_psd_db)?;
+            feedback(&axis, nyquist, &delta, &mut row.noise_psd_db)?;
             if !row.vocal_tract_db.is_empty() {
-                feedback(&axis, &delta, &mut row.vocal_tract_db)?;
+                feedback(&axis, nyquist, &delta, &mut row.vocal_tract_db)?;
             }
         }
     }
@@ -238,8 +239,8 @@ fn compact_axis(nyquist: f32) -> Vec<f32> {
         .map(|i| (((i as f32 * (1.0 / 64.0)) * range + low).exp2() - 1.0) * 700.0)
         .collect()
 }
-fn feedback(axis: &[f32], delta: &[f32; 64], values: &mut [f32]) -> Result<()> {
-    let additions = interpolate(&axis[..64], delta, &uniform(values.len(), 24000.0))?;
+fn feedback(axis: &[f32], nyquist: f32, delta: &[f32; 64], values: &mut [f32]) -> Result<()> {
+    let additions = interpolate(&axis[..64], delta, &uniform(values.len(), nyquist))?;
     for (v, a) in values.iter_mut().zip(additions) {
         *v += a;
     }

@@ -10,8 +10,8 @@ pub(super) enum Target {
     Note { resize: bool },
     Arrangement,
     Phonemes,
-    Group { resize: bool },
-    Parameter { points: bool },
+    Group { resize: bool, rename: bool, selected: bool, other_selected: bool },
+    Parameter { points: bool, control_point: bool },
     Dynamics { drawing: bool },
 }
 
@@ -31,10 +31,9 @@ pub(crate) fn show(app: &App, ui: &mut Ui) {
         Some(super::view_pan::Target::Piano) => Some(Target::Piano(app.piano_tool)),
         Some(super::view_pan::Target::Arrangement) => Some(Target::Arrangement),
         Some(super::view_pan::Target::Phonemes) => Some(Target::Phonemes),
-        Some(super::view_pan::Target::Parameter(_)) => Some(Target::Parameter { points: false }),
+        Some(super::view_pan::Target::Parameter(_)) => Some(Target::Parameter { points: false, control_point: false }),
         Some(super::view_pan::Target::InstrumentDynamics) => {
             bar.context("Dynamics");
-            bar.hint(&["Drag (middle button)"], "Pan");
             return;
         }
         None => hovered,
@@ -59,16 +58,13 @@ pub(crate) fn show(app: &App, ui: &mut Ui) {
             Target::Dynamics { .. } => "Dynamics",
             Target::Phonemes => "Phoneme Timing",
         });
-        let editor = &app.preferences.editor;
-        bar.wheel(editor.horizontal_navigation, "Horizontal Navigation");
-        bar.wheel(editor.horizontal_zoom, "Horizontal Zooming");
-        if matches!(
-            target,
-            Target::Piano(_) | Target::Note { .. } | Target::Arrangement | Target::Group { .. }
-        ) {
+        if matches!(target, Target::Arrangement) {
+            let editor = &app.preferences.editor;
+            bar.wheel(editor.horizontal_navigation, "Horizontal Navigation");
+            bar.wheel(editor.horizontal_zoom, "Horizontal Zooming");
             bar.wheel(editor.vertical_navigation, "Vertical Navigation");
+            bar.hint(&["Drag (middle button)"], "Pan");
         }
-        bar.hint(&["Drag (middle button)"], "Pan");
         if pan.is_some() {
             return;
         }
@@ -77,25 +73,16 @@ pub(crate) fn show(app: &App, ui: &mut Ui) {
         bar.message(&crate::i18n::message(&app.status));
         return;
     }
-    for id in ["undo", "redo", "delete", "play", "stop"] {
-        if let Some(action) = shortcuts::ALL.iter().find(|action| action.id == id)
-            && let Some(binding) = app.preferences.shortcuts.binding(action)
-        {
-            bar.hint(
-                &binding.label().split('+').collect::<Vec<_>>(),
-                action.label,
-            );
-        }
-    }
 }
 
 fn actions(bar: &mut paint::Bar, target: Target, app: &App) {
     match target {
         Target::Phonemes => {}
         Target::Piano(Tool::NoteSelect) => {
+            let command = if cfg!(target_os = "macos") { "⌘" } else { "Ctrl" };
             bar.hint(&["Double Click"], "Create Notes");
             bar.hint(&["Drag"], "Select Notes");
-            bar.hint(&["Ctrl", "Drag"], "Draw Notes");
+            bar.hint(&[command, "Drag"], "Draw Notes");
         }
         Target::Piano(Tool::Pan) => bar.hint(&["Drag"], "Pan the Piano Roll"),
         Target::Piano(Tool::NoteErase) => bar.hint(&["Drag"], "Delete Note"),
@@ -113,21 +100,50 @@ fn actions(bar: &mut paint::Bar, target: Target, app: &App) {
             bar.hint(&["Drag"], "Selection Tool");
         }
         Target::Note { resize: true } => {
+            let command = if cfg!(target_os = "macos") { "⌘" } else { "Ctrl" };
+            let alternate = if cfg!(target_os = "macos") { "Option" } else { "Alt" };
             bar.hint(&["Drag"], "Resize the note");
-            bar.hint(&["Ctrl", "Alt", "Drag"], "Resize without snapping");
+            bar.hint(&[command, alternate, "Drag"], "Resize without snapping");
         }
         Target::Note { resize: false } => {
+            let alternate = if cfg!(target_os = "macos") { "Option" } else { "Alt" };
             bar.hint(&["Drag"], "Move Notes");
             if !app.editor.current_track().is_instrument() {
                 bar.hint(&["Double Click"], "Edit Lyrics");
             }
-            bar.hint(&["Alt", "Drag"], "Duplicate Notes");
+            bar.hint(&[alternate, "Drag"], "Duplicate Notes");
             bar.hint(&["Shift", "Click"], "Select Notes");
         }
-        Target::Group { resize: true } => bar.hint(&["Drag"], "Resize the group"),
-        Target::Group { resize: false } => {
+        Target::Group { resize: true, rename, .. } => {
+            bar.hint(&["Drag"], "Resize the group");
+            if rename {
+                bar.hint(&["Double Click"], "Rename Note Group");
+            }
+        }
+        Target::Group { resize: false, selected: true, rename, .. } => {
+            let command = if cfg!(target_os = "macos") { "⌘" } else { "Ctrl" };
+            let alternate = if cfg!(target_os = "macos") { "Option" } else { "Alt" };
+            bar.hint(&[command, "Click"], "Deselect Group");
             bar.hint(&["Drag"], "Move the group");
-            bar.hint(&["Double Click"], "Rename Note Group");
+            bar.hint(&[command, alternate, "Drag"], "Move without snapping");
+            bar.hint(&[alternate, "Drag"], "Duplicate and Move Group");
+            if rename {
+                bar.hint(&["Double Click"], "Rename Note Group");
+            }
+        }
+        Target::Group { resize: false, other_selected: true, rename, .. } => {
+            let command = if cfg!(target_os = "macos") { "⌘" } else { "Ctrl" };
+            bar.hint(&[command, "Click"], "Add Group to Selection");
+            bar.hint(&["Shift", "Click"], "Extend Selection to This Group");
+            if rename {
+                bar.hint(&["Double Click"], "Rename Note Group");
+            }
+        }
+        Target::Group { resize: false, rename, .. } => {
+            bar.hint(&["Drag"], "Move the group");
+            if rename {
+                bar.hint(&["Double Click"], "Rename Note Group");
+            }
         }
         Target::Arrangement => bar.hint(&["Double Click"], "Insert New Group"),
         Target::Dynamics { drawing: false } => {
@@ -144,7 +160,7 @@ fn actions(bar: &mut paint::Bar, target: Target, app: &App) {
                 bar.hint(&["Drag (right button)"], "Erase the dynamics curve");
             }
         }
-        Target::Parameter { points: false } if app.editor.current_track().is_instrument() => {
+        Target::Parameter { points: false, .. } if app.editor.current_track().is_instrument() => {
             if app.piano_tool.erasing() {
                 bar.hint(&["Drag"], "Reset value to default");
             } else {
@@ -154,7 +170,17 @@ fn actions(bar: &mut paint::Bar, target: Target, app: &App) {
                 }
             }
         }
-        Target::Parameter { points: true } => bar.hint(&["Click"], "Create a control point"),
-        Target::Parameter { points: false } => bar.hint(&["Drag"], "Draw Parameter Curve"),
+        Target::Parameter { points: true, control_point: true } => {
+            let command = if cfg!(target_os = "macos") { "⌘" } else { "Ctrl" };
+            bar.hint(&["Shift", "Drag"], "Move Control Points Vertically");
+            bar.hint(&[command, "Drag"], "Move Control Points Horizontally");
+            bar.hint(&[command, "Shift", "Drag"], "Move Control Points Slowly");
+        }
+        Target::Parameter { points: true, control_point: false } => {
+            bar.hint(&["Double Click"], "Create a control point");
+            bar.hint(&["Drag"], "Box-select Control Points");
+            bar.hint(&["Shift", "Drag"], "Box-select Time Range");
+        }
+        Target::Parameter { points: false, .. } => bar.hint(&["Drag"], "Draw Parameter Curve"),
     }
 }

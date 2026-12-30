@@ -13,6 +13,7 @@ pub(crate) struct BankProfile {
     pub language: String,
     pub phoneset: String,
     pub encoder_only: bool,
+    pub nyquist: f32,
     pub source_period: f64,
     #[expect(dead_code, reason = "Read by the standalone R2 bank diagnostic")]
     pub bytes: usize,
@@ -42,6 +43,13 @@ pub(crate) struct StdBank {
     pub units: Vec<SourceUnit>,
     pub(super) archive: Archive,
     pub(super) configuration: Configuration,
+}
+
+/// The source spectral grid is independent of storage mode and output rate.
+pub(crate) fn source_nyquist(values: &[f64]) -> Option<f32> {
+    let &[hz] = values else { return None };
+    // Bound the grid before sizing harmonic buffers (8 to 192 kHz PCM).
+    (4_000.0..=96_000.0).contains(&hz).then_some(hz as f32)
 }
 
 pub(crate) fn valid_unit_models(encoder_only: bool, names: &[Vec<u8>]) -> bool {
@@ -189,6 +197,8 @@ impl StdBank {
             language,
             phoneset,
             encoder_only,
+            nyquist: source_nyquist(configuration.numbers("voc_fnyq")?)
+                .ok_or(Error::Format("invalid R2 STD voc_fnyq"))?,
             source_period,
             bytes: archive.len(),
             metadata_warnings,

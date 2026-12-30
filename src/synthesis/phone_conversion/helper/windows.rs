@@ -1,7 +1,10 @@
+#[path = "windows/editor.rs"]
 mod editor;
+#[path = "windows/image.rs"]
 mod image;
+use super::payload;
 
-use crate::synthesis::voice::{Result, VoiceError};
+use std::io::{Result, Error};
 use std::{ffi::c_void, os::windows::ffi::OsStrExt, path::Path};
 
 #[link(name = "kernel32")]
@@ -57,16 +60,16 @@ pub(super) fn extract(path: &Path) -> Result<Vec<u8>> {
         .extension()
         .is_none_or(|extension| !extension.eq_ignore_ascii_case("vst3"))
     {
-        return Err(VoiceError::new(
+        return Err(Error::other(
             "Expected an installed SV2 editor or VST3 module",
         ));
     }
     let filename = wide(path.as_os_str());
     let module = unsafe { LoadLibraryExW(filename.as_ptr(), std::ptr::null_mut(), 0x1100) };
     if module.is_null() {
-        return Err(VoiceError::new(std::io::Error::last_os_error().to_string()));
+        return Err(Error::last_os_error());
     }
     // The helper exits immediately afterward; plugin initialization never enters the host UI process.
     image::extract(unsafe { GetCurrentProcess() }, module as usize)
-        .ok_or_else(|| VoiceError::new("SV2 module has no supported conversion data"))
+        .ok_or_else(|| Error::other("SV2 module has no supported conversion data"))
 }

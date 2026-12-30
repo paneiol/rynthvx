@@ -116,7 +116,7 @@ fn context_menu(app: &mut App, response: &Response) {
         if ui
             .add_enabled(
                 !app.piano_anchor.ids.is_empty(),
-                Button::new(crate::i18n::t("Delete Selected Pitch Control Points")).shortcut_text("Delete"),
+                Button::new(crate::i18n::t("Delete Selected Pitch Control Points")).shortcut_text(crate::ui::shortcuts::delete_label()),
             )
             .clicked()
         {

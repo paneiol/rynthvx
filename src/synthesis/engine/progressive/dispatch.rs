@@ -107,9 +107,26 @@ impl PreparedRender {
         max_frames: usize,
         checkpoint: impl FnMut(RenderStage) -> Result<()>,
     ) -> Result<Vec<RenderedAudio>> {
+        self.advance_with_wait(cursor, max_frames, true, checkpoint)
+    }
+    pub fn advance_nonblocking(
+        &mut self,
+        cursor: &mut Cursor<'_, '_>,
+        max_frames: usize,
+        checkpoint: impl FnMut(RenderStage) -> Result<()>,
+    ) -> Result<Vec<RenderedAudio>> {
+        self.advance_with_wait(cursor, max_frames, false, checkpoint)
+    }
+    fn advance_with_wait(
+        &mut self,
+        cursor: &mut Cursor<'_, '_>,
+        max_frames: usize,
+        wait: bool,
+        checkpoint: impl FnMut(RenderStage) -> Result<()>,
+    ) -> Result<Vec<RenderedAudio>> {
         match (self, cursor) {
-            (Self::Single(r), Cursor::Single(c)) => r.advance(c, max_frames, checkpoint),
-            (Self::Ensemble(r), Cursor::Ensemble(c)) => r.advance(c, max_frames, checkpoint),
+            (Self::Single(r), Cursor::Single(c)) => r.advance_with_wait_internal(c, max_frames, wait, checkpoint),
+            (Self::Ensemble(r), Cursor::Ensemble(c)) => r.advance_with_wait(c, max_frames, wait, checkpoint),
             _ => Err(crate::synthesis::voice::VoiceError::new(
                 "Progressive cursor belongs to another render",
             )),

@@ -139,7 +139,7 @@ pub(super) fn revision(
             };
             entry.family = Some(family);
             let missing = configuration.models.missing(configuration.model_version);
-            if configuration.version != version.to_string() {
+            if configuration.version.parse::<VoiceRevision>().ok() != Some(version) {
                 entry.availability =
                     VoiceAvailability::Unsupported("Voice configuration revision does not match its directory revision".to_owned());
             } else if missing == ["Duration"] {
@@ -150,9 +150,12 @@ pub(super) fn revision(
                 // read gigabytes and take minutes. The voice loader runs the
                 // exact compatibility check when the voice is actually used
                 // and copies the matching shared model then.
-                entry.availability = if duration_models::has_shared_files() {
+                let provider_installed = duration_models::module_path().is_ok();
+                entry.availability = if duration_models::has_shared_files()
+                    || (family == VoiceFamily::Sv2Compatible && provider_installed)
+                {
                     VoiceAvailability::Loadable
-                } else if configuration.model_version == 2 && duration_models::module_path().is_ok() {
+                } else if configuration.model_version == 2 && provider_installed {
                     VoiceAvailability::IndependentTiming
                 } else {
                     VoiceAvailability::Unsupported(duration_models::MISSING.to_owned())

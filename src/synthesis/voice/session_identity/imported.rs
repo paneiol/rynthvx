@@ -29,6 +29,21 @@ struct VoiceContext {
     session_file: Option<PathBuf>,
 }
 
+pub(super) fn saved(voice_name: &str, model_version: u8) -> Result<Option<u64>> {
+    let Some(context) = storage::load_saved(&context_path()?)? else {
+        return Ok(None);
+    };
+    let Some(entry) = find(&context, voice_name, model_version) else {
+        return Ok(None);
+    };
+    if let Some(expected) = &entry.machine_fingerprint
+        && !expected.eq_ignore_ascii_case(&machine_fingerprint()?)
+    {
+        return Err(VoiceError::new("The saved model context belongs to another machine."));
+    }
+    Ok(Some(entry.identity))
+}
+
 pub(super) fn read_source(voice_name: &str, model_version: u8, path: &Path) -> Result<u64> {
     let context = storage::load_source(path)?;
     find(&context, voice_name, model_version)

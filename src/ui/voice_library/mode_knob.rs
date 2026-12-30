@@ -1,9 +1,6 @@
 use eframe::egui::*;
 
-const ARC: Color32 = Color32::from_rgb(71,69,74);
-const ACTIVE: Color32 = Color32::from_rgb(239,232,242);
-const KNOB: Color32 = Color32::from_rgb(63,60,64);
-const CAPTION: Color32 = Color32::from_rgb(163,157,166);
+use crate::ui::theme;
 
 #[derive(Clone)]
 struct Draft {
@@ -90,22 +87,22 @@ pub(super) fn show(ui: &mut Ui, rect: Rect, id: Id, source: [Option<f64>;3],
         value = component.map_or_else(|| values.into_iter().fold(f64::NEG_INFINITY,f64::max),|index| values[index]);
     }
     if component.is_some() {
-        arc(&painter,center,16.0,high,ARC);
-        arc(&painter,center,16.0,value,ACTIVE);
+        arc(&painter,center,16.0,high,theme::BUTTON_HOVER());
+        arc(&painter,center,16.0,value,theme::TEXT());
     } else {
 
         for (radius,value) in [20.0,25.0,30.0].into_iter().zip(values) {
-            arc(&painter,center,radius,high,ARC);
-            arc(&painter,center,radius,value,ACTIVE);
+            arc(&painter,center,radius,high,theme::BUTTON_HOVER());
+            arc(&painter,center,radius,value,theme::TEXT());
         }
     }
     let radius = if component.is_some() {12.0} else {16.0};
-    painter.circle(center,radius,KNOB,Stroke::new(0.8,ARC));
+    painter.circle(center,radius,theme::BUTTON(),Stroke::new(0.8,theme::BUTTON_HOVER()));
     let angle = (135.0+((value-low)/(high-low)) as f32*270.0).to_radians();
-    painter.line_segment([center,center+vec2(angle.cos(),angle.sin())*(radius-2.0)],Stroke::new(2.0,ACTIVE));
+    painter.line_segment([center,center+vec2(angle.cos(),angle.sin())*(radius-2.0)],Stroke::new(2.0,theme::TEXT()));
     let caption = if hovered {format!("{value:.0} %")} else {label.to_owned()};
     if !editing {painter.text(caption_rect.center(),
-        Align2::CENTER_CENTER,caption,FontId::proportional(12.0),CAPTION);}
+        Align2::CENTER_CENTER,caption,FontId::proportional(12.0),theme::MUTED());}
     response.widget_info(|| WidgetInfo::labeled(WidgetType::Slider,enabled,label));
     if let Some(reason) = unavailable {response.clone().on_hover_text(crate::i18n::message(reason));}
     let commit = if explicit_commit.is_some() {explicit_commit}

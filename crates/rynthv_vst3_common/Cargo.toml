@@ -1,6 +1,6 @@
 [package]
 name = "rynthv_vst3_common"
-version = "1.2.4"
+version = "1.5.0"
 edition = "2024"
 publish = false
 

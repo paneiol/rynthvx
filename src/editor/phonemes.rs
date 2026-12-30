@@ -28,12 +28,8 @@ impl Editor {
         if source.phone_index > 4096 {
             return Err("Invalid phoneme index".into());
         }
-        rows.resize_with(rows.len().max(source.phone_index + 1), || {
-
-            let mut row = Map::new();
-            row.insert("strength".into(), Value::from(0.0));
-            Value::Object(row)
-        });
+        // A timing edit must not override imported R2 strengths on this or earlier phones.
+        rows.resize_with(rows.len().max(source.phone_index + 1), || Value::Object(Map::new()));
         let row = rows[source.phone_index]
             .as_object_mut()
             .ok_or("Phoneme attributes must be an object")?;

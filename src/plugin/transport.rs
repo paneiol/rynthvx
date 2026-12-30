@@ -1,5 +1,6 @@
 use crate::model::{Meter, Project, Tempo, TimeAxis};
 use serde::{Deserialize, Serialize};
+use std::time::Instant;
 
 const MIN_BPM: f64 = 20.0;
 const MAX_BPM: f64 = 999.0;
@@ -34,6 +35,8 @@ pub struct HostTransportSnapshot {
     pub cycle_end_music: Option<f64>,
     pub ara_tempo_map: Vec<HostTempoPoint>,
     pub ara_meter_map: Vec<HostMeterPoint>,
+    #[serde(skip)]
+    pub observed_at: Option<Instant>,
 }
 
 impl Default for HostTransportSnapshot {
@@ -53,6 +56,7 @@ impl Default for HostTransportSnapshot {
             cycle_end_music: None,
             ara_tempo_map: Vec::new(),
             ara_meter_map: Vec::new(),
+            observed_at: None,
         }
     }
 }
@@ -76,6 +80,33 @@ impl HostTransportSnapshot {
         self.project_time_seconds.max(0.0)
     }
 
+    /// Position for UI display: extrapolate from the last audio callback using
+    /// its capture timestamp so the playhead advances smoothly between blocks.
+    pub fn display_seconds_at(&self, time: &TimeAxis, now: Instant) -> f64 {
+        let base = self.effective_seconds(time);
+        if !self.playing || self.observed_at.is_none() {
+            return base;
+        }
+        let elapsed = self
+            .observed_at
+            .map_or(0.0, |at| now.saturating_duration_since(at).as_secs_f64())
+            .clamp(0.0, 0.15);
+        let display = base + elapsed;
+        // A new host block confirms the wrap. Do not draw past a known loop end
+        // or jump back early while the host is prerolling outside its loop.
+        if self.cycle_active
+            && let (Some(start), Some(end)) = (self.cycle_start_music, self.cycle_end_music)
+            && start.is_finite() && end.is_finite() && end > start
+        {
+            let start = time.seconds_at(crate::model::ticks(start));
+            let end = time.seconds_at(crate::model::ticks(end));
+            if base >= start && base < end {
+                return display.min(end);
+            }
+        }
+        display
+    }
+
     pub fn update_context_fields(&mut self, src: &HostTransportSnapshot) {
         self.playing = src.playing;
         self.recording = src.recording;
@@ -89,6 +120,7 @@ impl HostTransportSnapshot {
         self.time_sig_denominator = src.time_sig_denominator;
         self.cycle_start_music = src.cycle_start_music;
         self.cycle_end_music = src.cycle_end_music;
+        self.observed_at = src.observed_at;
     }
 }
 
@@ -187,6 +219,35 @@ fn normalize_denominator(value: u32) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn display_interpolation_does_not_change_host_time_or_predict_through_loop() {
+        let time = TimeAxis::default();
+        let stamp = Instant::now();
+        let mut snapshot = HostTransportSnapshot {
+            playing: true,
+            project_time_seconds: 0.98,
+            observed_at: Some(stamp),
+            ..Default::default()
+        };
+        let later = |ms| stamp + std::time::Duration::from_millis(ms);
+        let near = |a: f64, b: f64| assert!((a - b).abs() < 1e-9, "{a} != {b}");
+        near(snapshot.display_seconds_at(&time, later(10)), 0.99);
+        near(snapshot.display_seconds_at(&time, later(500)), 1.13);
+        near(snapshot.effective_seconds(&time), 0.98);
+        snapshot.cycle_active = true;
+        snapshot.cycle_start_music = Some(0.0);
+        snapshot.cycle_end_music = Some(2.0);
+        near(snapshot.display_seconds_at(&time, later(50)), 1.0);
+        snapshot.project_time_seconds = 0.0;
+        snapshot.observed_at = Some(later(50));
+        near(snapshot.display_seconds_at(&time, later(70)), 0.02);
+        snapshot.playing = false;
+        near(snapshot.display_seconds_at(&time, later(90)), 0.0);
+        snapshot.playing = true;
+        snapshot.observed_at = None;
+        near(snapshot.display_seconds_at(&time, later(90)), 0.0);
+    }
 
     #[test]
     fn variable_host_tempo_map_sorts_dedups_and_switches_back() {

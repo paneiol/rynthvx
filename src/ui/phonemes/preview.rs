@@ -44,7 +44,7 @@ pub(super) fn phones<'a>(
             }
             continue;
         }
-        phones[index].strength=read("strength").unwrap_or(if row.is_some(){1.0}else{0.0}) as f32;
+        phones[index].strength=read("strength").unwrap_or(0.0) as f32;
         phones[index].boundary_position=read("position").unwrap_or(phones[index].predicted_position).clamp(0.0,1.0);
         if let Some(predicted)=phones[index].predicted_activity {
             let specified=read("activity");

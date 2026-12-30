@@ -1,3 +1,5 @@
+mod shortcuts;
+pub use shortcuts::handle_shortcut;
 mod actions;
 mod editor_commands;
 mod computed;
@@ -20,7 +22,7 @@ pub(super) struct Running{
 }
 #[derive(Default)]
 pub struct State{
-    entries:Vec<Entry>,scan:Option<VecDeque<PathBuf>>,
+    root:PathBuf,entries:Vec<Entry>,scan:Option<VecDeque<PathBuf>>,
     language:Option<crate::i18n::Language>,running:Vec<Running>,
     dialogs:VecDeque<dialog::Pending>,log:VecDeque<String>,project:Option<String>,load_panels:bool,
 }
@@ -29,6 +31,7 @@ impl State{
     pub fn stop(&mut self){self.abort();self.scan=None;self.language=None;self.project=None;}
     fn abort(&mut self){self.dialogs.clear();self.running.clear();self.load_panels=false;}
     fn scan(&mut self)->Result<(),String>{
+        self.root = rynthvx::scripting::directory()?;
         let paths=rynthvx::scripting::scan()?;self.abort();self.entries.clear();
         self.language=Some(crate::i18n::language());self.scan=Some(paths.into());Ok(())
     }
@@ -108,9 +111,15 @@ pub fn poll(app:&mut App,ctx:&Context){
     app.scripts=state;
 }
 fn editing(app:&App)->bool{app.editor.is_editing()||app.gesture.is_some()||app.group_gesture.is_some()}
-fn entry_button(ui:&mut Ui,state:&State,entry:&Entry)->bool{
+fn entry_button(ui:&mut Ui,state:&State,entry:&Entry,bindings:&super::shortcuts::Shortcuts)->bool{
     let running=entry.panel&&state.running.iter().any(|r|r.entry.path==entry.path);
-    ui.add_enabled(!running,Button::new(&entry.name)).on_hover_text(entry.error.as_deref().unwrap_or_else(||entry.path.to_str().unwrap_or(""))).clicked()
+    let mut button = Button::new(&entry.name);
+    if let Some(id) = state.shortcut_id(entry)
+        && let Some(binding) = bindings.script_binding(&id)
+    {
+        button = button.shortcut_text(binding.label());
+    }
+    ui.add_enabled(!running,button).on_hover_text(entry.error.as_deref().unwrap_or_else(||entry.path.to_str().unwrap_or(""))).clicked()
 }
 pub fn menu(app:&mut App,ui:&mut Ui){
     let mut state=std::mem::take(&mut app.scripts);
@@ -121,11 +130,11 @@ pub fn menu(app:&mut App,ui:&mut Ui){
     ui.separator();ui.weak(crate::i18n::t("Launch Scripts"));
     let mut selected=None;let mut categories=std::collections::BTreeSet::new();
     for entry in state.entries.iter().filter(|e|!e.panel){
-        if entry.category.is_empty(){if entry_button(ui,&state,entry){selected=Some(entry.clone());}}
+        if entry.category.is_empty(){if entry_button(ui,&state,entry,&app.preferences.shortcuts){selected=Some(entry.clone());}}
         else{categories.insert(entry.category.clone());}
     }
     for category in categories{ui.menu_button(&category,|ui|{
-        for entry in state.entries.iter().filter(|e|!e.panel&&e.category==category){if entry_button(ui,&state,entry){selected=Some(entry.clone());}}
+        for entry in state.entries.iter().filter(|e|!e.panel&&e.category==category){if entry_button(ui,&state,entry,&app.preferences.shortcuts){selected=Some(entry.clone());}}
     });}
     if let Some(entry)=selected{start(app,&mut state,&entry,ui.ctx());ui.close();}app.scripts=state;
 }

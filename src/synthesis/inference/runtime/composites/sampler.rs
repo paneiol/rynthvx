@@ -59,8 +59,8 @@ impl SamplerState {
                 "Sampler network has an invalid child count",
             ));
         }
-        self.main.push(input)?;
-        self.condition.push(condition)?;
+        self.main.check_width(input)?;
+        self.condition.check_width(condition)?;
         add_frames(&mut self.totals.main, input.frames)?;
         add_frames(&mut self.totals.condition, condition.frames)?;
         if flush {
@@ -94,43 +94,57 @@ impl SamplerState {
         if upsampled.frames != 0 {
             self.last_upsampled = Some(upsampled.frame(upsampled.frames - 1)?.to_vec());
         }
-        self.upsampled.push(&upsampled)?;
 
-        if flush {
-            let low_frames = self.totals.main / RATE;
-            if self.totals.down_main != low_frames
-                || self.totals.down_condition != low_frames
-                || self.totals.latent != low_frames
-                || self.totals.upsampled != low_frames * RATE
-            {
-                return Err(VoiceError::new(
-                    "Sampler branches have invalid final frame counts",
-                ));
-            }
+        let direct = !flush
+            && self.main.frames() == 0
+            && self.condition.frames() == 0
+            && self.upsampled.frames() == 0
+            && input.frames == condition.frames
+            && input.frames == upsampled.frames;
+        let output = if direct {
+            let joined = Sequence::concat_channels(&[&upsampled, input])?;
+            runtime.execute_conditioned(children[4], &joined, condition, flush)?
+        } else {
+            self.main.push(input)?;
+            self.condition.push(condition)?;
+            self.upsampled.push(&upsampled)?;
 
-            let remainder = self.totals.main % RATE;
-            if remainder != 0 {
-                let last = self.last_upsampled.as_ref().ok_or_else(|| {
-                    VoiceError::new("Sampler final extension has no upsampled row")
-                })?;
-                let mut extension = Sequence::zeros(remainder, CHANNELS)?;
-                for row in extension.values.as_chunks_mut::<CHANNELS>().0 {
-                    row.copy_from_slice(last);
+            if flush {
+                let low_frames = self.totals.main / RATE;
+                if self.totals.down_main != low_frames
+                    || self.totals.down_condition != low_frames
+                    || self.totals.latent != low_frames
+                    || self.totals.upsampled != low_frames * RATE
+                {
+                    return Err(VoiceError::new(
+                        "Sampler branches have invalid final frame counts",
+                    ));
                 }
-                self.upsampled.push(&extension)?;
-            }
-        }
 
-        let frames = self
-            .main
-            .frames()
-            .min(self.condition.frames())
-            .min(self.upsampled.frames());
-        let upsampled = self.upsampled.take(frames)?;
-        let main = self.main.take(frames)?;
-        let condition = self.condition.take(frames)?;
-        let joined = Sequence::concat_channels(&[&upsampled, &main])?;
-        let output = runtime.execute_conditioned(children[4], &joined, &condition, flush)?;
+                let remainder = self.totals.main % RATE;
+                if remainder != 0 {
+                    let last = self.last_upsampled.as_ref().ok_or_else(|| {
+                        VoiceError::new("Sampler final extension has no upsampled row")
+                    })?;
+                    let mut extension = Sequence::zeros(remainder, CHANNELS)?;
+                    for row in extension.values.as_chunks_mut::<CHANNELS>().0 {
+                        row.copy_from_slice(last);
+                    }
+                    self.upsampled.push(&extension)?;
+                }
+            }
+
+            let frames = self
+                .main
+                .frames()
+                .min(self.condition.frames())
+                .min(self.upsampled.frames());
+            let upsampled = self.upsampled.take(frames)?;
+            let main = self.main.take(frames)?;
+            let condition = self.condition.take(frames)?;
+            let joined = Sequence::concat_channels(&[&upsampled, &main])?;
+            runtime.execute_conditioned(children[4], &joined, &condition, flush)?
+        };
         count_output(&mut self.totals.output, &output)?;
         if flush {
             self.main.ensure_empty("Sampler original input")?;

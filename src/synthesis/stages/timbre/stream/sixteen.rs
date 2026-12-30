@@ -43,7 +43,7 @@ impl<'network, 'tree> Program16<'network, 'tree> {
     pub fn new(network: &'network TimbreNetwork<'tree>, input: Input) -> Self {
         Self {
             network,
-            runtime: ModelRuntime::new(network.tree),
+            runtime: ModelRuntime::new(network.feature.tree),
             input,
             consumed: 0,
             emitted: 0,
@@ -146,9 +146,9 @@ impl<'network, 'tree> Program16<'network, 'tree> {
 
         let range = checked_range(self.refinement_rows, latent.frames, target)?;
         let identity = crate::synthesis::voice::speakers::vector(
-            network.tree,
+            network.feature.tree,
             layout.default_secondary_style,
-            network.speaker,
+            network.feature.speaker,
         )?;
         let identity = Sequence::new(
             latent.frames,
@@ -255,8 +255,7 @@ impl<'network, 'tree> Program16<'network, 'tree> {
         let controls = self.controls.take(count)?;
         let normalized = assemble_normalized_acoustics(&spectral.values, &auxiliary.values)?;
         let mut acoustics = vec![0.0; normalized.len()];
-        network
-            .tree
+        network.feature.tree
             .range_normalizer(layout.acoustic_normalizer)?
             .denormalize(&normalized, &mut acoustics)
             .map_err(|error| VoiceError::new(error.to_string()))?;

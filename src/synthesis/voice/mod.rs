@@ -1,6 +1,7 @@
 mod archive;
 pub(crate) mod cache_identity;
 mod catalog;
+pub(crate) use catalog::bank_id;
 pub(crate) use catalog::metadata::MetadataIndex;
 mod config;
 pub(crate) mod r3_config;

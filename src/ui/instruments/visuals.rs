@@ -43,5 +43,5 @@ pub fn waveform_lane(app: &App, ui: &Ui) {
             }
         }
     }
-    timeline::playhead_line(ui, canvas, &app.view.piano, app.editor.transport.position);
+    timeline::playhead_line(ui, canvas, &app.view.piano, app.playhead_position());
 }

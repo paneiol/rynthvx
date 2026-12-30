@@ -47,6 +47,8 @@ impl Runtime {
                     super::VoiceState::Loaded(inventory) => json!({
                         "directory": inventory.directory,
                         "cache_identity": inventory.cache_identity,
+                        "bank_version": inventory.configuration.as_ref().map(|config| &config.version),
+                        "duration": inventory.preparation().map(|voice| voice.duration_diagnostics()),
                         "graphs": inventory.graph_count, "resources": inventory.resource_count,
                         "files": inventory.files.iter().map(|file| json!({
                             "name": file.name, "bytes": file.bytes, "graphs": file.graphs,

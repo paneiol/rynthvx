@@ -81,7 +81,6 @@ impl FromStr for VoiceRevision {
 fn parse_number(text: &str) -> Result<u32, String> {
     if text.is_empty()
         || !text.bytes().all(|byte| byte.is_ascii_digit())
-        || (text.len() > 1 && text.starts_with('0'))
     {
         return Err(invalid_revision());
     }
@@ -114,5 +113,19 @@ impl TryFrom<String> for VoiceRevision {
     type Error = String;
     fn try_from(text: String) -> Result<Self, Self::Error> {
         text.parse()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn accepts_zero_padded_release() {
+        assert_eq!("0101".parse::<VoiceRevision>().unwrap(), VoiceRevision::release(101));
+        assert_eq!("0101b02".parse::<VoiceRevision>().unwrap().to_string(), "101b2");
+        for invalid in ["", "+0101", "0x10", "01b", "4294967296"] {
+            assert!(invalid.parse::<VoiceRevision>().is_err());
+        }
     }
 }

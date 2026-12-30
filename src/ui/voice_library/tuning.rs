@@ -10,7 +10,7 @@ pub(super) fn show(app:&mut App,ui:&mut Ui) {
     let names=["C","C#","D","D#","E","F","F#","G","G#","A","A#","B"];
     let key=names[(semitones.round() as i32).rem_euclid(12) as usize];
     let (rect,_)=ui.allocate_exact_size(vec2(ui.available_width(),28.0),Sense::hover());
-    ui.painter().rect_filled(rect,4,Color32::from_rgb(58,56,59));
+    ui.painter().rect_filled(rect,4,SURFACE());
     ui.painter().text(rect.left_center()+vec2(5.0,0.0),Align2::LEFT_CENTER,
         crate::lformat!("Key: {key}, A4 = {frequency} Hz"),FontId::proportional(12.0),TEXT());
     ui.add_space(10.0);

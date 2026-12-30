@@ -82,7 +82,10 @@ impl PhonemeTrack {
                         predicted_position: duration.prediction.impulse_positions.get(index).copied().map_or(0.0,f64::from),
                         boundary_strength: activity.unwrap_or(0.0),
                         has_activity: activity.is_some(),
-                        strength: control.and_then(|c| c.strength).unwrap_or(0.0),
+                        strength: control.and_then(|c| c.strength)
+                            .or_else(|| phrase.sv1_controls.as_ref()?.phone_strengths.get(index)
+                                .map(|value| (value - 1.0).clamp(-1.0, 1.0)))
+                            .unwrap_or(0.0),
                         boundary_position: control
                             .and_then(|c| c.position)
                             .or_else(|| duration.prediction.impulse_positions.get(index).copied())

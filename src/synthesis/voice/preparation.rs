@@ -1,4 +1,5 @@
 use super::{PreparedTree, PreparedTreeSummary, Result, VoiceError, VoiceFamily};
+use crate::synthesis::stages::vocoder::VocoderProgram;
 use serde::Serialize;
 use std::sync::{Arc, OnceLock};
 
@@ -15,6 +16,7 @@ pub struct PreparedVoice {
     pub member_vocal_modes: Arc<[super::MemberVocalModes]>,
     pub(crate) speaker: Option<usize>,
     summary: OnceLock<PreparationSummary>,
+    vocoder_program: Arc<OnceLock<Result<Arc<VocoderProgram>>>>,
 }
 
 #[derive(Clone)]
@@ -71,6 +73,7 @@ impl PreparedVoice {
             member_vocal_modes: Arc::from([]),
             speaker: None,
             summary: OnceLock::new(),
+            vocoder_program: Arc::new(OnceLock::new()),
         }
     }
 
@@ -131,7 +134,7 @@ impl PreparedVoice {
     fn prepare_stages(&self) -> Result<()> {
         use crate::synthesis::stages::{
             compatible_duration::CompatibleDurationStage, f0::F0Stage, sv1_f0::Sv1F0Stage,
-            sv1_timbre::Sv1TimbreNetwork, timbre::TimbreNetwork, vocoder::VocoderStage,
+            sv1_timbre::Sv1TimbreNetwork, timbre::TimbreNetwork,
         };
         if !self.speakers.is_empty() {
             for (role, slot) in [("duration", 1), ("f0", 2), ("timbre", 4), ("timbre", 5)] {
@@ -170,7 +173,9 @@ impl PreparedVoice {
                     self.model("timbre")?, self.dds_half_precision_language)?;
             }
             VoiceFamily::Sv2Compatible => {
-                CompatibleDurationStage::validate(self.model("duration")?)?;
+                if !self.uses_independent_timing() {
+                    CompatibleDurationStage::validate(self.model("duration")?)?;
+                }
                 Sv1F0Stage::prepare(self.model("f0")?)?;
                 Sv1TimbreNetwork::prepare(self.model("timbre")?)?;
             }
@@ -188,7 +193,7 @@ impl PreparedVoice {
                 TimbreNetwork::prepare(self.model("timbre")?, self.speaker, self.retained_acoustic_noise_only)?;
             }
         }
-        VocoderStage::prepare(self.model("vocoder")?)?;
+        self.vocoder_program()?;
         Ok(())
     }
 
@@ -215,6 +220,7 @@ impl PreparedVoice {
             speakers: Vec::new(),
             speaker: Some(speaker.id),
             summary: OnceLock::new(),
+            vocoder_program: Arc::clone(&self.vocoder_program),
         })
     }
 
@@ -229,13 +235,20 @@ impl PreparedVoice {
             sv1_features:self.sv1_features.clone(),
             dds_half_precision_language:self.dds_half_precision_language,retained_acoustic_noise_only:self.retained_acoustic_noise_only,
             vocal_modes:self.vocal_modes.clone(),speakers:self.speakers.clone(),member_vocal_modes:Arc::clone(&self.member_vocal_modes),
-            speaker:self.speaker,summary:OnceLock::new()})
+            speaker:self.speaker,summary:OnceLock::new(),vocoder_program:Arc::new(OnceLock::new())})
     }
 
     pub(super) fn with_vocoder_override(mut self, tree: Option<Arc<super::vocoder_override::VocoderOverride>>) -> Self {
         self.vocoder_override = tree;
         self.summary = OnceLock::new();
+        self.vocoder_program = Arc::new(OnceLock::new());
         self
+    }
+
+    pub(crate) fn vocoder_program(&self) -> Result<Arc<VocoderProgram>> {
+        self.vocoder_program
+            .get_or_init(|| VocoderProgram::prepare(self.model("vocoder")?).map(Arc::new))
+            .clone()
     }
 
     pub fn has_vocoder_override(&self) -> bool { self.vocoder_override.is_some() }
@@ -250,6 +263,24 @@ impl PreparedVoice {
     pub fn model(&self, role: &str) -> Result<&PreparedTree> {
         if role == "vocoder" && let Some(model) = &self.vocoder_override { model.validate_current()?; return Ok(&model.tree); }
         Ok(self.find_model(role)?.tree.as_ref())
+    }
+
+    /// Identify the model actually selected after bank-local and shared-pool
+    /// resolution. The fingerprint covers the authenticated resource index.
+    pub(crate) fn duration_diagnostics(&self) -> serde_json::Value {
+        if self.uses_independent_timing() {
+            return serde_json::json!({"kind": "independent"});
+        }
+        let Some((file, model)) = self.files.iter().find_map(|file| {
+            file.trees.iter().find(|model| model.role == "duration").map(|model| (file, model))
+        }) else {
+            return serde_json::Value::Null;
+        };
+        serde_json::json!({
+            "kind": "native",
+            "file": file.name,
+            "source_fingerprint": super::hex(&model.tree.source_fingerprint()),
+        })
     }
 
     pub(crate) fn shared_model(&self, role: &str) -> Result<Arc<PreparedTree>> {

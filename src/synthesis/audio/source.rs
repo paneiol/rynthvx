@@ -205,6 +205,7 @@ pub struct PlaybackSource {
     pub(crate) morphs: Vec<MorphLayer>,
     pub(crate) effects: Vec<super::effects::VoiceEffects>,
     pub(crate) pending: Vec<Range<usize>>,
+    pub(crate) play_available: bool,
     total_frames: usize,
 }
 
@@ -227,6 +228,7 @@ impl PlaybackSource {
             morphs: Vec::new(),
             effects: Vec::new(),
             pending,
+            play_available: false,
             total_frames,
         }
     }

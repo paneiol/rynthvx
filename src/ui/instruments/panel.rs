@@ -50,7 +50,21 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             && let Some(group) = app.editor.project.group(&reference.group_id)
         {
             let name = app.editor.current_track().group_display_name(group);
-            ui.label(RichText::new(name).color(crate::ui::theme::accent(ui)));
+            let accent = crate::ui::theme::accent(ui);
+            if app
+                .editor
+                .selected_group_link_ids()
+                .contains(&reference.group_id)
+            {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 3.0;
+                    let (rect, _) = ui.allocate_exact_size(Vec2::splat(12.0), Sense::hover());
+                    crate::ui::icons::Icon::Link.paint(ui, rect, accent);
+                    ui.label(RichText::new(name).color(accent));
+                });
+            } else {
+                ui.label(RichText::new(name).color(accent));
+            }
         }
     });
     super::section(ui, crate::i18n::t("Ensemble"), |ui| {

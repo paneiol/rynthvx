@@ -1,0 +1,13 @@
+[package]
+name = "rynthvx_phone_helper"
+version = "1.5.0"
+edition = "2024"
+publish = false
+
+[[bin]]
+name = "rynthvx-phone-helper"
+path = "main.rs"
+
+[target.'cfg(windows)'.dependencies]
+sha2 = "=0.11.0"
+uuid = { version = "=1.27.0", features = ["v4"] }

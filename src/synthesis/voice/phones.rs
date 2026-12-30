@@ -43,6 +43,20 @@ pub struct ResolvedPhone<'a> {
     pub used_silence_fallback: bool,
 }
 
+impl ResolvedPhone<'_> {
+    // SV2 Pro 2.3.1, 0x10afb0 tests mask 0x1806. In 0x250c70
+    // class 3 (coda) is excluded. X-SAMPA closures share their vowel's
+    // time even when the unified phone belongs to another language.
+    pub(crate) fn is_timing_nucleus(&self, xsampa: bool) -> bool {
+        match self.source_class {
+            Some("vowel" | "diphthong") => true,
+            Some("silence" | "breath") => xsampa,
+            Some("coda") => !xsampa,
+            _ => false,
+        }
+    }
+}
+
 pub fn resolve_explicit<'a>(
     languages: &[&'a PhoneSet],
     unified: &'a PhoneSet,

@@ -1,5 +1,5 @@
 use super::SynthesisSettings;
-use crate::{model::PhonemeFormat, synthesis::voice::{VoiceCatalogEntry, VoiceConfiguration, VoiceFamily, VoiceRevision}};
+use crate::{model::{Language, PhonemeFormat}, synthesis::voice::{VoiceCatalogEntry, VoiceConfiguration, VoiceFamily, VoiceRevision}};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -14,7 +14,9 @@ impl PhonemeVersion {
         Self::R3Ai2Earlier=>"R3 AI 2 (<204b1)",Self::R3Ai2=>"R3 AI 2 (≥205)",
         Self::R3Ai2Beta2041=>"R3 AI 2 (204b1)",Self::R3Ai2Beta2051=>"R3 AI 2 (205b1)",Self::R3Ai2Beta2052=>"R3 AI 2 (205b2)"}}
     pub fn entry(entry:&VoiceCatalogEntry)->Option<Self> {
-        if matches!(entry.availability, crate::synthesis::voice::VoiceAvailability::IndependentTiming) {
+        if entry.family == Some(VoiceFamily::Sv2)
+            && matches!(entry.availability, crate::synthesis::voice::VoiceAvailability::IndependentTiming)
+        {
             return Some(Self::R3Ai2);
         }
         Self::family(entry.family?,entry.database_id.starts_with("flat:"),entry.revision)
@@ -24,7 +26,7 @@ impl PhonemeVersion {
             .ok_or_else(||format!("{}: {}",config.version,crate::i18n::t("PHONEME_DATA_REQUIRED")))
     }
     pub fn format(self)->PhonemeFormat {match self {
-        Self::R3Ai2Earlier|Self::R3Ai2Beta2041=>PhonemeFormat::Original,
+        Self::R2Ai|Self::R3Ai2Earlier|Self::R3Ai2Beta2041=>PhonemeFormat::Original,
         Self::R3Ai2|Self::R3Ai2Beta2051|Self::R3Ai2Beta2052=>PhonemeFormat::System,
         _=>PhonemeFormat::Auto,
     }}
@@ -61,7 +63,17 @@ impl PhonemeData {
     /// when the user selected the parent application directory.
     pub fn resolve(&self, version: PhonemeVersion) -> Option<PathBuf> {
         let configured = self.get(version)?;
-        Some(resolve_phoneme_directory(version, configured))
+        let resolved = resolve_phoneme_directory(version, configured);
+        // Keep explicitly configured old text catalogues, but never fall back to an AI2-only folder.
+        if version == PhonemeVersion::R2Ai
+            && !has_phoneme_files(version, &resolved)
+            && !Language::ALL.into_iter().any(|language| {
+                resolved.join(format!("{}.txt", language.phone_set())).is_file()
+            })
+        {
+            return None;
+        }
+        Some(resolved)
     }
 
     pub fn set(&mut self,version:PhonemeVersion,path:Option<PathBuf>) {let field=match version {
@@ -101,15 +113,17 @@ fn has_phoneme_files(version: PhonemeVersion, directory: &Path) -> bool {
     if prefers_v2_data(version) {
         return directory.join("phoneme-table.tsv").is_file();
     }
+    if version == PhonemeVersion::R2Ai {
+        return Language::ALL.into_iter().any(|language| {
+            directory.join(format!("{}-phones.txt", language.phone_set())).is_file()
+        });
+    }
     if version == PhonemeVersion::R2AiFlat {
-        return [
-            "japanese-romaji-phones.data",
-            "english-arpabet-phones.data",
-            "japanese-romaji-phones.txt",
-            "phoneme-table.tsv",
-        ]
-        .iter()
-        .any(|name| directory.join(name).is_file());
+        return Language::ALL.into_iter().any(|language| {
+            let phones = language.phone_set();
+            directory.join(format!("{phones}-phones.txt")).is_file()
+                || directory.join(format!("{phones}-phones.data")).is_file()
+        });
     }
     if matches!(version, PhonemeVersion::R1Std | PhonemeVersion::R2Std) {
         return has_std_table(directory, version == PhonemeVersion::R1Std);
@@ -220,6 +234,24 @@ mod tests {
     use super::*;
     use std::fs;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn flat_uses_native_tables_even_if_an_ai2_directory_comes_first() {
+        let unique = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!("rynthvx-flat-native-{}-{unique}", std::process::id()));
+        let native = root.join("clf-data");
+        let system = root.join("clf-data2");
+        fs::create_dir_all(&native).unwrap();
+        fs::create_dir_all(&system).unwrap();
+        fs::write(system.join("phoneme-table.tsv"), b"table").unwrap();
+        fs::write(native.join("english-arpabet-phones.txt"), b"native").unwrap();
+        let settings = SynthesisSettings {
+            phoneme_sources: vec![system, native.clone()],
+            ..Default::default()
+        };
+        assert_eq!(settings.resolve_or_discover_phoneme_directory(PhonemeVersion::R2AiFlat), Some(native));
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn resolve_steps_into_clf_data_when_pointed_at_install_root() {

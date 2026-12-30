@@ -29,6 +29,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libasound2-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libx11-xcb-dev libgl1-mesa-dev libxcursor-dev libxrandr-dev libxi-dev libfontconfig1-dev libssl-dev
+          sudo apt-get install -y gcc-mingw-w64-x86-64-posix
+          rustup target add x86_64-pc-windows-gnu
       - run: rustup show
       - if: runner.os == 'macOS'
         run: |

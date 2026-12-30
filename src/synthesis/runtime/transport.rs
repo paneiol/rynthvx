@@ -46,7 +46,7 @@ impl Runtime {
                 worker.send(worker::Command::Demand {
                     seconds,
                     playing,
-                    seek: changed || seek || wrapped,
+                    seek: seek || wrapped,
                 });
             }
             self.demand_block = Some(block);

@@ -17,16 +17,24 @@ impl Shortcuts {
             .copied()
             .unwrap_or(shortcut.default)
     }
-    pub(crate) fn set(&mut self, shortcut: &Shortcut, binding: Option<Binding>) {
-        if binding == shortcut.default {
-            self.0.remove(shortcut.id);
-        } else {
-            self.0.insert(shortcut.id.into(), binding);
-        }
+    pub(crate) fn script_binding(&self, id: &str) -> Option<Binding> {
+        self.0.get(id).copied().flatten()
     }
-    pub(crate) fn conflict(&self, id: &str, binding: Binding) -> Option<&Shortcut> {
-        ALL.iter()
-            .find(|shortcut| shortcut.id != id && self.binding(shortcut) == Some(binding))
+    pub(crate) fn script_for_key(&self, key: Key, modifiers: Modifiers) -> Option<&str> {
+        self.0.iter().find_map(|(id, binding)| {
+            let path = id.strip_prefix("script:")?;
+            binding.is_some_and(|value| value.matches(key, modifiers)).then_some(path)
+        })
+    }
+    pub(crate) fn set(&mut self, id: &str, binding: Option<Binding>) {
+        let default = ALL.iter().find(|item| item.id == id).and_then(|item| item.default);
+        // Release a reused key if its previous script has been removed.
+        self.0.retain(|key, value| !key.starts_with("script:") || *value != binding);
+        if binding == default {
+            self.0.remove(id);
+        } else {
+            self.0.insert(id.into(), binding);
+        }
     }
     fn resolve(&self, key: Key, modifiers: Modifiers) -> Option<Binding> {
         let default = Binding::capture(key, modifiers);
@@ -62,6 +70,14 @@ impl Shortcuts {
     ) -> bool {
         self.resolve(default_key, default_modifiers)
             .is_some_and(|binding| binding.matches(key, modifiers))
+    }
+}
+
+pub(crate) fn delete_label() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "Backspace"
+    } else {
+        "Delete"
     }
 }
 

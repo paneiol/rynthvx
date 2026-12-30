@@ -3,17 +3,15 @@ $launch = $env:RVX_OLD
 try {
     Wait-Process -Id $env:RVX_PID -ErrorAction SilentlyContinue
     $components = 'standalone'
-    $vst = "$env:LOCALAPPDATA\Programs\Common\VST3"
-    if ((Test-Path "$vst\RynthVX Plugin.vst3") -or (Test-Path "$vst\RynthVX ARA.vst3")) {
-        $components += ',vst3'
+    foreach ($vst in "$env:CommonProgramFiles\VST3", "$env:LOCALAPPDATA\Programs\Common\VST3") {
+        if ((Test-Path "$vst\RynthVX Plugin.vst3") -or (Test-Path "$vst\RynthVX ARA.vst3")) {
+            $components += ',vst3'
+            break
+        }
     }
-    $setup = Start-Process -FilePath $env:RVX_SETUP -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /NOCLOSEAPPLICATIONS /COMPONENTS=$components" -WindowStyle Hidden -Wait -PassThru
-    if ($setup.ExitCode -ne 0) { throw "Installer exited with code $($setup.ExitCode). Close your DAW and retry." }
-    $installed = "$env:LOCALAPPDATA\Programs\RynthVX\rynthvx.exe"
-    if ($launch -ne $installed) {
-        Copy-Item -LiteralPath $installed -Destination $launch -Force
-        Copy-Item -LiteralPath (Join-Path (Split-Path $installed) 'std-resources') -Destination (Split-Path $launch) -Recurse -Force
-    }
+    $setup = Start-Process -Verb RunAs -FilePath $env:RVX_SETUP -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /NOCLOSEAPPLICATIONS /COMPONENTS=$components" -WindowStyle Hidden -Wait -PassThru
+    if ($setup.ExitCode -ne 0) { throw "Installer exited with code $($setup.ExitCode)." }
+    $launch = "$env:ProgramFiles\RynthVX\rynthvx.exe"
 } catch {
     (New-Object -ComObject WScript.Shell).Popup($_.Exception.Message, 0, 'RynthVX update failed', 16)
 } finally {

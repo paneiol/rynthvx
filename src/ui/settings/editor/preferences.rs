@@ -12,9 +12,9 @@ impl WheelModifier {
     pub fn matches(self, modifiers: Modifiers) -> bool {
         !modifiers.alt
             && match self {
-                Self::None => !modifiers.ctrl && !modifiers.shift,
-                Self::Control => modifiers.ctrl && !modifiers.shift,
-                Self::Shift => modifiers.shift && !modifiers.ctrl,
+                Self::None => !modifiers.ctrl && !modifiers.command && !modifiers.shift,
+                Self::Control => modifiers.command && !modifiers.shift,
+                Self::Shift => modifiers.shift && !modifiers.command,
             }
     }
 }
@@ -108,7 +108,7 @@ impl Default for EditorPreferences {
             horizontal_zoom_reversed: false,
             vertical_navigation: WheelModifier::None,
             vertical_navigation_reversed: false,
-            two_dimensional_scroll: false,
+            two_dimensional_scroll: cfg!(target_os = "macos"),
             paste_position: PastePosition::NotSet,
             default_lyrics: "la".into(),
             default_rap: false,
@@ -128,5 +128,29 @@ impl Default for EditorPreferences {
             automatic_language_detection: false,
             toolbar_position: ToolbarPosition::Top,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn control_wheel_follows_the_primary_modifier() {
+        assert!(WheelModifier::Control.matches(Modifiers::COMMAND));
+        assert!(!WheelModifier::Control.matches(Modifiers::NONE));
+        assert!(!WheelModifier::Control.matches(Modifiers::CTRL));
+        assert!(!WheelModifier::Control.matches(Modifiers::COMMAND.plus(Modifiers::SHIFT)));
+        assert!(!WheelModifier::Control.matches(Modifiers::COMMAND.plus(Modifiers::ALT)));
+    }
+
+    #[test]
+    fn wheel_modifiers_stay_mutually_exclusive() {
+        assert!(WheelModifier::None.matches(Modifiers::NONE));
+        assert!(WheelModifier::Shift.matches(Modifiers::SHIFT));
+        assert!(!WheelModifier::None.matches(Modifiers::COMMAND));
+        assert!(!WheelModifier::None.matches(Modifiers::CTRL));
+        assert!(!WheelModifier::None.matches(Modifiers::SHIFT));
+        assert!(!WheelModifier::Shift.matches(Modifiers::COMMAND.plus(Modifiers::SHIFT)));
     }
 }

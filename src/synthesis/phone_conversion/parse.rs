@@ -50,11 +50,7 @@ impl Reader<'_> {
 
 impl PhoneConversion {
     pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
-        use sha2::{Digest,Sha256};
-        if bytes.len()!=8143 {return Err(invalid())}
-        let identity=Sha256::digest(bytes).iter().map(|byte|format!("{byte:02x}")).collect::<String>();
-        if identity!=Self::IDENTITY {return Err(invalid())}
-        if bytes.len()<6 || bytes[..5]!=[0xc7,0x51,0x9f,0x3a,1] {return Err(invalid())}
+        if !super::payload::valid(bytes) {return Err(invalid())}
         let mut decoder=flate2::read::ZlibDecoder::new(&bytes[5..]);
         let mut decoded=Vec::new();
         decoder.by_ref().take(29231).read_to_end(&mut decoded).map_err(|_|invalid())?;

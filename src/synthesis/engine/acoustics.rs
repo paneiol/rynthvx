@@ -9,7 +9,7 @@ use crate::synthesis::{
     stages::{
         duration::DurationResult,
         f0::PitchResult,
-        timbre::{TimbreNetwork, TimbreOutput, TimbreRequest, records::RecordsConfig},
+        timbre::{TimbreFeatureContext, TimbreNetwork, TimbreOutput, TimbreRequest, records::RecordsConfig},
     },
     voice::{PreparedVoice, Result, VoiceError, VoiceFamily},
 };
@@ -32,6 +32,7 @@ pub struct PreparedRenderAcoustics {
     pub duration: DurationResult,
     pub pitch: PitchResult,
     pub timings: StageTimings,
+    pub(crate) timbre_context: Option<TimbreFeatureContext>,
 }
 
 pub struct AcousticRender {

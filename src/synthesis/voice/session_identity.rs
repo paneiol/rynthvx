@@ -20,7 +20,11 @@ pub use session::{import_session_context, supports_session_import, resolve_sessi
 pub use session::{SessionCondition, SessionProtection, resolve_session_condition};
 pub use session::{resolve_session_condition_with_key, import_session_context_with_key};
 
-pub fn saved_identity(_voice_name: &str, _model_version: u8) -> Result<u64> { Ok(0) }
+pub fn saved_identity(voice_name: &str, model_version: u8) -> Result<u64> {
+    validate_voice_name(voice_name)?;
+    model_suffix(model_version)?;
+    Ok(imported::saved(voice_name, model_version)?.unwrap_or(0))
+}
 
 pub fn save_imported_identity(
     voice_name: &str,

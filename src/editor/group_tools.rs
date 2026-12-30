@@ -2,7 +2,7 @@
 use super::{clipboard::curves::shift_control, tracks::renew_group, Editor};
 use crate::model::*;
 use crate::synthesis::voice::{VoiceFamily, VoiceRevision};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Reference `extra` keys that make up a voice preset (voice parameters and style).
 pub const VOICE_PRESET_KEYS: [&str; 3] = ["voice", "voicePresetName", "rynthvExperiments"];
@@ -49,6 +49,29 @@ impl Editor {
             .filter(|r| r.group_id == reference.group_id)
             .count()
             > 1
+    }
+    /// Group ids shared by the currently selected groups' linked references.
+    /// Used to mark every linked group while any one of them is selected.
+    pub fn selected_group_link_ids(&self) -> BTreeSet<String> {
+        if (self.group_focus && self.selected_groups.is_empty()) || (!self.group_focus && self.reference.is_none()) {
+            return BTreeSet::new();
+        }
+        let mut counts = BTreeMap::<&str, usize>::new();
+        let mut selected = BTreeSet::new();
+        for track in &self.project.tracks {
+            for reference in track.references() {
+                *counts.entry(&reference.group_id).or_default() += 1;
+                let active = if self.group_focus {
+                    self.selected_groups.contains(&(track.id, reference.id))
+                } else {
+                    self.reference == Some(reference.id)
+                };
+                if active {
+                    selected.insert(reference.group_id.as_str());
+                }
+            }
+        }
+        selected.into_iter().filter(|id| counts[id] > 1).map(str::to_owned).collect()
     }
     /// References a group command applies to: the whole group selection when the
     /// clicked group is part of it, otherwise only the clicked group.

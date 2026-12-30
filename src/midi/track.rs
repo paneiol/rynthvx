@@ -99,6 +99,11 @@ pub(super) fn parse(
                     time.meter(position, numerator, denominator)?;
                 }
                 MetaMessage::SmpteOffset(_) => track.diagnostics.smpte_offset = true,
+                // Some exporters omit the metronome/click fields. Meter needs only
+                // the numerator and the denominator exponent; tempo is independent.
+                MetaMessage::Unknown(0x58, [numerator, denominator] | [numerator, denominator, _]) => {
+                    time.meter(position, *numerator, *denominator)?;
+                }
                 MetaMessage::Unknown(0x2f | 0x51 | 0x58, _) => {
                     return Err(format!(
                         "Invalid end, tempo, or time-signature event in MIDI track {}",

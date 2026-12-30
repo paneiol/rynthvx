@@ -140,7 +140,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         }
     }
     interaction::show(app, ui, &response, canvas, &cells);
-    playhead_line(ui, canvas, &app.view.piano, app.editor.transport.position);
+    playhead_line(ui, canvas, &app.view.piano, app.playhead_position());
 }
 
 pub fn phoneme_active(app:&App)->bool {

@@ -90,7 +90,7 @@ impl ReadySpans {
                 self.spans.insert(
                     range.end,
                     Span {
-                        source_start: old.source_start + range.end - start,
+                        source_start: if old.audio.is_some() { old.source_start + (range.end - start) } else { 0 },
                         ..old
                     },
                 );
@@ -100,12 +100,15 @@ impl ReadySpans {
     }
 
     fn intersecting(&self, range: Range<usize>) -> impl Iterator<Item = (usize, &Span)> {
-        let start = self
-            .spans
-            .range(..=range.start)
-            .next_back()
-            .filter(|(_, span)| span.end > range.start)
-            .map_or(range.start, |(start, _)| *start);
+        let start = if range.is_empty() {
+            range.start
+        } else {
+            self.spans
+                .range(..=range.start)
+                .next_back()
+                .filter(|(_, span)| span.end > range.start)
+                .map_or(range.start, |(start, _)| *start)
+        };
 
         self.spans
             .range(start..range.end.max(start))

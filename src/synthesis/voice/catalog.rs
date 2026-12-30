@@ -1,4 +1,6 @@
 mod dnni;
+mod identity;
+pub(crate) use identity::bank_id;
 mod artwork;
 pub(super) mod metadata;
 mod nofs;
@@ -152,7 +154,7 @@ impl VoiceCatalog {
                 return Ok(catalog);
             }
         }
-        if let Some(id) = root.file_name().and_then(|n| n.to_str()).and_then(|n| uuid::Uuid::parse_str(n).ok()) {
+        if let Some(id) = bank_id(root) {
             let metadata = MetadataIndex::load(root.parent().unwrap_or(root));
             dnni::scan(root, id, &mut catalog, &metadata)?;
             if !catalog.entries.is_empty() {
@@ -168,6 +170,7 @@ impl VoiceCatalog {
         for path in super::nofs::paths(root)? {
             bank_entry(&path, &mut catalog)?;
         }
+        nofs::group_numbered(&mut catalog.entries);
         let metadata = MetadataIndex::load(root);
         let subdirs = child_dirs(root)?;
         const MAX_CONTAINER_DEPTH: usize = 4;
@@ -303,10 +306,7 @@ fn scan_bank(path: &Path, metadata: &MetadataIndex, remaining: usize) -> VoiceCa
         }
         return catalog;
     }
-    if let Some(database_id) = path
-        .file_name()
-        .and_then(|name| name.to_str())
-        .and_then(|name| uuid::Uuid::parse_str(name).ok())
+    if let Some(database_id) = bank_id(path)
     {
         if let Err(error) = dnni::scan(path, database_id, &mut catalog, metadata) {
             catalog.warnings.push(format!("{}: {error}", path.display()));
@@ -346,6 +346,7 @@ fn scan_container(
         }
         Err(error) => catalog.warnings.push(format!("Cannot read directory {}: {error}", path.display())),
     }
+    nofs::group_numbered(&mut catalog.entries);
     if remaining == 0 {
         return catalog;
     }
@@ -374,6 +375,30 @@ fn scan_container(
         Err(error) => catalog.warnings.push(format!("Cannot read directory {}: {error}", path.display())),
     }
     catalog
+}
+
+/// Direct folder loads have no requested revision. Only choose automatically
+/// when all files belong to one product and the latest usable revision is unique.
+pub(super) fn preferred_nofs(paths: &[PathBuf]) -> Result<PathBuf> {
+    let mut catalog = VoiceCatalog::default();
+    for path in paths {
+        bank_entry(path, &mut catalog)?;
+    }
+    nofs::group_numbered(&mut catalog.entries);
+    let entries = &catalog.entries;
+    let selected = entries.iter()
+        .filter(|entry| entry.availability.is_loadable())
+        .max_by_key(|entry| entry.revision)
+        .ok_or_else(|| super::VoiceError::new("No supported NOFS revision in this directory"))?;
+    let product = selected.product_key();
+    if entries.iter().any(|entry| entry.product_key() != product)
+        || entries.iter().filter(|entry| entry.revision == selected.revision).count() != 1
+    {
+        return Err(super::VoiceError::new(
+            "The SV1 directory contains multiple voices; select an exact revision from the voice list",
+        ));
+    }
+    Ok(selected.directory.clone())
 }
 
 fn bank_entry(path:&Path,catalog:&mut VoiceCatalog)->Result<()> {

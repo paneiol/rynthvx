@@ -16,6 +16,18 @@ use std::{collections::{BTreeMap, BTreeSet}, ops::Range, sync::Arc};
 
 const NATIVE_SAMPLE_RATE: u32 = 48_000;
 
+pub(super) fn track_solo(track: &crate::model::Track) -> Result<bool, String> {
+    crate::synthesis::mixing_options::validate_track_mixer(track)?;
+    let controls = Controls::values(&track.mixer)?;
+    if !((controls.gain as f32).is_finite()) {
+        return Err("Track volume is out of range".into());
+    }
+    if track.rocoflex.as_ref().is_some_and(|r| r.enabled) && has_effects(&track.mixer) {
+        return Err("Rocoflex with track effects is not supported".into());
+    }
+    Ok(controls.solo)
+}
+
 pub(super) fn append_instruments(mix:&mut RecordingMix,project:&crate::model::Project,instruments:&crate::synthesis::instruments::Instruments,solo:&BTreeSet<u64>)->Result<(),String>{
     for (track_id,output) in &instruments.mixer.tracks{
         let Some(track)=project.tracks.iter().find(|t|t.id==*track_id) else{continue};

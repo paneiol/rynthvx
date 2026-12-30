@@ -127,7 +127,16 @@ pub fn extract_notes_from_audio(
     audio: &RenderedAudio,
     options: &ExtractNotesOptions,
 ) -> Result<ExtractedScore, String> {
-    let model = Audio2ScoreModel::global()?;
+    extract_notes_from_audio_with_model_directory(audio, options, None)
+}
+
+pub fn extract_notes_from_audio_with_model_directory(
+    audio: &RenderedAudio,
+    options: &ExtractNotesOptions,
+    model_directory: Option<&std::path::Path>,
+) -> Result<ExtractedScore, String> {
+    let model = Audio2ScoreModel::for_directory(model_directory)?;
+    let model = model.as_ref();
     let mut mono_48k = if audio.sample_rate() == ANALYSIS_RATE && audio.layout() == ChannelLayout::Mono
     {
         audio.samples().to_vec()

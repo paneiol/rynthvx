@@ -70,7 +70,7 @@ impl FamilyFilter {
     }
 }
 
-fn toggle(ui: &mut Ui, label: &str, selected: bool) -> Response {
+pub(super) fn toggle(ui: &mut Ui, label: &str, selected: bool) -> Response {
     let galley = ui.painter().layout_no_wrap(label.to_owned(), FontId::proportional(11.0), TEXT());
     let (rect, response) = ui.allocate_exact_size(vec2(galley.size().x + 12.0, 24.0), Sense::click());
     let accent = ui.visuals().selection.stroke.color;

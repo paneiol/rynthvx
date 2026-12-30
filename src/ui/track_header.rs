@@ -9,6 +9,39 @@ use super::{icons::Icon, theme::*};
 use crate::{app::App, model::Track};
 use eframe::egui::*;
 
+const MIXER_WIDTH: f32 = 210.0;
+const MIN_DB: f64 = -48.0;
+const MAX_DB: f64 = 12.0;
+
+fn volume_center(rect: Rect) -> Pos2 {
+    pos2(rect.right() - 79.0, rect.top() + 23.0)
+}
+
+pub(super) fn scroll_volume(app: &mut App, ui: &Ui, headers: Rect, scroll: f32, delta: f32) -> bool {
+    let Some(pointer) = ui.input(|i| i.pointer.hover_pos()) else { return false };
+    if headers.width() < MIXER_WIDTH || delta == 0.0 {
+        return false;
+    }
+    let index = ((pointer.y - headers.top() + scroll) / 56.0).floor() as usize;
+    let Some(track) = app.editor.project.tracks.get(index) else { return false };
+    let row = headers.translate(vec2(0.0, index as f32 * 56.0 - scroll));
+    if !knob::bounds(volume_center(row)).contains(pointer) {
+        return false;
+    }
+    if !app.editor.is_editing() && !ui.input(|i| i.pointer.any_down()) {
+        let id = track.id;
+        let old = track.mixer.get("gainDecibel").and_then(serde_json::Value::as_f64).unwrap_or(0.0);
+        let step = if ui.input(|i| i.modifiers.shift) { 0.1 } else { 1.0 };
+        let value = (old + f64::from(delta) / 24.0 * step).clamp(MIN_DB, MAX_DB);
+        if value != old {
+            app.editor.begin(crate::i18n::t("Adjust Mix"));
+            app.editor.update_track_mixer(id, "gainDecibel", value.into());
+            app.editor.finish();
+        }
+    }
+    true
+}
+
 pub fn show(app: &mut App, ui: &mut Ui, rect: Rect, track: &Track) {
     let header_body = Rect::from_min_max(rect.min + vec2(strip::HIT_WIDTH, 0.0), rect.max);
     let response = ui.interact(header_body, Id::new(("track", track.id)), Sense::click_and_drag());
@@ -63,16 +96,16 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect, track: &Track) {
             }
         }
     }
-    if rect.width() < 210.0 {
+    if rect.width() < MIXER_WIDTH {
         return;
     }
     for (field, label, center, min, max, reset) in [
         (
             "gainDecibel",
             crate::i18n::t("Volume"),
-            pos2(rect.right() - 79.0, rect.top() + 23.0),
-            -48.0,
-            12.0,
+            volume_center(rect),
+            MIN_DB,
+            MAX_DB,
             0.0,
         ),
         (

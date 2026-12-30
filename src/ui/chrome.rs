@@ -226,7 +226,7 @@ fn edit_menu_items(app: &mut App, ui: &mut Ui, ctx: &Context) {
         edit::clear(app);
     }
     let selected = edit::selected(app);
-    if item(ui, crate::i18n::t("Delete Selection"), "Delete", selected) {
+    if item(ui, crate::i18n::t("Delete Selection"), super::shortcuts::delete_label(), selected) {
         edit::delete(app);
     }
     ui.separator();
@@ -406,6 +406,9 @@ pub fn shortcuts(app: &mut App, ctx: &Context) {
     if ctx.egui_wants_keyboard_input() || app.lyric.is_some() {
         return;
     }
+    if super::scripts::handle_shortcut(app, ctx) {
+        return;
+    }
     let bindings = app.preferences.shortcuts.clone();
     let command = |key, modifiers| bindings.consume(ctx, key, modifiers);
     // COMMAND is ⌘ on macOS and Ctrl elsewhere; matching the platform's
@@ -495,6 +498,13 @@ pub fn shortcuts(app: &mut App, ctx: &Context) {
     {
         edit::toggle_mute(app);
     }
+    if edit::notes_selected(app) && bindings.consume_id(ctx, "split-note")
+        && app.editor.can_split_notes_at(app.editor.transport.position, None)
+    {
+        app.commit_lyric();
+        app.editor.split_notes_at(app.editor.transport.position, None);
+        return;
+    }
     if command(Key::B, ctrl) {
         app.view.toggle(Column::Note);
     }
@@ -527,7 +537,7 @@ pub fn shortcuts(app: &mut App, ctx: &Context) {
     if command(Key::ArrowDown, ctrl) {
         edit::transpose(app,false);
     }
-    if command(Key::Delete, Modifiers::NONE) {
+    if bindings.consume_id(ctx, "delete") {
         edit::delete(app);
     }
     if command(Key::Escape, Modifiers::NONE) {

@@ -65,8 +65,12 @@ fn run_with_settings(
             identity_source = "global settings override";
             value
         } else {
-            identity_source = "default zero";
-            0
+            let saved = rynthvx::synthesis::voice::session_identity::saved_identity(
+                &config.name,
+                voice.family.model_version(),
+            ).map_err(|error| error.to_string())?;
+            identity_source = if saved == 0 { "default zero" } else { "saved model context" };
+            saved
         };
         Some(selected)
     } else if args.duration_identity.is_some() {

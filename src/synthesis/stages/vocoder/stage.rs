@@ -13,31 +13,15 @@ use super::{
 };
 
 #[derive(Clone)]
-pub struct VocoderStage<'a> {
-    pub(crate) tree: &'a PreparedTree,
-    pub(crate) config: Configuration,
-    pub(crate) modules: Modules,
-    pub(crate) condition: VocoderCondition,
-    pub(crate) positional: Option<PositionalGru>,
-    pub(crate) effects:Option<super::effects::EffectTimeline>,
-    pub(crate) compatible_dispatch:bool,
-    pub(crate) native_dds: bool,
-    pub(crate) independent_branches:bool,
-    pub(crate) streamed_frame_noise:bool,
-    pub(crate) editor_seed_source:Option<std::sync::Arc<[u64]>>,
+pub struct VocoderProgram {
+    config: Configuration,
+    modules: Modules,
+    condition: VocoderCondition,
+    positional: Option<PositionalGru>,
 }
 
-pub struct VocoderParameters {
-    pub normalized: Sequence,
-    pub spectra: [Sequence; 3],
-    pub harmonic_parameters: Sequence,
-    pub excitation: Vec<ExcitationFrame>,
-    pub metadata: Vec<FrameMetadata>,
-    pub effects:Vec<Option<super::effects::FrameEffect>>,
-}
-
-impl<'a> VocoderStage<'a> {
-    pub fn prepare(tree: &'a PreparedTree) -> Result<Self> {
+impl VocoderProgram {
+    pub fn prepare(tree: &PreparedTree) -> Result<Self> {
         #[cfg(feature = "synth-profile")]
         let _profile = crate::synthesis::profiling::span("vocoder.prepare");
         let root = tree.root_index();
@@ -84,19 +68,53 @@ impl<'a> VocoderStage<'a> {
         {
             return Err(VoiceError::new("Unexpected vocoder condition dimensions"));
         }
-        Ok(Self {
+        Ok(Self { config, modules, condition, positional })
+    }
+}
+
+#[derive(Clone)]
+pub struct VocoderStage<'a> {
+    pub(crate) tree: &'a PreparedTree,
+    pub(crate) config: Configuration,
+    pub(crate) modules: Modules,
+    pub(crate) condition: VocoderCondition,
+    pub(crate) positional: Option<PositionalGru>,
+    pub(crate) effects:Option<super::effects::EffectTimeline>,
+    pub(crate) compatible_dispatch:bool,
+    pub(crate) native_dds: bool,
+    pub(crate) independent_branches:bool,
+    pub(crate) streamed_frame_noise:bool,
+    pub(crate) editor_seed_source:Option<std::sync::Arc<[u64]>>,
+}
+
+pub struct VocoderParameters {
+    pub normalized: Sequence,
+    pub spectra: [Sequence; 3],
+    pub harmonic_parameters: Sequence,
+    pub excitation: Vec<ExcitationFrame>,
+    pub metadata: Vec<FrameMetadata>,
+    pub effects:Vec<Option<super::effects::FrameEffect>>,
+}
+
+impl<'a> VocoderStage<'a> {
+    pub fn prepare(tree: &'a PreparedTree) -> Result<Self> {
+        Ok(Self::from_program(tree, &VocoderProgram::prepare(tree)?))
+    }
+
+    pub fn from_program(tree: &'a PreparedTree, program: &VocoderProgram) -> Self {
+        Self {
             tree,
-            config,
-            modules,
-            condition,
-            positional,
-            effects:None,
-            compatible_dispatch:false,
+            config: program.config,
+            modules: program.modules.clone(),
+            condition: program.condition.clone(),
+            positional: program.positional.clone(),
+            effects: None,
+            compatible_dispatch: false,
             native_dds: false,
-            independent_branches:false,
-            streamed_frame_noise:false,
-            editor_seed_source:None,
-        })
+            independent_branches: false,
+            streamed_frame_noise: false,
+            editor_seed_source: None,
+        }
     }
 
     pub fn set_editor_controls(&mut self,phrase:&crate::synthesis::score::PreparedPhrase,origin:f64) {

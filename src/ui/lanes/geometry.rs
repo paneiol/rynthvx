@@ -18,10 +18,8 @@ pub(super) fn range(app:&App,parameter: &Parameter, zoom: f32) -> (f64, f64) {
     let center = (low + high) * 0.5;
     let half = (high - low) * 0.5 * 100.0 / f64::from(zoom);
     let range=(center-half,center+half);
-    if super::standard_expression_limit(app,parameter).is_some() {
-        let (low,high)=super::accepted_parameter_range(app,parameter);
-        (range.0.max(low),range.1.min(high))
-    }else{range}
+    let (low,high)=super::accepted_parameter_range(app,parameter);
+    (range.0.max(low),range.1.min(high))
 }
 pub(super) fn lane_range(app:&App,lane: &Lane) -> (f64, f64) {
     range(app,&lane.foreground, lane.zoom)

@@ -91,7 +91,14 @@ pub fn synthesize(voice:&PreparedVoice,identity:Option<u64>,input:&OwnerInput,
         for (target,source,member) in &sources {
             if speaker_vectors {continue;}
             let target_voice=member.as_ref().unwrap_or(&source.prepared);
-            let identity=if target_voice.family.requires_identity() {Some(source.identity_override.unwrap_or_default())}else{None};
+            let identity = if target_voice.family.requires_identity() {
+                Some(match source.identity_override {
+                    Some(identity) => identity,
+                    None => crate::synthesis::voice::session_identity::saved_identity(
+                        &source.name, target_voice.family.model_version(),
+                    )?,
+                })
+            } else { None };
             let mut other=input.clone();
             other.experiments.sources.clear();
             for database in [&mut other.voice.database,&mut other.voice.track_default_database] {

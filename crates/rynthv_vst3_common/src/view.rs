@@ -56,7 +56,7 @@ use windows::{
         UI::{
             HiDpi::GetDpiForWindow,
             Input::KeyboardAndMouse::{
-                SetFocus, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VK_LBUTTON, VK_MBUTTON,
+                GetCapture, ReleaseCapture, SetCapture, SetFocus, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VK_LBUTTON, VK_MBUTTON,
                 VK_RBUTTON,
             },
             Shell::ShellExecuteW,
@@ -621,7 +621,7 @@ unsafe extern "system" fn plugin_wnd_proc(
                 if has_pending_ui_events
                     || state.session.host.take_transport_dirty()
                     || state.session.host.is_host_playing()
-                    || state.session.host.take_window_resize().is_some()
+                    || state.session.host.has_window_resize()
                 {
                     state.request_paint();
                 }
@@ -660,13 +660,21 @@ unsafe extern "system" fn plugin_wnd_proc(
         }
         WM_MOUSELEAVE => {
             state.tracking_mouse_leave = false;
-            state.push_event(Event::PointerGone);
+            if unsafe { GetCapture() } != hwnd {
+                state.push_event(Event::PointerGone);
+            }
             state.request_paint();
             LRESULT(0)
         }
         WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
             let _ = unsafe { SetFocus(Some(hwnd)) };
             let pos = lparam_pos(lparam, state.pixels_per_point());
+            let size = state.logical_size();
+            let grip = rynthvx::plugin::RESIZE_GRIP_SIZE;
+            if pos.x >= size.x - grip && pos.y >= size.y - grip {
+                // The pointer can outrun the host when expanding the view.
+                let _ = unsafe { SetCapture(hwnd) };
+            }
             state.push_event(button_event(pos, PointerButton::Primary, true));
             state.request_paint();
             LRESULT(0)
@@ -674,6 +682,12 @@ unsafe extern "system" fn plugin_wnd_proc(
         WM_LBUTTONUP => {
             let pos = lparam_pos(lparam, state.pixels_per_point());
             state.push_event(button_event(pos, PointerButton::Primary, false));
+            if unsafe { GetCapture() } == hwnd {
+                let _ = unsafe { ReleaseCapture() };
+                if !state.tracking_mouse_leave {
+                    state.push_event(Event::PointerGone);
+                }
+            }
             state.request_paint();
             LRESULT(0)
         }
@@ -1037,9 +1051,6 @@ impl IPlugViewTrait for PluginPlugView {
     }
 
     unsafe fn removed(&self) -> tresult {
-        self.session
-            .view_attached
-            .store(false, std::sync::atomic::Ordering::Release);
         self.session.host.set_repaint_hook(None);
         if let Ok(mut app_guard) = self.session.shared_app.lock()
             && let Some(app) = app_guard.app.as_mut()
@@ -1059,6 +1070,10 @@ impl IPlugViewTrait for PluginPlugView {
             state.gpu.take();
             let _ = unsafe { DestroyWindow(state.hwnd) };
         }
+        // Let the background pump use the editor only after teardown releases its locks.
+        self.session
+            .view_attached
+            .store(false, std::sync::atomic::Ordering::Release);
         kResultOk
     }
 

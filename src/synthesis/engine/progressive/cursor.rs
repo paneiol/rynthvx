@@ -83,7 +83,10 @@ impl SingleRender {
         let seeds=if voice.family==crate::synthesis::voice::VoiceFamily::Sv2 {
             Some(crate::synthesis::stages::vocoder::noise_seeds::for_phrase(phrase,timbre.first_frame())?.into())
         }else{None};
-        let vocoder = pipeline::Pipeline::new(voice.shared_model("vocoder")?,effects,
+        let vocoder = pipeline::Pipeline::new(
+            voice.shared_model("vocoder")?,
+            voice.vocoder_program()?,
+            effects,
             voice.family==crate::synthesis::voice::VoiceFamily::Sv2Compatible,
             voice.family==crate::synthesis::voice::VoiceFamily::Sv1,seeds)?;
         Ok(Some(SingleCursor {
@@ -104,7 +107,14 @@ impl SingleRender {
         max_frames: usize,
         mut checkpoint: impl FnMut(RenderStage) -> Result<()>,
     ) -> Result<Vec<RenderedAudio>> {
-        self.advance_with_wait(cursor, max_frames, true, &mut checkpoint)
+        self.advance_with_wait_internal(cursor, max_frames, true, &mut checkpoint)
+    }
+
+    pub(super) fn advance_with_wait_internal(
+        &mut self, cursor: &mut SingleCursor<'_, '_>, max_frames: usize, wait: bool,
+        checkpoint: impl FnMut(RenderStage) -> Result<()>,
+    ) -> Result<Vec<RenderedAudio>> {
+        self.advance_with_wait(cursor, max_frames, wait, checkpoint)
     }
 
     pub(super) fn advance_nonblocking(

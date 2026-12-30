@@ -10,21 +10,16 @@ impl Runtime {
             .map(|track| (track.id, track.output_bus()))
             .collect();
         self.playback.set_track_output_buses(track_buses);
-        if let Err(error) = self.prepare_piano(project) {
-            self.recording_error = Some(error);
-            return;
-        }
-        match mixer::recordings(project, &self.instrumentals, &self.solo_tracks) {
-            Ok(mut mix) => {
-                if let Err(error)=mixer::append_instruments(&mut mix,project,&self.instruments,&self.solo_tracks){self.recording_error=Some(error);return;}
-                self.recordings = mix;
-                self.recording_error = None;
-            }
-            Err(error) => {
-                self.recordings = mixer::RecordingMix::default();
+        self.recording_error = self.prepare_piano(project).err();
+        let mut mix = mixer::recordings(project, &self.instrumentals, &self.solo_tracks)
+            .unwrap_or_else(|error| {
                 self.recording_error = Some(error);
-            }
+                mixer::RecordingMix::default()
+            });
+        if let Err(error) = mixer::append_instruments(&mut mix, project, &self.instruments, &self.solo_tracks) {
+            self.recording_error = Some(error);
         }
+        self.recordings = mix;
     }
 
     pub(super) fn refresh_playback(&self) {
@@ -67,12 +62,10 @@ impl Runtime {
                 pending.push(start..last);
             }
         }
-        if (end == 0 && !self.metronome_enabled() && self.loop_range.is_none())
-            || self.recording_error.is_some()
-        {
+        if end == 0 && !self.metronome_enabled() && self.loop_range.is_none() {
             self.playback.clear();
         } else {
-            let source = PlaybackSource::new(
+            let mut source = PlaybackSource::new(
                 self.voices
                     .values()
                     .filter_map(|voice| voice.live.as_ref())
@@ -89,6 +82,7 @@ impl Runtime {
                 .collect())
             .with_effects(self.effects.playback().collect(), &self.track_gains)
             .with_metronome(Arc::clone(&self.metronome.track));
+            source.play_available = self.failure_status().is_some() || self.effects.error().is_some();
             self.playback
                 .sync_source(Arc::new(source), self.desired_seconds, self.desired_playing);
         }

@@ -1,7 +1,7 @@
 use crate::ui::resource_picker::{menu_row,separator};
 use std::collections::BTreeMap;
 
-use super::{artwork, error_label, family_filter::{self, FamilyFilter, LABELS}, family_name, selected_entry, weak};
+use super::{artwork, error_label, family_filter::{self, FamilyFilter, LABELS}, family_name, picker_facets::PickerFacets, selected_entry, weak};
 use crate::{
     app::App,
     synthesis::{
@@ -78,6 +78,7 @@ fn voice_picker(anchor: &Response, catalog: Option<&VoiceCatalog>, selected: Opt
     let search_id = popup.get_id().with("voice-name-search");
     let focus_id = search_id.with("pending-focus");
     let filter_id = popup.get_id().with("voice-family-filter");
+    let facet_id = popup.get_id().with("voice-facet-filter");
 
     let opening=!popup.is_open();
     if opening {
@@ -88,6 +89,7 @@ fn voice_picker(anchor: &Response, catalog: Option<&VoiceCatalog>, selected: Opt
     }
     let mut query = anchor.ctx.data(|data| data.get_temp::<String>(search_id)).unwrap_or_default();
     let mut filter = if let Some(r3) = generation { FamilyFilter::vocoder(r3) } else { anchor.ctx.data(|data| data.get_temp::<FamilyFilter>(filter_id)).unwrap_or_default() };
+    let mut facets = if generation.is_some() { PickerFacets::default() } else { anchor.ctx.data(|data| data.get_temp::<PickerFacets>(facet_id)).unwrap_or_default() };
     popup
         .width(288.0)
         .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
@@ -115,7 +117,14 @@ fn voice_picker(anchor: &Response, catalog: Option<&VoiceCatalog>, selected: Opt
             ui.ctx().data_mut(|data| {
                 data.insert_temp(search_id,query.clone());
             });
-            let filter_changed = if let Some(r3) = generation { FamilyFilter::show_vocoder(ui, r3); false } else { filter.show(ui) };
+            let filter_changed = if let Some(r3) = generation {
+                FamilyFilter::show_vocoder(ui, r3);
+                false
+            } else {
+                let family_changed = filter.show(ui);
+                let facet_changed = facets.show(ui, catalog, !track_actions, scanning);
+                family_changed || facet_changed
+            };
             ui.ctx().data_mut(|data| data.insert_temp(filter_id, filter));
             separator(ui);
             if track_actions {
@@ -137,9 +146,10 @@ fn voice_picker(anchor: &Response, catalog: Option<&VoiceCatalog>, selected: Opt
                 });
             }
             let needle = query.trim().to_lowercase();
-            let representatives = representatives(catalog, selected, !track_actions, |entry| filter.includes(entry));
+            let include = |entry: &VoiceCatalogEntry| filter.includes(entry) && (generation.is_some() || facets.matches(entry));
+            let representatives = representatives(catalog, selected, !track_actions, include);
             let entries: Vec<_> = representatives.iter().copied()
-                .filter(|entry| filter.includes(entry) && entry.localized_display_name().to_lowercase().contains(&needle)).collect();
+                .filter(|entry| entry.localized_display_name().to_lowercase().contains(&needle)).collect();
             if catalog_error {
                 error_label(
                     ui,
@@ -158,7 +168,7 @@ fn voice_picker(anchor: &Response, catalog: Option<&VoiceCatalog>, selected: Opt
             list.show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     if entries.is_empty() && !scanning {
-                        weak(ui, if track_actions && needle.is_empty() && representatives.is_empty() {crate::i18n::t("No voices available. Configure the databases directory in Manage Voices.")}
+                        weak(ui, if track_actions && catalog.is_none_or(|catalog| catalog.entries.is_empty()) {crate::i18n::t("No voices available. Configure the databases directory in Manage Voices.")}
                             else {crate::i18n::t("No matching voices")});
                     }
                     let mut first_category = true;
@@ -187,6 +197,9 @@ fn voice_picker(anchor: &Response, catalog: Option<&VoiceCatalog>, selected: Opt
                     }
                 });
         });
+    if generation.is_none() {
+        anchor.ctx.data_mut(|data| data.insert_temp(facet_id, facets));
+    }
     choice
 }
 
@@ -299,17 +312,5 @@ pub(super) fn source_hint(entry:&VoiceCatalogEntry)->String {
 }
 
 fn language_tag(language: &str) -> &str {
-    match language {
-        "mandarin" | "mandarin-xsampa" | "zh" => "ZH",
-        "english" | "english-arpabet" | "en" => "EN",
-        "japanese" | "japanese-romaji" | "ja" => "JA",
-        "spanish" | "spanish-xsampa" | "es" => "ES",
-        "cantonese" | "cantonese-xsampa" | "yue" => "YUE",
-        "korean" | "korean-xsampa" | "ko" => "KO",
-        "italian" | "italian-xsampa" => "IT",
-        "french" | "french-xsampa" => "FR",
-        "german" | "german-xsampa" => "DE",
-        "portuguese" | "portuguese-xsampa" => "PT-BR",
-        other => other,
-    }
+    super::language_code(language)
 }

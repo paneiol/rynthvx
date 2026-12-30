@@ -65,7 +65,7 @@ pub fn import_from(root: &Path) -> Result<usize, String> {
     crate::synthesis::voice::VoiceInventory::import_duration_models(root).map_err(|error| error.to_string())
 }
 
-/// Retain a usable local duration model, or install a compatible shared copy.
+/// Check that the bank can prepare with its local or shared duration model.
 pub fn prepare_bank(directory: &Path) -> Result<(), String> {
     crate::synthesis::voice::VoiceInventory::prepare_duration_files(directory).map_err(|error| error.to_string())
 }

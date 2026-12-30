@@ -70,6 +70,15 @@ impl EnsembleRender {
         &mut self,
         cursor: &mut EnsembleCursor<'_, '_>,
         max_frames: usize,
+        checkpoint: impl FnMut(RenderStage) -> Result<()>,
+    ) -> Result<Vec<RenderedAudio>> {
+        self.advance_with_wait(cursor, max_frames, true, checkpoint)
+    }
+    pub(super) fn advance_with_wait(
+        &mut self,
+        cursor: &mut EnsembleCursor<'_, '_>,
+        max_frames: usize,
+        wait: bool,
         mut checkpoint: impl FnMut(RenderStage) -> Result<()>,
     ) -> Result<Vec<RenderedAudio>> {
         let mut jobs = self
@@ -95,7 +104,7 @@ impl EnsembleRender {
             .into_iter()
             .flatten()
             .reduce(|a, b| a.start.min(b.start)..a.end.max(b.end));
-        if changed.is_none() {
+        if changed.is_none() && wait {
             // Wait once outside the compute pool, after every member has had an
             // opportunity to submit acoustic work. Never block one pool worker per singer.
             for offset in 0..self.members.len() {

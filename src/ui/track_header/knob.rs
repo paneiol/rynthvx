@@ -1,6 +1,10 @@
 use crate::ui::theme::*;
 use eframe::egui::*;
 
+pub(super) fn bounds(center: Pos2) -> Rect {
+    Rect::from_center_size(center, vec2(21.0, 25.0))
+}
+
 const RADIUS: f32 = 9.5;
 
 #[expect(clippy::too_many_arguments, reason = "Immediate-mode widget contract keeps identity, geometry, value and presentation explicit")]
@@ -14,7 +18,7 @@ pub(super) fn show(
     baseline: f64,
     label: &str,
 ) -> (f64, Response) {
-    let rect = Rect::from_center_size(center, vec2(21.0, 25.0));
+    let rect = bounds(center);
     let response = ui.interact(rect, Id::new(id), Sense::click_and_drag());
     let next = if response.double_clicked() {
         baseline

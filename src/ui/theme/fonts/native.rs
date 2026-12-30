@@ -1,30 +1,29 @@
-use eframe::egui::{FontDefinitions, FontFamily};
+use eframe::egui::FontDefinitions;
 use std::path::PathBuf;
 
-pub(super) fn load(fonts: &mut FontDefinitions) -> Result<(), String> {
+/// Registers optional fonts that come from the voicebank installation and
+/// returns the names appended to the UI fallback chain.
+pub(super) fn load(fonts: &mut FontDefinitions) -> Vec<String> {
+    let mut names = Vec::new();
     if let Some(path) = editor_font() {
-        insert(fonts, "NativeNoto", &path)?;
+        if let Ok(font) = super::read_font(&path, 0) {
+            fonts.font_data.insert("NativeNoto".into(), font.into());
+            names.push("NativeNoto".to_owned());
+        }
     }
-    #[cfg(windows)]
+    #[cfg(target_os = "windows")]
     if let Some(root) = std::env::var_os("WINDIR") {
-
         let path = PathBuf::from(root).join("Fonts/tahoma.ttf");
-        if path.is_file() { insert(fonts, "NativeWindowsSans", &path)?; }
+        if path.is_file() {
+            if let Ok(font) = super::read_font(&path, 0) {
+                fonts
+                    .font_data
+                    .insert("NativeWindowsSans".into(), font.into());
+                names.push("NativeWindowsSans".to_owned());
+            }
+        }
     }
-    Ok(())
-}
-
-fn insert(fonts: &mut FontDefinitions, name: &str, path: &std::path::Path) -> Result<(), String> {
-    fonts.font_data.insert(name.into(), super::read_font(path, 0)?.into());
-    for family in [FontFamily::Proportional, FontFamily::Monospace] {
-        let faces = fonts.families.entry(family).or_default();
-
-        let index = faces.iter().position(|face| face == "NativeNoto")
-            .or_else(||faces.iter().position(|face| face == "Chinese"))
-            .map_or(faces.len(), |i| i + 1);
-        faces.insert(index, name.into());
-    }
-    Ok(())
+    names
 }
 
 fn editor_font() -> Option<PathBuf> {
@@ -39,10 +38,13 @@ fn editor_font() -> Option<PathBuf> {
             }
         }
     }
-    #[cfg(windows)]
+    #[cfg(target_os = "windows")]
     for variable in ["ProgramW6432", "ProgramFiles"] {
         if let Some(root) = std::env::var_os(variable) {
-            paths.push(PathBuf::from(root).join("Synthesizer V Studio 2 Pro/fonts/NotoSansCJKjp-Regular.otf"));
+            paths.push(
+                PathBuf::from(root)
+                    .join("Synthesizer V Studio 2 Pro/fonts/NotoSansCJKjp-Regular.otf"),
+            );
         }
     }
     paths.into_iter().find(|path| path.is_file())

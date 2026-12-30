@@ -80,7 +80,13 @@ pub fn detect() -> Vec<FoundApp> {
     }).collect()
 }
 
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(target_os = "linux")]
+pub fn detect() -> Vec<FoundApp> {
+    crate::synthesis::phone_conversion::wine::installs()
+        .iter().filter_map(|path| inspect(path)).collect()
+}
+
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 pub fn detect() -> Vec<FoundApp> {
     Vec::new()
 }
@@ -181,6 +187,10 @@ fn family(install: &Path) -> Option<Family> {
 /// Second-generation editions store voices in `%APPDATA%` under the publisher folder,
 /// while first-generation editions keep them in the install's `data` folder or user Documents.
 fn library_folder(family: Family, install: &Path) -> Option<PathBuf> {
+    #[cfg(target_os = "linux")]
+    if family == Family::Studio2 {
+        return crate::synthesis::phone_conversion::wine::library(install);
+    }
     let (publisher, documents) = user_folders();
     let candidates: Vec<PathBuf> = match family {
         Family::Studio2 => publisher.map(|folder| folder.join(STUDIO_2).join(LIBRARY_FOLDER)).into_iter().collect(),
@@ -259,7 +269,8 @@ fn library_items(family: Family, library: &Path) -> Vec<PathBuf> {
 
 fn is_library_item(family: Family, folder: &Path) -> bool {
     match family {
-        Family::Studio2 | Family::InstrumentX => folder
+        Family::Studio2 => crate::synthesis::voice::bank_id(folder).is_some(),
+        Family::InstrumentX => folder
             .file_name()
             .and_then(|name| name.to_str())
             .is_some_and(|name| uuid::Uuid::parse_str(name).is_ok()),
