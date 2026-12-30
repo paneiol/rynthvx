@@ -15,6 +15,10 @@ use crate::app::App;
 use eframe::{egui::*, emath::GuiRounding};
 
 const GROUP_GAP: f32 = 2.0;
+/// Undo/redo buttons at the left end of the transport cluster, always visible
+/// so touch users do not need the Edit menu or a keyboard.
+const HISTORY_BUTTON: f32 = 34.0;
+const HISTORY_GAP: f32 = 12.0;
 
 pub fn show(app: &mut App, ui: &mut Ui) {
     let rect = ui.max_rect();
@@ -30,6 +34,35 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                 .size(vec2(32.0, 30.0))
                 .icon_size(21.0)
         };
+        let undo_name = crate::i18n::message(app.editor.undo_label());
+        let undo_label = if undo_name.is_empty() {
+            crate::i18n::t("Undo").to_owned()
+        } else {
+            crate::lformat!("Undo {}", undo_name)
+        };
+        if ui
+            .add_enabled(
+                app.editor.can_undo(),
+                IconButton::new(Icon::Undo, undo_label)
+                    .size(vec2(HISTORY_BUTTON, 30.0))
+                    .icon_size(20.0),
+            )
+            .clicked()
+        {
+            app.editor.undo();
+        }
+        if ui
+            .add_enabled(
+                app.editor.can_redo(),
+                IconButton::new(Icon::Redo, crate::i18n::t("Redo"))
+                    .size(vec2(HISTORY_BUTTON, 30.0))
+                    .icon_size(20.0),
+            )
+            .clicked()
+        {
+            app.editor.redo();
+        }
+        ui.add_space(HISTORY_GAP);
         let transport = &mut app.editor.transport;
         if ui
             .add(button(
@@ -220,10 +253,11 @@ pub fn show(app: &mut App, ui: &mut Ui) {
 }
 
 fn transport_width() -> f32 {
+    let history_buttons = 2.0 * HISTORY_BUTTON + HISTORY_GAP;
     let playback_buttons = 6.0 * 32.0;
     let meter_and_tempo = 46.0 + GROUP_GAP + super::tempo_input::WIDTH + GROUP_GAP + 38.0;
     let clock_and_follow = 92.0 + GROUP_GAP + 34.0 + GROUP_GAP + 34.0;
-    playback_buttons + 22.0 + meter_and_tempo + 16.0 + clock_and_follow
+    history_buttons + playback_buttons + 22.0 + meter_and_tempo + 16.0 + clock_and_follow
 }
 /// Starts the next pill a whole number of physical pixels after the previous one, so every
 /// gap renders at the same width instead of rounding to different sizes.

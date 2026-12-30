@@ -164,10 +164,15 @@ Status: `[ ]` open, `[~]` in progress / awaiting verification, `[x]` done,
 
 ## B. Features
 
-### B1. Visible undo/redo buttons `[ ]`
+### B1. Visible undo/redo buttons `[~]` (buttons added to the transport bar; awaiting build and device check)
 - Put Undo and Redo as buttons in the main UI instead of only in a menu
   (touch-friendly, no keyboard on iPad). Enabled state follows the editor history.
-- Phase 5 (touch ergonomics).
+- Implemented in `ui/transport.rs`: two icon buttons (new `undo.svg` /
+  `redo.svg` icons) at the left end of the transport cluster, enabled from
+  `editor.can_undo()` / `can_redo()`. The Undo tooltip includes the next undo
+  action name. `IconButton` now accepts owned tooltip labels.
+- Phase 5 (touch ergonomics). Device layout check pending (the cluster is
+  about 70 points wider; still fits iPad portrait width).
 
 ### B2. Pins/bookmarks in different colors `[ ]`
 - A button adds bookmark-like pins on the timeline, each with a chosen color.

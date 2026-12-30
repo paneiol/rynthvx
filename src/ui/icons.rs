@@ -1,5 +1,6 @@
 use super::theme::*;
 use eframe::egui::*;
+use std::borrow::Cow;
 
 #[derive(Clone, Copy)]
 pub enum Icon {
@@ -21,6 +22,8 @@ pub enum Icon {
     Loop,
     Metronome,
     Return,
+    Undo,
+    Redo,
     FollowPlayhead,
     Microphone,
     DynamicMicrophone,
@@ -110,6 +113,8 @@ impl Icon {
             Self::Loop => Image::new(include_image!("../../assets/icons/loop.svg")),
             Self::Metronome => Image::new(include_image!("../../assets/icons/metronome.svg")),
             Self::Return => Image::new(include_image!("../../assets/icons/return.svg")),
+            Self::Undo => Image::new(include_image!("../../assets/icons/undo.svg")),
+            Self::Redo => Image::new(include_image!("../../assets/icons/redo.svg")),
             Self::FollowPlayhead => Image::new(include_image!("../../assets/icons/follow-playhead.svg")),
             Self::Microphone => Image::new(include_image!("../../assets/icons/microphone.svg")),
             Self::DynamicMicrophone => Image::new(include_image!("../../assets/icons/microphone-dynamic.svg")),
@@ -159,7 +164,7 @@ impl Icon {
 
 pub struct IconButton {
     icon: Icon,
-    label: &'static str,
+    label: Cow<'static, str>,
     size: Vec2,
     icon_size: f32,
     selected: bool,
@@ -170,10 +175,10 @@ pub struct IconButton {
     hint: Option<super::control_hints::Hint>,
 }
 impl IconButton {
-    pub fn new(icon: Icon, label: &'static str) -> Self {
+    pub fn new(icon: Icon, label: impl Into<Cow<'static, str>>) -> Self {
         Self {
             icon,
-            label,
+            label: label.into(),
             size: vec2(28.0, 24.0),
             icon_size: 18.0,
             selected: false,
@@ -229,7 +234,7 @@ impl Widget for IconButton {
                 Sense::hover()
             },
         );
-        response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, enabled, self.label));
+        response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, enabled, self.label.as_ref()));
         let hovered = response.hovered() && enabled;
         if (self.framed && !self.shared_background) || self.selected || hovered {
             let fill = if self.selected || response.is_pointer_button_down_on() {
@@ -265,9 +270,10 @@ impl Widget for IconButton {
             super::control_hints::register(ui, &response, hint);
             response
         } else {
+            let label = self.label;
             response
-                .on_hover_text(self.label)
-                .on_disabled_hover_text(self.label)
+                .on_hover_text(label.clone())
+                .on_disabled_hover_text(label)
         }
     }
 }
