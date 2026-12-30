@@ -27,6 +27,9 @@ matrixmultiply = "=0.3.11"
 half = "=2.7.1"
 eframe = { version = "=0.36.2", default-features = false, features = ["default_fonts", "wgpu_no_default_features", "accesskit"] }
 egui_extras = { version = "=0.36.2", default-features = false, features = ["svg", "file", "image"] }
+# Same font reader egui already uses; locates the Japanese face inside the iOS
+# system font collection (A12) and is covered by desktop unit tests.
+skrifa = { version = "=0.44.0", default-features = false, features = ["std"] }
 image = { version = "=0.25.10", default-features = false, features = ["png"] }
 wgpu = { version = "=30.0.1", default-features = false, features = ["std", "wgsl"] }
 serde = { version = "=1.0.229", features = ["derive", "rc"] }

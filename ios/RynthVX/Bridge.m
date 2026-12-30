@@ -43,6 +43,7 @@
 #import "BridgeInternal.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <CoreFoundation/CoreFoundation.h>
+#import <CoreText/CoreText.h>
 #import <dispatch/dispatch.h>
 #import <objc/runtime.h>
 #import <stdarg.h>
@@ -168,6 +169,55 @@ char *RynthvxCopyUTF8(NSString *string) {
 
 void rynthvx_ios_free_string(char *string) {
     free(string);
+}
+
+// Returns "<font file path>\n<PostScript name>" for the installed system font
+// used to draw Japanese text (kana and kanji), or NULL when none is found.
+// CoreText owns font discovery; the Rust side picks the matching face inside a
+// .ttc collection. Free the result with rynthvx_ios_free_string.
+char *rynthvx_ios_cjk_font_info(void) {
+    @autoreleasepool {
+        NSArray<NSString *> *candidates = @[
+            @"HiraginoSans-W3",
+            @"Hiragino Sans",
+            @"HiraKakuProN-W3",
+            @"HiraginoSansGB-W3",
+            @"Hiragino Sans GB",
+            @"PingFangSC-Regular",
+            @"PingFang SC",
+            @"STHeitiSC-Light",
+        ];
+        // Hiragana, kanji, katakana, prolonged sound mark.
+        const UniChar sample[] = {0x3042, 0x6f22, 0x30a2, 0x30fc};
+        CGGlyph glyphs[4] = {0};
+        for (NSString *name in candidates) {
+            CTFontRef font = CTFontCreateWithName((__bridge CFStringRef)name, 16.0, NULL);
+            if (!font) {
+                continue;
+            }
+            BOOL covers = CTFontGetGlyphsForCharacters(font, sample, glyphs, 4);
+            if (!covers) {
+                CFRelease(font);
+                continue;
+            }
+            CFURLRef url = (CFURLRef)CTFontCopyAttribute(font, kCTFontURLAttribute);
+            NSString *postscript = CFBridgingRelease(CTFontCopyPostScriptName(font));
+            CFRelease(font);
+            NSString *path = url
+                ? CFBridgingRelease(CFURLCopyFileSystemPath(url, kCFURLPOSIXPathStyle))
+                : nil;
+            if (url) {
+                CFRelease(url);
+            }
+            if (path.length == 0 || postscript.length == 0) {
+                continue;
+            }
+            RynthvxDialogLog(@"font: %@ -> %@ (%@)", name, postscript, path);
+            return RynthvxCopyUTF8([NSString stringWithFormat:@"%@\n%@", path, postscript]);
+        }
+        RynthvxDialogLog(@"font: no system Japanese font found");
+        return NULL;
+    }
 }
 
 // MARK: - Document picker

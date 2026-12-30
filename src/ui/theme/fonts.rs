@@ -7,6 +7,14 @@ mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
 
+#[cfg(target_os = "ios")]
+mod ios;
+
+// Face lookup for the iOS system font collection; desktop builds only compile
+// it for the unit tests against local .ttc files.
+#[cfg(any(target_os = "ios", test))]
+mod cjk;
+
 mod native;
 
 pub fn install(ctx: &Context) -> Result<(), String> {
@@ -36,10 +44,13 @@ pub fn install(ctx: &Context) -> Result<(), String> {
 
 #[cfg(target_os = "ios")]
 fn load(fonts: &mut FontDefinitions) -> Result<(), String> {
-    // egui's embedded default faces remain installed. Desktop system-font
-    // paths are unavailable in the iOS runtime; CJK coverage is bundled with
-    // the app's support resources in the data/import phase.
-    native::load(fonts)
+    // egui's embedded faces have no CJK glyphs, so Japanese text showed as
+    // boxes. A system Japanese font found through CoreText is added as a
+    // fallback after the embedded faces; a user-supplied editor font still
+    // loads through `native` even if the system lookup fails.
+    let system = ios::load(fonts);
+    native::load(fonts)?;
+    system
 }
 
 #[cfg(not(target_os = "ios"))]

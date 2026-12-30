@@ -146,11 +146,21 @@ Status: `[ ]` open, `[~]` in progress / awaiting verification, `[x]` done,
   and `stages/f0/partition.rs`.
 - Needs the exact lyric and bank to reproduce.
 
-### A12. Japanese text shows as boxes on iOS `[ ]`
+### A12. Japanese text shows as boxes on iOS `[~]` (CoreText fallback implemented; awaiting CI build and device test)
 - Display only; audio is fine. The font fallback on iOS uses egui's embedded faces
   (see Phase 2 notes), which have no CJK glyphs.
-- Plan: load a system CJK font on iOS (for example Hiragino through CoreText) as an
-  egui fallback font.
+- Fix: `Bridge.m` gains `rynthvx_ios_cjk_font_info()`, which asks CoreText for an
+  installed Japanese font (Hiragino Sans, Hiragino Kaku Gothic ProN, then
+  Hiragino Sans GB / PingFang SC / STHeiti) and checks kana+kanji coverage. It
+  returns the font file path and PostScript name.
+- `ui/theme/fonts/ios.rs` reads that file and uses `skrifa` (the font reader
+  egui already compiles in) to find the collection face index for the
+  PostScript name, falling back to the first face that covers
+  `あ漢アー`. The face is added as a `Chinese` fallback after the embedded
+  proportional/monospace faces; no font file is bundled. `ios/project.yml`
+  links `CoreText`.
+- `ui/theme/fonts/cjk.rs` holds the face lookup and desktop unit tests against
+  real `.ttc` collections (Yu Gothic, Microsoft YaHei); both pass.
 
 ## B. Features
 
