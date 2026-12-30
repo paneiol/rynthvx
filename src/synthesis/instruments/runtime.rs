@@ -1242,6 +1242,7 @@ impl Instruments {
             pitch_only: false,
         };
         self.cache.put(job.key, rendered, persist);
+        crate::platform::ios_memory_trace(&format!("render cache put key={:x} frames={}", job.key, output.source.frames));
     }
     pub fn sync(
         &mut self,

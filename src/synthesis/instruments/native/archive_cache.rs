@@ -7,6 +7,10 @@ use std::{
 };
 
 const CAPACITY: usize = 32;
+/// Cached archives expand f16 weights to f32 and add convolution/GRU forms, so each counts as
+/// roughly this many times its file size. Idle archives are evicted past the byte budget.
+const EXPANSION: u64 = 3;
+const BYTE_BUDGET: u64 = if cfg!(target_os = "ios") { 1 << 30 } else { 6 << 30 };
 struct Entry {
     path: PathBuf,
     length: u64,
@@ -44,6 +48,11 @@ pub fn open(path: &Path, accept_any_v4_signature: bool) -> Result<Arc<Archive>> 
                 path: path.clone(), length, modified, accept_any_v4_signature,
                 archive: slot.clone(),
             });
+            while entries.len() > 1
+                && entries.iter().map(|entry| entry.length * EXPANSION).sum::<u64>() > BYTE_BUDGET
+            {
+                entries.pop_front();
+            }
             slot
         }
     };

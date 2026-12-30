@@ -12,6 +12,17 @@ use xxhash_rust::xxh3::Xxh3;
 
 const STAGE_CACHE_CAPACITY: usize = 32;
 
+/// Byte budget for cached stage outputs per archive (f32 data plus imaginary parts).
+const STAGE_CACHE_BYTES: usize = if cfg!(target_os = "ios") {
+    64 * 1024 * 1024
+} else {
+    1024 * 1024 * 1024
+};
+
+fn tensor_bytes(t: &Tensor) -> usize {
+    (t.data.len() + t.imag.as_ref().map_or(0, |i| i.len())) * std::mem::size_of::<f32>()
+}
+
 /// Immutable model data shared by every stream and ensemble member using an archive.
 #[derive(Default)]
 pub(super) struct ModelCache {
@@ -68,10 +79,17 @@ impl ModelCache {
         if guard.1.contains_key(&key) {
             return;
         }
-        if guard.0.len() >= STAGE_CACHE_CAPACITY
+        let size = tensor_bytes(&value);
+        if size > STAGE_CACHE_BYTES {
+            return;
+        }
+        let mut total: usize = guard.1.values().map(tensor_bytes).sum();
+        while (guard.0.len() >= STAGE_CACHE_CAPACITY || total + size > STAGE_CACHE_BYTES)
             && let Some(evict) = guard.0.pop_front()
         {
-            guard.1.remove(&evict);
+            if let Some(old) = guard.1.remove(&evict) {
+                total -= tensor_bytes(&old);
+            }
         }
         guard.0.push_back(key);
         guard.1.insert(key, value);

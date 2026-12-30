@@ -62,6 +62,7 @@ impl Mixer {
 
 impl DryExport {
     pub fn render(self) -> Result<Vec<AudioLayer>, String> {
+        crate::platform::ios_memory_trace(&format!("export render start track={}", self.track_id));
         let Some(origin) = self.sources.iter().map(|source| source.origin).min() else {
             return Ok(Vec::new());
         };
@@ -139,6 +140,11 @@ impl DryExport {
             &stop,
             &mut emit,
         )?;
+        crate::platform::ios_memory_trace(&format!(
+            "export render end track={} layers={}",
+            self.track_id,
+            layers.len()
+        ));
         Ok(layers)
     }
 }

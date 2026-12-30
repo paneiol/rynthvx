@@ -72,6 +72,27 @@ pub fn ios_trace(message: &str) {
     }
 }
 
+/// Logs the memory the process may still allocate before iOS kills it
+/// (`os_proc_available_memory`), tagged with `stage`, to `ios-startup.log`.
+/// No-op elsewhere.
+pub fn ios_memory_trace(stage: &str) {
+    #[cfg(target_os = "ios")]
+    {
+        unsafe extern "C" {
+            fn os_proc_available_memory() -> usize;
+        }
+        let available = unsafe { os_proc_available_memory() };
+        ios_trace(&format!(
+            "memory [{stage}]: available {} MiB",
+            available >> 20
+        ));
+    }
+    #[cfg(not(target_os = "ios"))]
+    {
+        let _ = stage;
+    }
+}
+
 pub fn open_in_file_manager(path: &Path) -> Result<(), String> {
     #[cfg(target_os = "ios")]
     {

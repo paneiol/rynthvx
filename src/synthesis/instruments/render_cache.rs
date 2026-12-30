@@ -22,7 +22,7 @@ use std::{
 
 /// Renders kept after their group stops using them (undo/redo, toggling back). Long groups
 /// run to hundreds of megabytes each, so this stays modest.
-const MEMORY_BYTES: usize = 512 << 20;
+const MEMORY_BYTES: usize = if cfg!(target_os = "ios") { 160 << 20 } else { 512 << 20 };
 const MAGIC: &[u8; 4] = b"RVI1";
 /// Bump whenever instrument rendering changes its output, so older cached renders stop matching.
 const RENDER_VERSION: u32 = 10;

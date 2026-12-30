@@ -90,7 +90,9 @@ pub(crate) fn prepare_group(
         .max()
         .expect("validated notes")
         + 100;
+    crate::platform::ios_memory_trace(&format!("ensemble: before archive open {}", entry.main.display()));
     let main = super::archive::Archive::open(&entry.main, settings.accept_any_v4_signature)?;
+    crate::platform::ios_memory_trace("ensemble: main archive open");
     let auxiliary = if settings.local_performance {
         None
     } else {
