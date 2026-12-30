@@ -240,6 +240,16 @@ fn japanese_syllables(lyric: &str) -> Option<Vec<String>> {
             return None;
         }
     }
+    // A long "o" written as "ou" or "oo" is a held "o", not two vowels:
+    // leaving the second mora as "M" makes the V6 model sing "o" then "u"
+    // (heard as "uu"). Use the same "-" extension token as the chōonpu "ー".
+    for i in 1..morae.len() {
+        let previous_vowel = morae[i - 1].rsplit(' ').next().unwrap_or("");
+        let current = morae[i].as_str();
+        if previous_vowel == "o" && matches!(current, "M" | "o") {
+            morae[i] = "-".to_owned();
+        }
+    }
     let particle = (text[0] == '\u{306F}' || text[0] == '\u{3078}')
         && text[1..].iter().all(|&c| c == '\u{30FC}');
     let candidates = (romaji && !kana) || particle;

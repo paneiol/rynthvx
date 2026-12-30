@@ -1659,6 +1659,32 @@ mod tests {
     }
 
     #[test]
+    fn japanese_long_o_from_ou_and_oo_is_an_extension() {
+        assert_eq!(
+            g2p::syllables("keshou", 0).unwrap().unwrap(),
+            ["k e", "S o", "-"]
+        );
+        assert_eq!(
+            g2p::syllables("shoujo", 0).unwrap().unwrap(),
+            ["S o", "-", "dZ o"]
+        );
+        assert_eq!(
+            g2p::syllables("ookii", 0).unwrap().unwrap(),
+            ["o", "-", "k' i", "i"]
+        );
+        // Kana input goes through the same mora normalisation and is joined
+        // into one pronunciation string.
+        assert_eq!(
+            g2p::syllables("けしょう", 0).unwrap().unwrap(),
+            ["k e S o -"]
+        );
+        assert_eq!(
+            g2p::syllables("おおきい", 0).unwrap().unwrap(),
+            ["o - k' i i"]
+        );
+    }
+
+    #[test]
     fn zip_import_extracts_only_render_files() {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../../target/work")

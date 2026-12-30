@@ -83,11 +83,22 @@ Status: `[ ]` open, `[~]` in progress / awaiting verification, `[x]` done,
 - Instrument audio seems to be re-rendered instead of reused. Investigate the
   render cache keys for instrument tracks; likely a big contributor to A1.
 
-### A5. V6: words ending in "ou" are pronounced "uu" `[ ]`
+### A5. V6: words ending in "ou" are pronounced "uu" `[~]` (G2P fixed; awaiting CI and device/listening check)
 - Example: "keshou" (keshoo) is pronounced "keshuu". Other words ending in "ou"
   behave the same way.
-- Check how the Japanese romaji-to-phoneme mapping handles "ou" for V6 banks
-  (it should be a long "o", not "u"). See `docs/VOCALOID6_ENGINE.md`.
+- Cause: the vendored V6 G2P parsed "ou" as the morae "o" + "u" and mapped that
+  to model phonemes `o` then `u`; the model sings the trailing `u`, heard as
+  "uu". Kana "けしょう" took the same path (`S o` + `M`).
+- Fix in `native/freeloid/engines/v6/src/g2p.rs`: after mora parsing, a bare
+  `M` (u) or `o` immediately after an `o` vowel becomes `-`, the same held-vowel
+  token as "ー", so `keshou` → `k e S o -` and `shoujo` → `S o - dZ o`.
+  `oo`/`おお` is handled the same way.
+- Unit test `japanese_long_o_from_ou_and_oo_is_an_extension` passes; all 14
+  `freeloid-engine-v6` library tests pass.
+- Note: this covers the word/phrase inside one lyric (e.g. "keshou" or
+  "けしょう"). If the word is split as separate note lyrics `ke` / `sho` / `u`,
+  the standalone `u` note still maps to `u`; confirm on device whether that
+  split needs special handling.
 
 ### A6. English unsupported in Vocaloid 6 and 7 voicebanks `[ ]`
 - Investigate the language/phoneme mapping for V6 and V7 banks.
@@ -213,6 +224,10 @@ Status: `[ ]` open, `[~]` in progress / awaiting verification, `[x]` done,
 
 ## E. Questions for the user
 
+- A1: which instruments (names and how many) were loaded in the project when the
+  iPad crashed? (The per-stage memory log in the next build will also show this.)
 - A2: what is the exact error text, and which flat bank on the external disk?
 - A7: what is the exact error text for "la" (a screenshot is enough)?
-- A3: what is the exact error text, and which file type (`.svpk` or `.sfpk`)?
+- A11: what is the exact lyric and which voicebank showed the 2-part vs 3-part
+  difference?
+- A3: resolved (ZIP64 `.sfpk` archive handling). No error text needed anymore.
