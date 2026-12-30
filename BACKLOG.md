@@ -50,19 +50,32 @@ Status: `[ ]` open, `[~]` in progress / awaiting verification, `[x]` done,
     of them (see A4).
   - Note: the 8 GB figure for the iPad comes from the device identifier (iPad16,1) in
     the Jetsam report, not from the user.
+- Findings from `ios-startup.log` (12 lines):
+  - `.dnni` `20bbcfe6...` was opened with 5153 MiB available; `7eae4e92...` was
+    opened 8.3 s later with 2995 MiB available. That is a drop of about 2.1 GiB
+    in 8.3 s from loading instruments alone. The log then ends with no panic, which
+    is consistent with a Jetsam kill. No choir bank appears in this log.
+  - Conclusion: instrument loading by itself can exhaust memory, before any render.
+  - Proposed fix: load instruments one at a time and release (or memory-map) the
+    previous data; log memory after each load phase; warn or refuse to load when
+    available memory is too low.
 
-### A2. iOS: flat voicebanks on an external disk fail with a missing duration model `[ ]`
-- Flat voicebanks on the external disk report that the duration model they need
-  is missing. The same kind of bank on the local disk loads fine.
-- Likely cause: the duration model lookup (shared `.dnni` in `Documents/Duration`)
-  or the voicebank's own duration file is resolved relative to the bank folder and
-  fails for bookmark-linked external folders (security scope, resolved path, or the
-  catalog check that only tests that shared duration files exist).
-- Next steps: compare the paths and the error text for a local and an external
-  flat bank; check `rynthvx_ios_resolved_folder_path` and the shared duration
-  lookup in the library scan and loader (PLAN.md Phase 4, external-disk folders).
+### A2. iOS: flat voicebanks fail with a missing duration model `[ ]`
+- On iOS, every flat voicebank fails with the error `Selected Flat duration model is
+  missing.` The user confirmed it is the same for every flat bank, so this is not
+  specific to the external disk (earlier notes assumed local banks loaded fine; that
+  is not confirmed).
+- Upstream `28f909f` (Flat loading fix) may supersede this; recheck after the merge.
+- Likely cause: the Flat duration model is not found on iOS at all, for local and
+  external banks alike. Suspects: the shared duration model lookup (`.dnni` in
+  `Documents/Duration`) not being present or not resolved on iOS, or the model
+  selection step that picks the duration model for a Flat bank.
+- Next steps: grep the error string to find where it is raised; log the duration
+  model search paths and the selected model id on iOS; test again after the
+  upstream merge (`28f909f` Flat loading fix, `f5d431c` duration model selection)
+  before writing a separate fix.
 
-### A3. Install voicebank still does not work `[~]` (root cause fixed and package parsing verified; awaiting CI/device UI test)
+### A3. Install voicebank still does not work `[x]` (root cause fixed; confirmed working on device)
 - Product Manager **Install...** (`.svpk` / `.sfpk`) failed with
   `<file> is not a valid package archive`, even for valid packages.
 - Root cause: `.sfpk` installers (Hatsune Miku AI v209, Adachi Rei v110,
@@ -76,14 +89,14 @@ Status: `[ ]` open, `[~]` in progress / awaiting verification, `[x]` done,
   ZIP64 directory fields when the record is present (so real ZIP64 archives
   also work). Added unit test `opens_archives_with_or_without_zip64_end_records`.
 - Verified on desktop: all four `.sfpk` files now open, extract, parse config
-  and scan as one Loadable `flat:` SV1 entry with no warnings. Full UI install
-  and device test pending.
+  and scan as one Loadable `flat:` SV1 entry with no warnings. Device test:
+  installs and works on iPad (confirmed by user).
 
 ### A4. Instrument render seems not cached `[~]` (render cache byte budget implemented, awaiting device test)
 - Instrument audio seems to be re-rendered instead of reused. Investigate the
   render cache keys for instrument tracks; likely a big contributor to A1.
 
-### A5. V6: words ending in "ou" are pronounced "uu" `[~]` (G2P fixed; awaiting CI and device/listening check)
+### A5. V6: words ending in "ou" are pronounced "uu" `[x]` (G2P fixed; confirmed working on device)
 - Example: "keshou" (keshoo) is pronounced "keshuu". Other words ending in "ou"
   behave the same way.
 - Cause: the vendored V6 G2P parsed "ou" as the morae "o" + "u" and mapped that
@@ -105,22 +118,28 @@ Status: `[ ]` open, `[~]` in progress / awaiting verification, `[x]` done,
 - See `docs/VOCALOID6_ENGINE.md` and `docs/VOCALOID7_SPIKE.md`.
 
 ### A7. V6: "la" does not render `[ ]`
-- Rendering "la" fails with a message saying something is not a phoneme (exact
-  text still to capture). Probably the same for other English-style syllables
-  (see A6).
-- Next steps: capture the exact error, then check which phoneme is rejected and
-  whether the V6 phoneme set has an equivalent for it.
+- Exact error (Adachi Rei V6 for VOCALOID): `Note group synthesis failed: VOCALOID6:
+  Note 45 ("t"): V6 cannot phonemize "t" in language 0.` The user reports the same
+  error for every V6 voicebank and for "la".
+- Likely the same root cause as A6 (no English in V6): the lyric is sent to the V6
+  G2P as language 0 and the English-style phoneme is rejected.
+- Next steps: check which language id 0 maps to in the V6 engine, why the note's
+  lyric reaches the G2P as `t`, and whether the V6 phoneme set has an equivalent
+  for it. Fix together with A6.
 
-### A8. Cannot scroll in the tracks menu on iOS `[~]` (scroll area added, awaiting build/device test)
+### A8. Cannot scroll in the tracks menu on iOS `[ ]` (ScrollArea fix did not work on device; still cannot scroll)
 - "Really annoying." Touch scrolling is blocked in the tracks menu.
 - Cause: egui popups have no built-in scrolling or clipping (egui 0.36.2), so
   the track header menu overflowed off short screens and could not be dragged.
 - Fix in `ui/track_header/menu.rs`: wrap the menu contents in a vertical
   `ScrollArea` capped to the screen height minus a small margin. The native
   iOS 26+ menus and the Go to Track / Set Voice menus already scrolled.
-- Needs CI build and an iPad touch test.
+- Device result: this did not fix it; the track menu still cannot be scrolled
+  on the iPad. Next: find out whether the touch drag is captured by the popup
+  or the menu item widgets (drag sense on buttons), whether the `ScrollArea`
+  is actually bounded, and consider scroll-by-drag settings or a native menu.
 
-### A9. Cached syllable partition changed the model clock `[~]` (fixed; real project verified through Pitch into Timbre; device test pending)
+### A9. Cached syllable partition changed the model clock `[x]` (fixed; confirmed working on device)
 - Root cause: in `synthesis/stages/f0/frontend/gap_parts.rs`, adding the gap
   part rebuilt a word from the first note's duration. A dispersed unison
   timeline gives each multi-syllable note entry its own duration, so the new
@@ -151,13 +170,13 @@ Status: `[ ]` open, `[~]` in progress / awaiting verification, `[x]` done,
   file and the folder to change.
 - Korean stays unsupported in 202.
 
-### A11. Splitting/pronunciation differs between old (2 parts) and rebuilt (3 parts) `[ ]`
+### A11. Splitting/pronunciation differs between old (2 parts) and rebuilt (3 parts) `[x]` (not a bug; closed by user, no action)
 - Unreproduced hypothesis: `ll`/coda counted as a nucleus in 205 may add a cut.
   See `score/lyrics/mod.rs:307`, `score/model_phones.rs`, `score/pronunciation.rs`
   and `stages/f0/partition.rs`.
 - Needs the exact lyric and bank to reproduce.
 
-### A12. Japanese text shows as boxes on iOS `[~]` (CoreText fallback implemented; awaiting CI build and device test)
+### A12. Japanese text shows as boxes on iOS `[x]` (CoreText fallback; confirmed working on device)
 - Display only; audio is fine. The font fallback on iOS uses egui's embedded faces
   (see Phase 2 notes), which have no CJK glyphs.
 - Fix: `Bridge.m` gains `rynthvx_ios_cjk_font_info()`, which asks CoreText for an
@@ -173,9 +192,19 @@ Status: `[ ]` open, `[~]` in progress / awaiting verification, `[x]` done,
 - `ui/theme/fonts/cjk.rs` holds the face lookup and desktop unit tests against
   real `.ttc` collections (Yu Gothic, Microsoft YaHei); both pass.
 
+### A13. iOS: bookmark retries flood the log when the external disk is not connected `[ ]` (low priority)
+- With the external disk disconnected, the app retries the bookmark about every 2 s.
+  Each attempt logs `-2001 "No valid file provider"`, which floods
+  `rynthvx-dialogs.log`. The error itself is expected in this case (the user confirmed
+  the disk was not connected), so it says nothing about A2.
+- Fix: cap the retries or use backoff (for example 2 s, 4 s, 8 s, then stop until the
+  user retries or the app returns to the foreground), and show one "disk not connected"
+  message instead of repeating the error.
+- Log each failure once per backoff step, not on every attempt.
+
 ## B. Features
 
-### B1. Visible undo/redo buttons `[~]` (buttons added to the transport bar; awaiting build and device check)
+### B1. Visible undo/redo buttons `[x]` (buttons in the transport bar; confirmed working on device)
 - Put Undo and Redo as buttons in the main UI instead of only in a menu
   (touch-friendly, no keyboard on iPad). Enabled state follows the editor history.
 - Implemented in `ui/transport.rs`: two icon buttons (new `undo.svg` /
@@ -194,6 +223,27 @@ Status: `[ ]` open, `[~]` in progress / awaiting verification, `[x]` done,
 - Extend audio import to `.m4a` (AAC). On iOS this can use AVFoundation to decode.
   On desktop it needs a decoder crate (for example symphonia, license check).
 - Add the extension to the picker filters and to `Info.plist` UTIs.
+
+### B4. Remove the Node.js project converter completely `[ ]` (blocked by the upstream merge)
+- The Node converter is much slower than the native Rust one. Goal: no `node`
+  dependency for project import or vocal export.
+- Today (this branch) native Rust only reads `.vprx`, `.ust`, `.ustx`. Everything
+  else (`vsqx vpr vsq mid ccs xml musicxml mxl s5p dv ppsf tssln ufdata ixp tlp
+  tlpx zip`, legacy `svp`) and archive audio extraction go through Node.
+  Vocal export uses Node for every format except `tlp`, `tlpx`, `ufdata`.
+- Blocked: upstream commit `19b5512` already replaces Node with a native
+  converter. Do the upstream merge first (`merge/upstream-1.5.0`, conflicts in
+  `project_import.rs` and `project_import/native.rs`), then check which formats
+  and exports the native converter still lacks.
+- Then delete: `assets/project-import.mjs`, `assets/musicxml/*.mjs`,
+  `assets/project-import-NOTICE.md`, `tools/project-import/node_modules`,
+  `converter()`/`helper()` in `src/project_import.rs`, and the Node error strings
+  in `assets/locales/catalogue.json` (keep the FFmpeg "Audio Converter" and
+  `.dnni` "node" strings). Update callers: `src/app/project_import.rs`,
+  `src/bin/rynthvx-project-check.rs`, `src/app/export.rs`, `vocals::FORMATS`
+  users in `ui/chrome/file.rs` and `ios_menu.rs`.
+- Test each import and export format with a sample file before deleting. Any
+  format still missing natively gets a native writer or is dropped on purpose.
 
 ## C. Features already in PLAN.md (not yet done)
 
@@ -214,20 +264,23 @@ Status: `[ ]` open, `[~]` in progress / awaiting verification, `[x]` done,
 
 1. **Stability first:** A1 with A4 (crash plus instrument render cache), since a
    crash blocks everything else on iOS.
-2. **Usability blockers on iOS:** A8 (track menu scroll), A3 (install voicebank),
-   A12 (Japanese boxes), B1 (undo/redo buttons).
-3. **Voicebank correctness:** A2, A5, A6, A7, A11 once the unclear items are
-   confirmed with the user.
+2. **Usability blockers on iOS:** A8 (track menu scroll, still open). A3, A12
+   and B1 are done and confirmed on device.
+3. **Voicebank correctness:** A2, A6, A7 once the unclear items are
+   confirmed with the user. A5 is done and confirmed on device (recheck after
+   the upstream merge).
 4. **Small features:** B3 (`.m4a`), B2 (pins).
-5. **Verification of what is already done:** A9, A10, and the device checks in C.
-6. **Larger PLAN.md phases:** 7, then 10 and 8, then 9.
+5. **Verification of what is already done:** A10, and the device checks in C.
+   A9 is done and confirmed on device.
+6. **Upstream merge, then B4:** merge `upstream/master` after the iPad checks,
+   then remove the Node converter (B4).
+7. **Larger PLAN.md phases:** 7, then 10 and 8, then 9.
 
 ## E. Questions for the user
 
 - A1: which instruments (names and how many) were loaded in the project when the
   iPad crashed? (The per-stage memory log in the next build will also show this.)
-- A2: what is the exact error text, and which flat bank on the external disk?
-- A7: what is the exact error text for "la" (a screenshot is enough)?
-- A11: what is the exact lyric and which voicebank showed the 2-part vs 3-part
-  difference?
+- A2: answered (`Selected Flat duration model is missing.`, every flat bank).
+- A7: answered (`V6 cannot phonemize "t" in language 0.`, every V6 bank).
+- A11: closed by the user (not a bug, no action needed).
 - A3: resolved (ZIP64 `.sfpk` archive handling). No error text needed anymore.
