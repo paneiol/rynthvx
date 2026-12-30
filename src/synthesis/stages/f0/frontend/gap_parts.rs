@@ -68,6 +68,28 @@ fn prepare_parts(notes: &[FrontendNote], pitch: bool) -> Result<Option<Vec<Part>
         {
             return Err(VoiceError::new("Cached syllable word partition changed"));
         }
+        let old = notes[index..end]
+            .iter()
+            .map(frame_count)
+            .collect::<Result<Vec<_>>>()?
+            .iter()
+            .sum::<usize>();
+        // A dispersed unison timeline gives each syllable its own duration, so
+        // the rebuilt word cannot reuse the first note's duration. Rebuild the
+        // word from the summed base clock instead; associated durations stay
+        // on their own syllables and are added once.
+        let base_frames = notes[index..end].iter().try_fold(0usize, |sum, n| {
+            let mut base = n.clone();
+            base.appended_durations.clear();
+            Ok::<usize, VoiceError>(sum + frame_count(&base)?)
+        })?;
+        let first_base_frames = {
+            let mut whole = note.clone();
+            whole.parts = 1;
+            whole.part_index = 0;
+            whole.appended_durations.clear();
+            frame_count(&whole)?
+        };
         let count = note
             .parts
             .checked_add(1)
@@ -75,6 +97,9 @@ fn prepare_parts(notes: &[FrontendNote], pitch: bool) -> Result<Option<Vec<Part>
         let before = result.len();
         for part_index in 0..count {
             let mut part = note.clone();
+            if base_frames != first_base_frames {
+                part.duration_seconds = base_frames as f64 * note.frame_seconds;
+            }
             part.parts = count;
             part.part_index = part_index;
             let source = index + part_index.saturating_sub(1) as usize;
@@ -86,6 +111,11 @@ fn prepare_parts(notes: &[FrontendNote], pitch: bool) -> Result<Option<Vec<Part>
             if part.phones.is_empty() {
                 return Err(VoiceError::new("Cached gap syllable has no source phones"));
             }
+            part.appended_durations = if part_index == 0 {
+                Vec::new()
+            } else {
+                notes[source].appended_durations.clone()
+            };
             if pitch {
                 round_pitch_part(&mut part);
             }
@@ -95,12 +125,6 @@ fn prepare_parts(notes: &[FrontendNote], pitch: bool) -> Result<Option<Vec<Part>
                 note: part,
             });
         }
-        let old = notes[index..end]
-            .iter()
-            .map(frame_count)
-            .collect::<Result<Vec<_>>>()?
-            .iter()
-            .sum::<usize>();
         if result[before..].iter().map(|p| p.frames).sum::<usize>() != old {
             return Err(VoiceError::new(
                 "Cached syllable partition changed the model clock",
@@ -183,6 +207,43 @@ mod tests {
         let owners: Vec<_> = result.phones.iter().map(|p| p.note_index).collect();
         assert_eq!(owners, [0, 1, 1, 1, 1, 2]);
         assert_eq!(phones[1].note_index, 0);
+    }
+
+    #[test]
+    fn gap_word_keeps_clock_with_appended_durations() {
+        let mut first = frontend_note(&["a"], 0.1, &["sil"], 0);
+        first.parts = 2;
+        first.appended_durations = vec![0.02];
+        let mut second = frontend_note(&["i"], 0.0, &[], 0);
+        second.parts = 2;
+        second.part_index = 1;
+        second.appended_durations = vec![0.03];
+        let notes = [first, second];
+        let old: usize = notes.iter().map(|n| frame_count(n).unwrap()).sum();
+        for parts in [prepare(&notes), prepare_pitch(&notes)] {
+            let parts = parts.unwrap().unwrap();
+            assert_eq!(parts.len(), 3);
+            assert_eq!(parts.iter().map(|p| p.frames).sum::<usize>(), old);
+        }
+    }
+
+    #[test]
+    fn gap_word_keeps_clock_with_dispersed_syllable_durations() {
+        let mut first = frontend_note(&["a"], 0.015, &["sil"], 0);
+        first.parts = 2;
+        first.duration_seconds = 0.075;
+        let mut second = frontend_note(&["i"], 0.0, &[], 0);
+        second.parts = 2;
+        second.part_index = 1;
+        second.duration_seconds = 0.165;
+        let notes = [first, second];
+        let old: usize = notes.iter().map(|n| frame_count(n).unwrap()).sum();
+        assert_eq!(old, 24);
+        for parts in [prepare(&notes), prepare_pitch(&notes)] {
+            let parts = parts.unwrap().unwrap();
+            assert_eq!(parts.len(), 3);
+            assert_eq!(parts.iter().map(|p| p.frames).sum::<usize>(), old);
+        }
     }
 
     #[test]
