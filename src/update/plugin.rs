@@ -45,6 +45,12 @@ pub(super) fn in_use() -> Result<bool, String> {
     Ok(false)
 }
 
+// iOS has no VST3/ARA plugin host, so no plugin process can be using the app.
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+pub(super) fn in_use() -> Result<bool, String> {
+    Ok(false)
+}
+
 #[cfg(target_os = "macos")]
 pub(super) fn in_use() -> Result<bool, String> {
     let output = std::process::Command::new("/usr/sbin/lsof")

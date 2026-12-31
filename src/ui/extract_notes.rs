@@ -65,14 +65,25 @@ pub fn show(app: &mut App, ctx: &Context) {
                         ui.label(crate::i18n::t("Audio2Score Model Folder"));
                         ui.horizontal(|ui| {
                             if ui.button(crate::i18n::t("Choose Folder")).clicked() {
-                                let mut dialog = rfd::FileDialog::new();
+                                // Use the shared picker: direct rfd is not available on iOS.
+                                let mut spec = crate::dialogs::DialogSpec::new()
+                                    .title(crate::i18n::t("Choose Folder"));
                                 if let Some(path) = &app.preferences.audio2score_model_directory {
-                                    dialog = dialog.set_directory(path);
+                                    spec = spec.directory(path);
                                 }
-                                if let Some(path) = dialog.pick_folder() {
-                                    app.preferences.audio2score_model_directory = Some(path);
-                                    state.error = None;
-                                }
+                                crate::app::native_dialogs::pick_async(
+                                    ui.ctx(),
+                                    spec,
+                                    crate::dialogs::PickMode::Folder,
+                                    |app, paths| {
+                                        if let Some(path) = paths.and_then(|mut paths| paths.drain(..).next()) {
+                                            app.preferences.audio2score_model_directory = Some(path);
+                                            if let Some(state) = app.extract_notes.as_mut() {
+                                                state.error = None;
+                                            }
+                                        }
+                                    },
+                                );
                             }
                             if app.preferences.audio2score_model_directory.is_some()
                                 && ui.button(crate::i18n::t("Reset")).clicked()

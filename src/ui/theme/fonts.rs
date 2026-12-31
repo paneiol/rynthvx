@@ -62,7 +62,16 @@ fn load(fonts: &mut FontDefinitions) -> Result<(), String> {
     // fallback after the embedded faces; a user-supplied editor font still
     // loads through `native` even if the system lookup fails.
     let system = ios::load(fonts);
-    native::load(fonts)?;
+    // `native::load` only registers the face and returns its family names; the
+    // caller puts them at the front of the fallback chains.
+    let installed = native::load(fonts);
+    for family in [FontFamily::Proportional, FontFamily::Monospace] {
+        let faces = fonts.families.entry(family).or_default();
+        for name in installed.iter().rev() {
+            faces.retain(|face| face != name);
+            faces.insert(0, name.clone());
+        }
+    }
     system
 }
 
