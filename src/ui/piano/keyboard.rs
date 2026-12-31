@@ -165,6 +165,7 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, all: Rect, canvas: Rect) {
         super::scale_guide::effective(app),
         accent,
         app.view.key_labels,
+        app.preferences.editor.key_radius.round().clamp(0.0, 8.0) as u8,
     );
     show_key_labels_card(app, ui, visible, accent, focused, just_opened_card);
     if enabled && note.is_some() {

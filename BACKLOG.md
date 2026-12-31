@@ -224,7 +224,7 @@ Status: `[ ]` open, `[~]` in progress / awaiting verification, `[x]` done,
   On desktop it needs a decoder crate (for example symphonia, license check).
 - Add the extension to the picker filters and to `Info.plist` UTIs.
 
-### B4. Remove the Node.js project converter completely `[ ]` (blocked by the upstream merge)
+### B4. Remove the Node.js project converter completely `[~]` (upstream merge done on `merge/upstream-1.5.0`; native converter in place, leftovers pending)
 - The Node converter is much slower than the native Rust one. Goal: no `node`
   dependency for project import or vocal export.
 - Today (this branch) native Rust only reads `.vprx`, `.ust`, `.ustx`. Everything
@@ -244,6 +244,71 @@ Status: `[ ]` open, `[~]` in progress / awaiting verification, `[x]` done,
   users in `ui/chrome/file.rs` and `ios_menu.rs`.
 - Test each import and export format with a sample file before deleting. Any
   format still missing natively gets a native writer or is dropped on purpose.
+- Progress: `merge/upstream-1.5.0` merged upstream v1.5.0 (`c989fe7`), which
+  removed `assets/project-import.mjs` and `assets/musicxml/*.mjs` and switched
+  project import to the pure-Rust converter. Our `.vprx` reader moved to
+  `src/project_import/vprx.rs`. Remaining: delete `tools/project-import/node_modules`
+  and the Node error strings in `assets/locales/catalogue.json`; check every
+  import/export format with a sample file.
+
+### B5. Editor UX batch from SV2 comparison `[~]` (implemented on `merge/upstream-1.5.0`, not yet run in the app)
+- Pause stops in place by default; the Stop button still returns to the start.
+  `return_on_pause` default changed to `false` in `Transport` and `Preferences`;
+  an old saved preference can still override it.
+- Note right-click menu gains a Reset submenu: Reset Phonemes, Reset Pitch, Reset
+  Timing and Phonemes, Reset Detuned Notes, with the same enable rules as the
+  Edit menu (`ui/piano/context_menu.rs`, `chrome::edit` helpers widened to
+  `pub(crate)`).
+- Note Thickness slider (50–100% of the row, default 88%) in editor settings;
+  applied through `group_geometry::note_inset` to note rectangles, hit-testing
+  and the recording preview.
+- Piano Key Radius slider (0–8 px, default 2) in editor settings; rounds the
+  right-hand corners of white and black keys.
+- Equalizer spectrum and compressor input curve plus gain-reduction line use the
+  track colour (including custom track colours); the draggable compressor
+  threshold stays grey/white.
+- Room effect shows one smaller dot per unison singer around the main dot; only
+  the main dot is draggable and the group moves with it. Layout is a grid guess,
+  not SV2's actual seating.
+
+### B6. SV2-style look: lighter typography and section headers `[~]` (implemented on `merge/upstream-1.5.0`, not yet seen in the app)
+- User finds SV2's UI more modern: lighter font weight, softer surfaces, small
+  uppercase headings.
+- Finding from sampling the two screenshots (`Pictures\Screenshots`,
+  `Screenshot 2026-12-30 235918.png` = SV2, `Screenshot 2026-12-31 000258.png`
+  = RynthVX): the palettes are practically identical. SV2 panels `#2D2B2E`,
+  canvas rows `#272628`/`#1F1E20`, white keys `#92909A`, track/note green
+  `#699133`/`#7DB235` are the existing `Default` palette. No new palette preset
+  is needed (`SV2.rvtheme` was made, then removed after sampling).
+- The visible differences are typography and casing:
+  - SV2 interface text is Noto Sans; RynthVX on Windows used YaHei (`Primary`).
+    `ui/theme/fonts.rs` now puts SV2's `NotoSansCJKjp-Regular.otf` (`NativeNoto`,
+    loaded only when the user already has it) ahead of the system face; falls
+    back to the previous chain when it is absent.
+  - Headings (`SectionTitle` / `Transport`) use the regular face instead of
+    `PrimaryBold` (YaHei Bold on Windows) on every theme.
+  - Panel headers (`Arrangement`, `Piano Roll`, `Voice`, `Language`, `Unison`,
+    instrument sections) now draw through `theme::section_heading`: uppercase,
+    12 pt, +0.8 px letter spacing. CJK titles are unaffected by uppercasing.
+  - Right rail (side menu): the selected panel icon is now drawn in the track
+    accent colour (custom track colour if set) with no grey highlight box, and
+    no hover plate while selected (`IconButton::flat_selected`, applied in
+    `ui/tool_rail.rs` including Voice Lab). Unselected rail icons are unchanged.
+    The icon glyphs themselves were not redrawn.
+  - `CONTROL_RADIUS` raised from 3 to 5 (buttons, dropdowns, fields, toggle
+    groups, rail buttons, first-run controls, piano toolbar pills, lane header
+    pills) to match SV2's softer rounded controls.
+- Still different from SV2 if the user wants more: uppercase headers are
+  English-only. Correction from the user: SV2's coloured green block in the
+  arrangement is a note group, not a coloured track row, and RynthVX already
+  colours note groups the same way; nothing to change there.
+
+### B7. External effects in the Effects area `[ ]` (deferred at user's request)
+- User asked for external effects in the FX menu. RynthVX has no third-party
+  effect hosting; the Effects panel only edits the built-in chain (Room,
+  Equalizer, Compressor, Reverb) stored in `fxParams`, and there is no top-level
+  FX menu. A VST3/CLAP-style host would be a large separate feature. The user
+  chose to leave it out for now.
 
 ## C. Features already in PLAN.md (not yet done)
 

@@ -18,7 +18,7 @@ impl Default for Transport {
             playing: false,
             looping: false,
             loop_region: LoopRegion::default(),
-            return_on_pause: true,
+            return_on_pause: false,
             start_position: 0,
             last: None,
         }

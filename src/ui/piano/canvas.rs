@@ -16,11 +16,12 @@ pub fn note_rect(note: &Note, offset: i64, pitch_offset: i32, rect: Rect, app: &
     let x = x_at(rect, &app.view.piano, beats(note.onset + offset));
     let y = rect.top()
         + (app.view.top_pitch - (note.pitch + pitch_offset) as f32) * app.view.row_height;
+    let inset = crate::ui::group_geometry::note_inset(app.view.row_height);
     Rect::from_min_size(
-        pos2(x, y + 1.0),
+        pos2(x, y + inset),
         vec2(
             (beats(note.duration) * app.view.piano.beat_width as f64) as f32,
-            app.view.row_height - 2.0,
+            app.view.row_height - 2.0 * inset,
         ),
     )
 }
@@ -28,6 +29,7 @@ pub fn note_rect(note: &Note, offset: i64, pitch_offset: i32, rect: Rect, app: &
 const RULER_HEIGHT: f32 = 32.0;
 pub fn show(app: &mut App, ui: &mut Ui) {
     let all = ui.max_rect();
+    crate::ui::group_geometry::set_note_thickness(app.preferences.editor.note_thickness);
     if ui.is_enabled() && ui.rect_contains_pointer(all) && ui.input(|i| i.pointer.any_pressed()) {
         app.editor.group_focus=false;
         app.editor.track_focus=false;

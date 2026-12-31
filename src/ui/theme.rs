@@ -7,7 +7,8 @@ pub use fonts::install as fonts;
 pub use palette::{Palette, Slot};
 
 /// Corner radius of buttons, dropdowns and toggle groups, so adjacent controls round alike.
-pub const CONTROL_RADIUS: u8 = 3;
+/// 5 matches the softer pills SV2 uses for its fields and buttons.
+pub const CONTROL_RADIUS: u8 = 5;
 
 /// Semantic success color; deliberately independent of the theme.
 pub const GREEN: Color32 = Color32::from_rgb(125, 178, 53);
@@ -78,6 +79,14 @@ pub fn set_accent(ui: &mut Ui, instrument: bool) {
 
 pub fn section_title_font() -> FontId {
     FontId::new(12.0, FontFamily::Name("SectionTitle".into()))
+}
+
+/// Panel section header in the SV2 style: small, uppercase, slightly letter-spaced.
+/// CJK titles are unchanged by uppercasing.
+pub fn section_heading(title: &str) -> RichText {
+    RichText::new(title.to_uppercase())
+        .font(section_title_font())
+        .extra_letter_spacing(0.8)
 }
 
 /// Keep widget geometry identical while hovering, pressing, opening or disabling it.

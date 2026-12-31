@@ -91,11 +91,13 @@ impl KeyboardLayout {
         scale: ScaleGuide,
         accent: Color32,
         key_labels: super::KeyLabels,
+        radius: u8,
     ) {
         let painter = ui
             .painter()
             .with_clip_rect(self.rect.intersect(ui.clip_rect()));
-        painter.rect_filled(self.rect, 0, WHITE_KEY());
+        let backdrop = if radius > 0 { crate::ui::theme::PANEL() } else { WHITE_KEY() };
+        painter.rect_filled(self.rect, 0, backdrop);
         let decoration = KeyboardDecoration::new(scale, accent, key_labels);
         let separator = WHITE_KEY_EDGE().lerp_to_gamma(BLACK_KEY(), 0.5);
         let fill = |key: &Key, normal| {
@@ -106,8 +108,14 @@ impl KeyboardLayout {
             }
         };
         for key in &self.white {
-            painter.rect_filled(key.rect, 0, fill(key, WHITE_KEY()));
-            decoration.draw(&painter, key, false, CornerRadius::ZERO);
+            let white_rounding = CornerRadius {
+                nw: 0,
+                ne: radius,
+                sw: 0,
+                se: radius,
+            };
+            painter.rect_filled(key.rect, white_rounding, fill(key, WHITE_KEY()));
+            decoration.draw(&painter, key, false, white_rounding);
             painter.hline(
                 key.rect.x_range(),
                 key.rect.bottom(),
@@ -117,9 +125,9 @@ impl KeyboardLayout {
         for key in &self.black {
             let rounding = CornerRadius {
                 nw: 0,
-                ne: 2,
+                ne: radius,
                 sw: 0,
-                se: 2,
+                se: radius,
             };
             painter.rect_filled(key.rect, rounding, fill(key, BLACK_KEY()));
             painter.rect_stroke(

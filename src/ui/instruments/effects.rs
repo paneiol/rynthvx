@@ -67,6 +67,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     let analysis = app.synthesis.effect_analysis(app.editor.track);
     let compressor_history = app.synthesis.effect_compressor_history(app.editor.track);
     let seconds = app.synthesis.playback_clock(true);
+    let accent = crate::ui::track_color::TrackColors::new(app.editor.current_track()).accent;
     ui.add_enabled_ui(can_edit, |ui| {
         ui.push_id(("track-effects", app.editor.track), |ui| {
             Frame::new().inner_margin(16).show(ui, |ui| {
@@ -130,7 +131,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                 let spectrum = live.as_deref().or_else(|| analysis.last()
                     .filter(|(time, _)| seconds.is_some_and(|seconds| seconds - time < 0.15))
                     .map(|(_, sample)| sample.spectrum.as_ref()));
-                graph.paint(ui, v, spectrum);
+                graph.paint(ui, v, spectrum, accent);
 
             });
             section(
@@ -164,7 +165,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                         ],
                         None,
                     );
-                    graph.paint(ui, v, &compressor_history, seconds);
+                    graph.paint(ui, v, &compressor_history, seconds, accent);
                 },
             );
             section(ui, "reverb", "Reverb", &mut value["reverb"], |ui, v| {

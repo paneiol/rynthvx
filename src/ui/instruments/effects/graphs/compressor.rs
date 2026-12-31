@@ -33,7 +33,7 @@ impl Compressor {
         }
     }
 
-    pub fn paint(&self, ui: &Ui, value: &Value, history: &[(f64, CompressorMeter)], seconds: Option<f64>) {
+    pub fn paint(&self, ui: &Ui, value: &Value, history: &[(f64, CompressorMeter)], seconds: Option<f64>, color: Color32) {
         let rect = self.rect;
         let painter = super::background(ui, rect);
         let y = |db: f32| rect.bottom() - ((db + 70.0) / 82.0).clamp(0.0, 1.0) * rect.height();
@@ -62,17 +62,17 @@ impl Compressor {
                 &painter,
                 &input,
                 rect.bottom(),
-                MUTED().gamma_multiply(0.25),
+                color.gamma_multiply(0.25),
             );
             if input.len() >= 2 {
-                painter.add(Shape::line(input, Stroke::new(1.0, MUTED())));
+                painter.add(Shape::line(input, Stroke::new(1.0, color)));
             }
             let reduction: Vec<_> = points
                 .iter()
                 .map(|(point, sample)| pos2(point.x, y(sample.gain_db)))
                 .collect();
             if reduction.len() >= 2 {
-                painter.add(Shape::line(reduction, Stroke::new(1.0, TEXT())));
+                painter.add(Shape::line(reduction, Stroke::new(1.0, color)));
             }
         }
         let threshold = super::super::number(value, "threshold", -10.0) as f32;

@@ -121,6 +121,42 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
             ui.close();
         }
     }
+    let vocal = crate::ui::chrome::edit::vocal_notes_selected(app);
+    let notes = crate::ui::chrome::edit::notes_selected(app);
+    ui.menu_button(crate::i18n::t("Reset"), |ui| {
+        if ui
+            .add_enabled(vocal, Button::new(crate::i18n::t("Reset Phonemes")))
+            .clicked()
+        {
+            app.commit_lyric();
+            app.editor.reset_phonemes();
+            ui.close();
+        }
+        if ui
+            .add_enabled(vocal, Button::new(crate::i18n::t("Reset Pitch")))
+            .clicked()
+        {
+            app.commit_lyric();
+            app.editor.reset_pitch();
+            ui.close();
+        }
+        if ui
+            .add_enabled(vocal, Button::new(crate::i18n::t("Reset Timing and Phonemes")))
+            .clicked()
+        {
+            app.commit_lyric();
+            app.editor.reset_timing_and_phonemes();
+            ui.close();
+        }
+        if ui
+            .add_enabled(notes, Button::new(crate::i18n::t("Reset Detuned Notes")))
+            .clicked()
+        {
+            app.commit_lyric();
+            app.editor.reset_detuned_notes();
+            ui.close();
+        }
+    });
     ui.separator();
     crate::ui::retakes::commands(app, ui);
     ui.separator();

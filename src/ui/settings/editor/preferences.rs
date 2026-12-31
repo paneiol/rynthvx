@@ -93,6 +93,10 @@ pub struct EditorPreferences {
     pub snap_points_to_zero: bool,
     pub automatic_language_detection: bool,
     pub toolbar_position: ToolbarPosition,
+    /// Fraction of a piano row occupied by a note body (0.5..=1.0).
+    pub note_thickness: f32,
+    /// Corner radius of the piano keys in points (0..=8).
+    pub key_radius: f32,
 }
 impl Default for EditorPreferences {
     fn default() -> Self {
@@ -127,6 +131,8 @@ impl Default for EditorPreferences {
             snap_points_to_zero: false,
             automatic_language_detection: false,
             toolbar_position: ToolbarPosition::Top,
+            note_thickness: 0.88,
+            key_radius: 2.0,
         }
     }
 }

@@ -37,11 +37,12 @@ pub fn preview(app: &App, ui: &Ui, canvas: Rect) {
     let color = Color32::from_rgb(240, 77, 77);
     for (onset, duration, pitch) in app.recording.preview(app.editor.track) {
         let left = super::timeline::x_at(canvas, &app.view.piano, crate::model::beats(onset));
-        let top = canvas.top() + (app.view.top_pitch - pitch as f32) * app.view.row_height + 1.0;
+        let inset = super::group_geometry::note_inset(app.view.row_height);
+        let top = canvas.top() + (app.view.top_pitch - pitch as f32) * app.view.row_height + inset;
         let width = (crate::model::beats(duration) * f64::from(app.view.piano.beat_width)) as f32;
         let rect = Rect::from_min_size(
             pos2(left, top),
-            vec2(width.max(2.0), app.view.row_height - 2.0),
+            vec2(width.max(2.0), app.view.row_height - 2.0 * inset),
         );
         painter.rect_filled(rect, 2.0, color.gamma_multiply(0.65));
         painter.rect_stroke(rect, 2.0, Stroke::new(1.0, color), StrokeKind::Inside);

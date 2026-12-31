@@ -161,7 +161,7 @@ impl Equalizer {
         Self { rect, selected }
     }
 
-    pub fn paint(&self, ui: &Ui, value: &Value, analysis: Option<&[f32; SPECTRUM_BINS]>) {
+    pub fn paint(&self, ui: &Ui, value: &Value, analysis: Option<&[f32; SPECTRUM_BINS]>, color: Color32) {
         let rect = self.rect;
         let area = rect.shrink(7.0);
         let painter = super::background(ui, rect);
@@ -200,11 +200,11 @@ impl Equalizer {
                     &painter,
                     &points,
                     rect.bottom(),
-                    MUTED().gamma_multiply(0.25),
+                    color.gamma_multiply(0.25),
                 );
                 painter.add(Shape::line(
                     points,
-                    Stroke::new(0.75, MUTED().gamma_multiply(0.4)),
+                    Stroke::new(0.75, color.gamma_multiply(0.6)),
                 ));
                 ui.ctx()
                     .data_mut(|data| data.insert_temp(spectrum_id, display));

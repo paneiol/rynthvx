@@ -16,7 +16,7 @@ pub(crate) fn section(ui: &mut Ui, title: &str, content: impl FnOnce(&mut Ui)) {
         Stroke::new(1.0, EDGE()),
     );
     padded(ui, |ui| {
-        CollapsingHeader::new(RichText::new(title).font(section_title_font()))
+        CollapsingHeader::new(crate::ui::theme::section_heading(title))
             .id_salt(("property-section", title))
             .default_open(true)
             .show_unindented(ui, |ui| {

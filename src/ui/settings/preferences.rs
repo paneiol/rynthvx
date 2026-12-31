@@ -114,7 +114,7 @@ impl Default for Preferences {
             display_background_image: true,
             background_transparency: 0.5,
             metronome: false,
-            return_on_pause: true,
+            return_on_pause: false,
             looping: false,
             follow_playhead: true,
             follow_playhead_continuous: false,

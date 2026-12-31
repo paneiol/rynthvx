@@ -41,10 +41,10 @@ pub fn install(ctx: &Context) -> Result<(), String> {
         .families
         .insert(FontFamily::Name("Settings".into()), proportional);
 
-    let mut heading = fonts.families[&FontFamily::Proportional].clone();
-    if fonts.font_data.contains_key("PrimaryBold") {
-        heading.insert(0, "PrimaryBold".into());
-    }
+    // Headings keep the regular face. The bold system face (for example YaHei
+    // Bold on Windows) made section titles look much heavier than SV2's small,
+    // light section labels.
+    let heading = fonts.families[&FontFamily::Proportional].clone();
     fonts
         .families
         .insert(FontFamily::Name("Transport".into()), heading.clone());
@@ -75,6 +75,14 @@ fn load(fonts: &mut FontDefinitions) -> Result<(), String> {
     #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
     let system: Result<Vec<String>, String> = Ok(Vec::new());
     let mut chain = system.as_ref().ok().cloned().unwrap_or_default();
+    // SV2 draws its interface in Noto Sans. When its Noto Sans CJK font is
+    // installed, use it ahead of the system face (lighter and narrower than
+    // YaHei on Windows); otherwise fall back to the system face as before.
+    let mut installed = installed;
+    if let Some(index) = installed.iter().position(|name| name == "NativeNoto") {
+        chain.retain(|name| name != "NativeNoto");
+        chain.insert(0, installed.remove(index));
+    }
     chain.extend(installed);
     // Keep egui's actual configured families; bundled fonts can differ by build.
     fonts.families.entry(FontFamily::Proportional).or_default().splice(0..0, chain.clone());

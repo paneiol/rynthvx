@@ -81,7 +81,7 @@ fn section(ui: &mut eframe::egui::Ui, title: &str, content: impl FnOnce(&mut efr
     Frame::new().inner_margin(16).show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.spacing_mut().item_spacing.y = 10.0;
-        CollapsingHeader::new(RichText::new(title).font(crate::ui::theme::section_title_font()))
+        CollapsingHeader::new(crate::ui::theme::section_heading(title))
             .default_open(true)
             .show_unindented(ui, content);
     });

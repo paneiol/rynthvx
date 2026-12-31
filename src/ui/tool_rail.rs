@@ -33,6 +33,7 @@ fn show(app: &mut App, ui: &mut Ui) -> Response {
     );
     let mut content = child(ui, content_rect, "rail-content");
     content.spacing_mut().item_spacing.y = 12.0;
+    let accent = super::track_color::TrackColors::new(app.editor.current_track()).accent;
     let instrument = app.editor.current_track().is_instrument();
     let panels: &[_] = if instrument {
         &[
@@ -62,6 +63,7 @@ fn show(app: &mut App, ui: &mut Ui) -> Response {
                     },
                 )
                 .control_hint(panel_hint(panel, instrument))
+                .flat_selected(accent)
                 .selected(if instrument && panel == Column::Dictionary {
                     app.instrument_mixer && !app.settings
                 } else {
@@ -79,11 +81,9 @@ fn show(app: &mut App, ui: &mut Ui) -> Response {
     }
 
     if !instrument {
-        let mut lab =
-            button(Icon::Retake, crate::i18n::t("VOICE_LAB")).selected(app.voice_finetuning.open);
-        if app.voice_finetuning.open {
-            lab = lab.background(crate::ui::theme::accent(ui).gamma_multiply(0.58));
-        }
+        let lab = button(Icon::Retake, crate::i18n::t("VOICE_LAB"))
+            .flat_selected(accent)
+            .selected(app.voice_finetuning.open);
         if content
             .add_enabled(app.rocoflex.provider.is_some(), lab)
             .on_disabled_hover_text(crate::i18n::t("ROCOFLEX_UNAVAILABLE"))

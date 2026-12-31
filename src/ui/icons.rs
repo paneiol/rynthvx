@@ -178,6 +178,9 @@ pub struct IconButton {
     shared_background: bool,
     background: Option<Color32>,
     tint: Option<Color32>,
+    /// When selected, draw the icon in this colour on a plain background instead
+    /// of a filled box (the SV2-style rail tabs).
+    flat_selected: Option<Color32>,
     hint: Option<super::control_hints::Hint>,
 }
 impl IconButton {
@@ -192,8 +195,14 @@ impl IconButton {
             shared_background: false,
             background: None,
             tint: None,
+            flat_selected: None,
             hint: None,
         }
+    }
+    /// Selected: accent-coloured icon, no background box or hover plate.
+    pub fn flat_selected(mut self, color: Color32) -> Self {
+        self.flat_selected = Some(color);
+        self
     }
     pub fn size(mut self, size: Vec2) -> Self {
         self.size = size;
@@ -242,7 +251,8 @@ impl Widget for IconButton {
         );
         response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, enabled, self.label.as_ref()));
         let hovered = response.hovered() && enabled;
-        if (self.framed && !self.shared_background) || self.selected || hovered {
+        let flat = self.flat_selected.is_some();
+        if !flat && ((self.framed && !self.shared_background) || self.selected || hovered) {
             let fill = if self.selected || response.is_pointer_button_down_on() {
                 self.background.unwrap_or(BUTTON_ACTIVE())
             } else if hovered {
@@ -255,12 +265,20 @@ impl Widget for IconButton {
         if self.selected && let Some(color) = self.tint {
             ui.painter().rect_stroke(rect, CONTROL_RADIUS, Stroke::new(1.0, color), StrokeKind::Inside);
         }
-        let tint = self.tint.unwrap_or_else(|| if self.selected {
-            TEXT()
-        } else if self.framed {
-            ICON_TOOL()
-        } else {
-            MUTED()
+        let tint = self.tint.unwrap_or_else(|| {
+            if self.selected && let Some(color) = self.flat_selected {
+                if hovered || response.is_pointer_button_down_on() {
+                    color.lerp_to_gamma(Color32::WHITE, 0.25)
+                } else {
+                    color
+                }
+            } else if self.selected {
+                TEXT()
+            } else if self.framed {
+                ICON_TOOL()
+            } else {
+                MUTED()
+            }
         });
         let tint = if enabled {
             tint

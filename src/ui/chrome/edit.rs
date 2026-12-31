@@ -131,7 +131,7 @@ fn focused_group_targets(app: &App) -> Vec<crate::model::EntityId> {
     }
 }
 
-pub(super) fn notes_selected(app: &App) -> bool {
+pub(crate) fn notes_selected(app: &App) -> bool {
     !app.editor.track_focus
         && !app.editor.group_focus
         && !anchors(app)
@@ -140,7 +140,7 @@ pub(super) fn notes_selected(app: &App) -> bool {
         && !app.editor.selected.is_empty()
 }
 
-pub(super) fn vocal_notes_selected(app: &App) -> bool {
+pub(crate) fn vocal_notes_selected(app: &App) -> bool {
     !app.editor.current_track().is_instrument() && notes_selected(app)
 }
 

@@ -183,6 +183,21 @@ fn paint(app: &App, ui: &Ui, rect: Rect, value: &Value) {
         }
         let point = position(rect, size, coordinates(room)).clamp(area.min, area.max);
         let color = TrackColors::new(track).accent;
+        // One smaller dot per unison singer, laid out around the group centre.
+        // Offsets are fixed, so dragging the main dot moves the whole group.
+        let unison = crate::synthesis::unison::UnisonSettings::from_voice(track.main_ref.extra.get("voice")).unwrap_or_default();
+        if unison.count > 1 {
+            let columns = (unison.count as f32).sqrt().ceil() as usize;
+            let rows = unison.count.div_ceil(columns);
+            for member in 0..unison.count {
+                let (row, column) = (member / columns, member % columns);
+                let in_row = if row + 1 == rows { unison.count - row * columns } else { columns };
+                let dx = (column as f32 - (in_row - 1) as f32 * 0.5) * unison.spacing;
+                let dy = (row as f32 - (rows - 1) as f32 * 0.5) * unison.spacing * 0.5;
+                let member_point = (point + vec2(dx, -dy) * rect.width() / size).clamp(area.min, area.max);
+                painter.circle_filled(member_point, if selected { 3.0 } else { 2.0 }, if selected { color } else { color.gamma_multiply(0.6) });
+            }
+        }
         painter.circle_filled(
             point,
             if selected { 6.0 } else { 4.0 },

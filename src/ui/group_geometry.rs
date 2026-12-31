@@ -16,6 +16,20 @@ pub fn group_rect(reference: &GroupRef, canvas: Rect, view: &Viewport) -> Rect {
 pub fn clip_rect(reference: &GroupRef, canvas: Rect, view: &Viewport) -> Rect {
     group_rect(reference, canvas, view).intersect(canvas)
 }
+static NOTE_THICKNESS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// Sets the fraction of a piano row filled by a note body. Called once per frame.
+pub fn set_note_thickness(thickness: f32) {
+    NOTE_THICKNESS.store(thickness.to_bits(), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Empty space above and below a note body, in points.
+pub fn note_inset(row_height: f32) -> f32 {
+    let bits = NOTE_THICKNESS.load(std::sync::atomic::Ordering::Relaxed);
+    let thickness = if bits == 0 { 0.88 } else { f32::from_bits(bits) };
+    row_height * (1.0 - thickness.clamp(0.5, 1.0)) / 2.0
+}
+
 pub fn visible_note_rect(
     note: &Note,
     reference: &GroupRef,
@@ -26,9 +40,10 @@ pub fn visible_note_rect(
 ) -> Option<Rect> {
     let (start, end) = reference.note_range(note)?;
     let y = canvas.top() + (top_pitch - (note.pitch + reference.pitch_offset) as f32) * row_height;
+    let inset = note_inset(row_height);
     let rect = Rect::from_min_max(
-        pos2(x_at(canvas, view, beats(start)), y + 1.0),
-        pos2(x_at(canvas, view, beats(end)), y + row_height - 1.0),
+        pos2(x_at(canvas, view, beats(start)), y + inset),
+        pos2(x_at(canvas, view, beats(end)), y + row_height - inset),
     )
     .intersect(canvas);
     (rect.is_positive()).then_some(rect)

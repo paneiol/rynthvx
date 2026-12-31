@@ -306,6 +306,29 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
             app.preferences.background_transparency = percent / 100.0;
         }
     });
+    row(ui, crate::i18n::t("Note Thickness"), |ui| {
+        let mut percent = app.preferences.editor.note_thickness * 100.0;
+        if crate::ui::slider::value(
+            ui,
+            "note-thickness",
+            &mut percent,
+            50.0,
+            100.0,
+            88.0,
+            10.0,
+            "%",
+        )
+        .changed()
+        {
+            app.preferences.editor.note_thickness = percent / 100.0;
+        }
+    });
+    row(ui, crate::i18n::t("Piano Key Radius"), |ui| {
+        let mut radius = app.preferences.editor.key_radius;
+        if crate::ui::slider::value(ui, "key-radius", &mut radius, 0.0, 8.0, 2.0, 1.0, " px").changed() {
+            app.preferences.editor.key_radius = radius.round().clamp(0.0, 8.0);
+        }
+    });
 }
 fn choose<T: PartialEq + Clone>(ui: &mut Ui, id: &str, value: &mut T, options: &[(T, &str)]) {
     let text = options
