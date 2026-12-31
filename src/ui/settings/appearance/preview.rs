@@ -69,7 +69,8 @@ pub(super) fn paint(painter: &Painter, rect: Rect, palette: Palette) {
     for beat in 0..16 {
         let x = keys.right() + (roll.right() - keys.right()) * beat as f32 / 16.0;
         let color = if beat % 4 == 0 { t.bar_line } else { t.beat_line };
-        painter.vline(x, roll.y_range(), Stroke::new(if beat % 4 == 0 { 1.0 } else { 0.5 }, color));
+        // Same thickness for bars, beats and subdivisions, as in the editor grid.
+        painter.vline(x, roll.y_range(), Stroke::new(1.0, color));
     }
     let lane_width = roll.right() - keys.right();
     for (start, length, row) in [(0.06, 0.16, 6), (0.25, 0.1, 4), (0.37, 0.2, 5), (0.6, 0.12, 3), (0.75, 0.18, 7)] {

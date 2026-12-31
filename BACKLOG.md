@@ -202,7 +202,7 @@ Status: `[ ]` open, `[~]` in progress / awaiting verification, `[x]` done,
   message instead of repeating the error.
 - Log each failure once per backoff step, not on every attempt.
 
-### A14. iOS CI build failed after the v1.5.0 merge `[~]` (causes fixed, awaiting CI run)
+### A14. iOS CI build failed after the v1.5.0 merge `[x]` (fixed; iOS CI run 52955398520 passed all build and simulator steps)
 - The first iOS CI run on `merge/upstream-1.5.0` (run 52882730232) failed to
   compile. All 48 errors came from four things:
   - `anyhow`, `roxmltree` and `serde-saphyr` were moved into the
@@ -216,6 +216,10 @@ Status: `[ ]` open, `[~]` in progress / awaiting verification, `[x]` done,
   - `ui/theme/fonts.rs` applied `?` to `native::load(fonts)`, which returns the
     installed face names. It now inserts those names at the front of the
     Proportional/Monospace fallback chains (what the desktop helper did).
+- Verified by CI on `merge/upstream-1.5.0`: ios-check steps 7-15 (simulator
+  check, synth, identity selftest, smoke test, app shell build and launch in
+  Simulator) succeeded, ios-device (unsigned Release device app, IPA upload)
+  succeeded, and the Windows build succeeded.
 
 ## B. Features
 
