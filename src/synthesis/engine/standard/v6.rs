@@ -61,6 +61,23 @@ fn normalize_lyric(lyric:&str)->String {
     lyric.to_owned()
 }
 
+/// Japanese has no `l`: V6's Japanese table only knows the `r` row, so an
+/// ASCII `la`/`li`/`lu`/`le`/`lo`/`ly*` lyric is read as `ra`/`ri`/... (case kept),
+/// matching what the VOCALOID7 path already does.
+fn normalize_ja_lyric(lyric:String)->String {
+    if !lyric.is_ascii() {return lyric;}
+    // A lone consonant ("t", "k", ...) has no Japanese reading; render it as a
+    // rest instead of failing the whole phrase.
+    if lyric.len()==1 && lyric.as_bytes()[0].is_ascii_alphabetic() && !matches!(lyric.to_ascii_lowercase().as_str(),"a"|"e"|"i"|"o"|"u"|"m"|"n"|"r") {return "R".to_owned();}
+    let mut chars=lyric.chars();
+    let (Some(first),Some(second))=(chars.next(),chars.next()) else {return lyric;};
+    if matches!(first,'l'|'L') && matches!(second.to_ascii_lowercase(),'a'|'i'|'u'|'e'|'o'|'y') {
+        let r=if first=='L' {'R'} else {'r'};
+        return format!("{r}{}",&lyric[1..]);
+    }
+    lyric
+}
+
 fn is_muted(note:&NoteInput)->bool {note.attributes.get("muted").and_then(serde_json::Value::as_bool)==Some(true)}
 
 fn span(input:&OwnerInput,note:&NoteInput)->(f64,f64) {
@@ -137,7 +154,10 @@ impl Vocaloid6Renderer {
             let pitch=note.pitch.checked_add(input.pitch_offset).filter(|pitch|(0..=127).contains(pitch))
                 .ok_or_else(||VoiceError::new("VOCALOID6 note pitch exceeds the supported MIDI range"))?;
             let phonemes=note.phonemes.trim();
-            let lyric=if phonemes.is_empty() {normalize_lyric(&note.lyrics)} else {note.lyrics.trim().to_owned()};
+            let lyric=if phonemes.is_empty() {
+                let lyric=normalize_lyric(&note.lyrics);
+                if language==0 {normalize_ja_lyric(lyric)} else {lyric}
+            } else {note.lyrics.trim().to_owned()};
             placed.push(Placed {id:note.id,tick,duration:stop-tick,pitch,lyric,phonemes:phonemes.to_owned()});
         }
         if placed.is_empty() {return Err(VoiceError::new("VOCALOID6 phrase has no renderable notes"));}
@@ -227,5 +247,15 @@ mod tests {
         assert_eq!(normalize_lyric("R"),"R");
         assert_eq!(normalize_lyric("..."),"a");
         assert_eq!(normalize_lyric("?"),"a");
+        assert_eq!(normalize_ja_lyric("la".into()),"ra");
+        assert_eq!(normalize_ja_lyric("La".into()),"Ra");
+        assert_eq!(normalize_ja_lyric("lya".into()),"rya");
+        assert_eq!(normalize_ja_lyric("ltu".into()),"ltu");
+        assert_eq!(normalize_ja_lyric("t".into()),"R");
+        assert_eq!(normalize_ja_lyric("T".into()),"R");
+        assert_eq!(normalize_ja_lyric("m".into()),"m");
+        assert_eq!(normalize_ja_lyric("a".into()),"a");
+        assert_eq!(normalize_ja_lyric("R".into()),"R");
+        assert_eq!(normalize_ja_lyric("\u{3042}".into()),"\u{3042}");
     }
 }

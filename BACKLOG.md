@@ -117,15 +117,23 @@ Status: `[ ]` open, `[~]` in progress / awaiting verification, `[x]` done,
 - Investigate the language/phoneme mapping for V6 and V7 banks.
 - See `docs/VOCALOID6_ENGINE.md` and `docs/VOCALOID7_SPIKE.md`.
 
-### A7. V6: "la" does not render `[ ]`
+### A7. V6: "la" does not render `[~]` ("la" and lone consonants implemented, awaiting device check)
 - Exact error (Adachi Rei V6 for VOCALOID): `Note group synthesis failed: VOCALOID6:
   Note 45 ("t"): V6 cannot phonemize "t" in language 0.` The user reports the same
   error for every V6 voicebank and for "la".
 - Likely the same root cause as A6 (no English in V6): the lyric is sent to the V6
   G2P as language 0 and the English-style phoneme is rejected.
-- Next steps: check which language id 0 maps to in the V6 engine, why the note's
-  lyric reaches the G2P as `t`, and whether the V6 phoneme set has an equivalent
-  for it. Fix together with A6.
+- Findings: the V6 `ROMAJI` table has no "la" and no lone "t"; a non-blank phoneme
+  hint bypasses the table. V7 already mapped `l` to `r` before a/i/u/e/o/y for ASCII
+  lyrics (`normalize_ja_lyric` in `standard/v7.rs`).
+- Fix (done): `standard/v6.rs` now has the same `normalize_ja_lyric` (language 0,
+  empty phoneme hint), so "la" becomes "ra". Unit-tested
+  (`continuation_lyrics_become_engine_plus_notes`).
+- Lone "t" (decided with the user: silent skip): in language 0 with no phoneme hint,
+  a single ASCII consonant other than m/n/r is rendered as a rest (`R`) in both
+  `standard/v6.rs` and `standard/v7.rs` instead of failing (V6) or showing no phones
+  (V7). Proper English pronunciation stays with A6.
+- Verify on device: "la" and "t" on a V6 bank and on a V7 bank.
 
 ### A8. Cannot scroll in the tracks menu on iOS `[ ]` (ScrollArea fix did not work on device; still cannot scroll)
 - "Really annoying." Touch scrolling is blocked in the tracks menu.
@@ -359,7 +367,7 @@ Status: `[ ]` open, `[~]` in progress / awaiting verification, `[x]` done,
   row) because notes taller than a row would overlap neighbouring pitches,
   unlike SV2.
 
-### B9. Room Sound unison dots overlap `[~]` (implemented on `merge/upstream-1.5.0`, not yet seen in the app)
+### B9. Room Sound unison dots overlap `[x]` (verified on Windows, commit `4d6ccbd`)
 - User screenshot: the unison markers in the Room Sound diagram piled up into
   one blob (one large dot with a ring plus smaller dots stacked on it), while
   SV2 shows four equal dots in a horizontal row.
@@ -376,7 +384,7 @@ Status: `[ ]` open, `[~]` in progress / awaiting verification, `[x]` done,
   clamped as one unit at room edges (per-dot clamping would bunch dots at the
   border) and the drag target covers the whole row.
 
-### B10. Custom track color `[~]` (implemented on `merge/upstream-1.5.0`, not yet seen in the app)
+### B10. Custom track color `[x]` (verified on Windows, commit `4d6ccbd`)
 - User asked whether custom track colors exist: the track menu only offered the
   fixed 12-swatch palette under "Track Color" (bottom of the track header
   right-click menu), no way to pick any other colour.
@@ -385,6 +393,22 @@ Status: `[ ]` open, `[~]` in progress / awaiting verification, `[x]` done,
   colour on the track live and leaves a single "Change Track Color" undo entry
   when released (`Editor::preview_track_color` / `finish_track_color`); typed
   values commit immediately. Palette clicks still apply and close the menu.
+
+### B11. Make SV2 rendering better `[ ]`
+- Generic item: improve the quality of SV2 (Synthesizer V Studio 2) voicebank
+  rendering in RynthVX. No specific symptom has been named yet.
+- Needs clarification before work starts: what sounds worse than SV2 itself (timbre,
+  pitch, timing, pronunciation, vibrato, unison/choir, speed), with which voicebanks,
+  and a sample project plus an SV2 render to compare against.
+
+### B12. GPU rendering `[ ]`
+- Scope (clarified): GPU-accelerated voice synthesis, meaning model inference for
+  SV1/SV2/V6 banks and possibly instrument rendering. The UI is already drawn on the GPU
+  (egui), so UI drawing is out of scope.
+- Still to clarify: which targets matter (Windows, iPad/Metal) and which GPUs; whether
+  the goal is faster renders, real-time playback, or both.
+- Related: A1 (iOS memory limit) and A4 (render cache), since GPU inference changes
+  where model weights live and how much memory is used.
 
 ## C. Features already in PLAN.md (not yet done)
 

@@ -102,6 +102,33 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
         crate::ui::fill_lyrics::open(app);
         ui.close();
     }
+    let vocal = crate::ui::chrome::edit::vocal_notes_selected(app);
+    if !app.editor.current_track().is_instrument() {
+        if ui
+            .add_enabled(
+                vocal,
+                Button::new(crate::i18n::t("Shift Lyrics to the Right"))
+                    .shortcut_text(crate::ui::chrome::shortcut_text("Ctrl+Shift+→")),
+            )
+            .clicked()
+        {
+            app.commit_lyric();
+            app.editor.shift_lyrics(1);
+            ui.close();
+        }
+        if ui
+            .add_enabled(
+                vocal,
+                Button::new(crate::i18n::t("Shift Lyrics to the Left"))
+                    .shortcut_text(crate::ui::chrome::shortcut_text("Ctrl+Shift+←")),
+            )
+            .clicked()
+        {
+            app.commit_lyric();
+            app.editor.shift_lyrics(-1);
+            ui.close();
+        }
+    }
     let mute_text = if app.editor.selected_notes_all_muted() {
         crate::i18n::t("Unmute Note")
     } else {
@@ -121,7 +148,6 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
             ui.close();
         }
     }
-    let vocal = crate::ui::chrome::edit::vocal_notes_selected(app);
     let notes = crate::ui::chrome::edit::notes_selected(app);
     ui.menu_button(crate::i18n::t("Reset"), |ui| {
         if ui

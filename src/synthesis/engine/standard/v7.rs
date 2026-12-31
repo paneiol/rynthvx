@@ -54,6 +54,9 @@ fn long_o_lyric(lyric:&str,phonemes:&str)->String {
 /// Map `l` before vowels/y to `r` in Japanese ASCII romaji so defaults like `"la"` phonemize.
 fn normalize_ja_lyric(lyric:&str,phonemes:&str)->String {
     if !phonemes.is_empty() || !lyric.is_ascii() {return lyric.to_owned();}
+    // A lone consonant ("t", "k", ...) has no Japanese reading; render it as a
+    // rest instead of producing a note without phones.
+    if lyric.len()==1 && lyric.as_bytes()[0].is_ascii_alphabetic() && !matches!(lyric.to_ascii_lowercase().as_str(),"a"|"e"|"i"|"o"|"u"|"m"|"n"|"r") {return "R".to_owned();}
     let bytes=lyric.as_bytes();
     let mut out=String::with_capacity(lyric.len());
     for (i,&b) in bytes.iter().enumerate() {
