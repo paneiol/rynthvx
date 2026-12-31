@@ -174,8 +174,9 @@ Status: `[ ]` open, `[~]` in progress / awaiting verification, `[x]` done,
 - Fix for the user: point the "R3 AI 2 (<204b1)" phoneme data folder at `clf-data`
   (`synthesis/settings/phoneme_data.rs`). `--phone-routing` on 202 with `clf-data`
   already succeeded.
-- Possible product improvement: a clearer error message that names the missing
-  file and the folder to change.
+- Done: `load_original()` in `src/model/phoneme_catalog.rs` now reports
+  "Missing phoneme tables (e.g. japanese-romaji-phones.txt) in {folder}" and
+  hints at `clf-data`. `cargo check --lib` passes; not yet seen in the app.
 - Korean stays unsupported in 202.
 
 ### A11. Splitting/pronunciation differs between old (2 parts) and rebuilt (3 parts) `[x]` (not a bug; closed by user, no action)

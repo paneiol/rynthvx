@@ -108,7 +108,14 @@ impl PhonemeCatalog {
                 entries.push(PhonemeEntry{language:Some(language),symbol:fields[0].into(),xsampa:fields[0].into(),category:fields[1].into(),example:fields[2..].join(" ")});
             }
         }
-        if entries.is_empty(){return Err("No supported phoneme table in the selected directory".into());}
+        if entries.is_empty(){
+            let hint = if directory.join("phoneme-table.tsv").is_file() {
+                " This folder only has phoneme-table.tsv (clf-data2); this voice needs the older tables, so set its phoneme folder to clf-data."
+            } else {
+                " Set this voice's phoneme folder to the clf-data folder of the matching editor version."
+            };
+            return Err(format!("Missing phoneme tables (e.g. japanese-romaji-phones.txt) in {}.{hint}", directory.display()));
+        }
         Ok(Self{entries: with_vietnamese(entries), system_symbols: false})
     }
 
