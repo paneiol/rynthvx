@@ -49,15 +49,31 @@ impl MissingWatch {
             .name("voice-folder-watch".into())
             .spawn(move || {
                 let _wake = WakeOnExit(ctx);
-                while !cancel.load(Ordering::Acquire) {
-                    if roots
+                let back = || {
+                    roots
                         .iter()
                         .any(|stored| crate::dialogs::resolve_folder(stored).is_dir())
-                    {
+                };
+                // Back off 2, 4, 8 s, then give up. A rescan (user retry or
+                // returning to the app) starts a new watch.
+                for delay in [2u64, 4, 8] {
+                    if cancel.load(Ordering::Acquire) {
+                        return;
+                    }
+                    if back() {
                         let _ = tx.send(());
                         return;
                     }
-                    thread::sleep(Duration::from_secs(2));
+                    let deadline = std::time::Instant::now() + Duration::from_secs(delay);
+                    while std::time::Instant::now() < deadline {
+                        if cancel.load(Ordering::Acquire) {
+                            return;
+                        }
+                        thread::sleep(Duration::from_millis(250));
+                    }
+                }
+                if !cancel.load(Ordering::Acquire) && back() {
+                    let _ = tx.send(());
                 }
             });
         if spawned.is_ok() {
@@ -105,6 +121,10 @@ pub struct VoiceLibrary {
     /// Watches configured voice folders that are missing so the library
     /// refreshes by itself when the disk comes back.
     missing: MissingWatch,
+    /// Folders that were missing at the last scan. Kept so that coming back
+    /// to the foreground can refresh even if the watch already gave up and
+    /// the folder returned in the meantime.
+    last_missing_roots: Vec<PathBuf>,
     /// Bumped whenever the catalog or the relevant settings change so views
     /// can cache derived data (filters, phoneme availability).
     generation: u64,
@@ -268,6 +288,7 @@ impl VoiceLibrary {
             settings_error,
             invalid_settings,
             missing: MissingWatch::new(),
+            last_missing_roots: cached_missing.clone(),
             generation: 0,
             repaint: repaint.clone(),
         };
@@ -500,6 +521,7 @@ impl VoiceLibrary {
                     self.scan = None;
                     self.catalog = Some(result.catalog);
                     self.catalog_error = result.error;
+                    self.last_missing_roots = result.missing_roots.clone();
                     self.missing.watch(result.missing_roots, self.repaint.clone());
                     self.generation = self.generation.wrapping_add(1);
                     changed = true;
@@ -543,6 +565,24 @@ impl VoiceLibrary {
             .collect();
         if !missing.is_empty() {
             self.missing.watch(missing, repaint);
+        }
+    }
+
+    /// Called when the app returns to the foreground. The folder watch gives
+    /// up after a few retries, so if a voice folder is still absent (or came
+    /// back while the app was in the background) refresh the catalog and
+    /// start a new watch. Does nothing when every folder is present.
+    pub fn resume_after_foreground(&mut self, repaint: eframe::egui::Context) {
+        if self.scan.is_some() || self.invalid_settings {
+            return;
+        }
+        let any_missing = self
+            .settings
+            .scan_roots()
+            .into_iter()
+            .any(|(_, root)| !crate::dialogs::resolve_folder(&root).is_dir());
+        if any_missing || !self.last_missing_roots.is_empty() {
+            self.refresh(repaint);
         }
     }
 }

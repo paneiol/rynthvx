@@ -309,6 +309,16 @@ static NSMutableDictionary<NSString *, NSURL *> *RynthvxAccessedFolders(void) {
     return folders;
 }
 
+// Folders whose bookmark failed to resolve and was already logged.
+static NSMutableDictionary<NSString *, NSNumber *> *RynthvxFailedFolders(void) {
+    static NSMutableDictionary<NSString *, NSNumber *> *failed;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        failed = [NSMutableDictionary dictionary];
+    });
+    return failed;
+}
+
 static NSData *RynthvxBookmarkData(NSString *path) {
     return [[NSUserDefaults standardUserDefaults] dictionaryForKey:RynthvxBookmarksKey][path];
 }
@@ -343,8 +353,22 @@ static NSURL *RynthvxOpenBookmarkedFolder(NSString *path) {
                                bookmarkDataIsStale:&stale
                                              error:&error];
     if (!url) {
-        RynthvxDialogLog(@"bookmark: cannot resolve %@: %@", path, error);
+        // Log a failure once per folder; retries stay quiet until it recovers.
+        BOOL firstFailure = NO;
+        @synchronized(RynthvxFailedFolders()) {
+            if (!RynthvxFailedFolders()[path]) {
+                RynthvxFailedFolders()[path] = @YES;
+                firstFailure = YES;
+            }
+        }
+        if (firstFailure) {
+            RynthvxDialogLog(@"bookmark: cannot resolve %@: %@ (further retries not logged)",
+                             path, error);
+        }
         return nil;
+    }
+    @synchronized(RynthvxFailedFolders()) {
+        [RynthvxFailedFolders() removeObjectForKey:path];
     }
     @synchronized(RynthvxAccessedFolders()) {
         NSURL *open = RynthvxAccessedFolders()[path];

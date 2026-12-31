@@ -91,6 +91,7 @@ pub struct Runtime {
     instruments_changed: bool,
     diagnostics: diagnostics::PipelineDiagnostics,
     plugin_host: Option<std::sync::Arc<crate::plugin::PluginHostBridge>>,
+    was_focused: bool,
 }
 
 impl Runtime {
@@ -140,6 +141,7 @@ impl Runtime {
             instruments_changed: false,
             diagnostics: Default::default(),
             plugin_host: None,
+            was_focused: true,
             repaint,
         }
     }
@@ -159,6 +161,11 @@ impl Runtime {
         if self.instruments.poll(&self.repaint, (playhead * 48000.) as i64){self.instruments_changed=true;}
         self.render_wake.begin_poll();
         self.instrumentals.poll();
+        let focused = self.repaint.input(|i| i.focused);
+        if focused && !self.was_focused {
+            self.library.resume_after_foreground(self.repaint.clone());
+        }
+        self.was_focused = focused;
         self.poll_library();
         self.poll_context_import();
         self.poll_voices();

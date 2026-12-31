@@ -201,7 +201,7 @@ Status: `[ ]` open, `[~]` in progress / awaiting verification, `[x]` done,
 - `ui/theme/fonts/cjk.rs` holds the face lookup and desktop unit tests against
   real `.ttc` collections (Yu Gothic, Microsoft YaHei); both pass.
 
-### A13. iOS: bookmark retries flood the log when the external disk is not connected `[ ]` (low priority)
+### A13. iOS: bookmark retries flood the log when the external disk is not connected `[~]` (low priority; implemented, awaiting device test)
 - With the external disk disconnected, the app retries the bookmark about every 2 s.
   Each attempt logs `-2001 "No valid file provider"`, which floods
   `rynthvx-dialogs.log`. The error itself is expected in this case (the user confirmed
@@ -210,6 +210,16 @@ Status: `[ ]` open, `[~]` in progress / awaiting verification, `[x]` done,
   user retries or the app returns to the foreground), and show one "disk not connected"
   message instead of repeating the error.
 - Log each failure once per backoff step, not on every attempt.
+- Implemented:
+  - `MissingWatch::watch` now backs off 2 s, 4 s, 8 s and then stops (this also
+    applies on desktop).
+  - `ios/RynthVX/Bridge.m` logs a failing bookmark path once until it recovers.
+    This is Objective-C and could not be built here; the iOS CI run will check it.
+  - `Runtime::resume_after_foreground` (called from `runtime.rs` when the window
+    regains focus) refreshes the catalog and restarts the watch if a folder is
+    still missing, or came back while the watch had given up. The user can also
+    retry with the voice refresh action.
+- Not tested on a device with the disk unplugged.
 
 ### A14. iOS CI build failed after the v1.5.0 merge `[x]` (fixed; iOS CI run 52955398520 passed all build and simulator steps)
 - The first iOS CI run on `merge/upstream-1.5.0` (run 52882730232) failed to
