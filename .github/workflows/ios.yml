@@ -20,6 +20,7 @@ on:
   push:
     branches:
       - feat/ios-ci-spike
+      - merge/upstream-1.5.0
     paths:
       - ".github/workflows/ios.yml"
       - "docs/IOS_PORT_PLAN.md"
