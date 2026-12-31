@@ -29,7 +29,7 @@ pub(super) fn prepare(settings:&UnisonSettings,speakers:&[Speaker])->Result<Seat
     Ok(SeatingPlan {part,rows:rows(size),speakers:selected,first,count:settings.count})
 }
 
-fn rows(count:usize)->Vec<Vec<usize>> {
+pub(super) fn rows(count:usize)->Vec<Vec<usize>> {
     let counts:Vec<usize>=if count<=16 {ROWS[count].into_iter().filter(|&n|n>0).collect()}
         else{vec![count]};
     if counts.len()==1 {return vec![(0..count).collect()]}

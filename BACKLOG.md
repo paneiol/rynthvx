@@ -359,6 +359,33 @@ Status: `[ ]` open, `[~]` in progress / awaiting verification, `[x]` done,
   row) because notes taller than a row would overlap neighbouring pitches,
   unlike SV2.
 
+### B9. Room Sound unison dots overlap `[~]` (implemented on `merge/upstream-1.5.0`, not yet seen in the app)
+- User screenshot: the unison markers in the Room Sound diagram piled up into
+  one blob (one large dot with a ring plus smaller dots stacked on it), while
+  SV2 shows four equal dots in a horizontal row.
+- Cause: the first implementation drew `count` small dots on a square-ish grid
+  (2x2 for four singers) scaled by metres-per-pixel, on top of the big 6 px
+  centre dot, so everything overlapped.
+- Fix (`ui/instruments/effects/room/view.rs`, `synthesis/unison.rs::seat_offsets`):
+  one equal 4 px dot per singer (3.5 px for non-selected tracks), laid out with
+  the voice panel's seating diagram: one horizontal row up to 8 singers at
+  `spacing * 16 px / 0.7` per step, choir rows from 9 up at 18 px row spacing,
+  and cropped unison sections (`full_size`/`center`) keeping their seats inside
+  the full choir rows. The big centre dot and selection ring stay only for a
+  single singer; a unison group has no extra centre dot. The whole group is
+  clamped as one unit at room edges (per-dot clamping would bunch dots at the
+  border) and the drag target covers the whole row.
+
+### B10. Custom track color `[~]` (implemented on `merge/upstream-1.5.0`, not yet seen in the app)
+- User asked whether custom track colors exist: the track menu only offered the
+  fixed 12-swatch palette under "Track Color" (bottom of the track header
+  right-click menu), no way to pick any other colour.
+- Add a "Custom Color" submenu after the palette swatches with a full HSV/RGB
+  picker (`egui::widgets::color_picker`). Dragging the picker previews the new
+  colour on the track live and leaves a single "Change Track Color" undo entry
+  when released (`Editor::preview_track_color` / `finish_track_color`); typed
+  values commit immediately. Palette clicks still apply and close the menu.
+
 ## C. Features already in PLAN.md (not yet done)
 
 | Item | PLAN.md section | State |

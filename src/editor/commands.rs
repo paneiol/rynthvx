@@ -92,6 +92,13 @@ impl Editor {
         self.finish();
     }
     pub fn set_track_color(&mut self, id: EntityId, color: TrackColor) {
+        self.preview_track_color(id, color);
+        self.finish_track_color();
+    }
+    /// Applies a track colour without closing the undo entry, so dragging through
+    /// colours in the custom picker previews live and leaves one history entry.
+    /// Call `finish_track_color` when the drag ends.
+    pub fn preview_track_color(&mut self, id: EntityId, color: TrackColor) {
         let targets = self.track_edit_targets(id);
         if !self.project.tracks.iter().any(|track| targets.contains(&track.id) && track.disp_color != color) {
             return;
@@ -100,6 +107,9 @@ impl Editor {
         for track in &mut self.project.tracks {
             if targets.contains(&track.id) { track.disp_color = color; }
         }
+    }
+    /// Closes the undo entry started by `preview_track_color`.
+    pub fn finish_track_color(&mut self) {
         self.finish();
     }
     pub fn set_lyric(&mut self, id: EntityId, lyric: String) {

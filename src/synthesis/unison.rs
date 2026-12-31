@@ -75,6 +75,39 @@ impl UnisonSettings {
         seating::prepare(self,speakers)
     }
 
+    /// Offsets of the active singers' seats in the choir seating layout, in
+    /// seating-diagram units: `x` is the column offset from the row centre in
+    /// steps of `spacing * 16 / 0.7` px, `y` is the row index from the bottom
+    /// row (rows are 18 px apart). Mirrors the layout in `seating::prepare`,
+    /// including cropped sections (`full_size`/`center`) that keep their seats
+    /// inside the full choir rows. The room view draws one dot per offset, so
+    /// the dots never pile up on one another.
+    pub fn seat_offsets(&self) -> Vec<(f32, f32)> {
+        let count = self.count.max(1);
+        let cropped = self.full_size >= self.count && self.full_size > 0 && self.center >= 0;
+        let size = if cropped { self.full_size } else { count };
+        let rows = seating::rows(size);
+        let first = if cropped {
+            (i64::from(self.center) - (self.count as i64 + 1) / 2)
+                .clamp(0, (size - self.count) as i64) as usize
+        } else {
+            0
+        };
+        let end = first + count;
+        let row_count = rows.len();
+        let mut offsets = Vec::with_capacity(count);
+        for (row, columns) in rows.iter().enumerate() {
+            for (column, &index) in columns.iter().enumerate() {
+                if (first..end).contains(&index) {
+                    let x = column as f32 - (columns.len() as f32 - 1.0) * 0.5;
+                    let y = row as f32 - (row_count as f32 - 1.0) * 0.5;
+                    offsets.push((x, y));
+                }
+            }
+        }
+        offsets
+    }
+
     pub fn member_phrase(&self, phrase: &PreparedPhrase, index: usize) -> Result<PreparedPhrase> {
         self.member_phrase_at(phrase, index, index)
     }
@@ -109,6 +142,34 @@ fn invalid(key:&str)->VoiceError {VoiceError::new(format!("Invalid unison parame
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn seat_offsets_match_the_choir_layout() {
+        let layout = |count, full_size, center| {
+            UnisonSettings { count, full_size, center, ..UnisonSettings::default() }.seat_offsets()
+        };
+        let single_row = |n: usize| -> Vec<(f32, f32)> {
+            (0..n).map(|i| (i as f32 - (n as f32 - 1.0) * 0.5, 0.0)).collect()
+        };
+        assert_eq!(layout(1, 0, 0), vec![(0.0, 0.0)]);
+        assert_eq!(layout(4, 0, 0), single_row(4));
+        assert_eq!(layout(8, 0, 0), single_row(8));
+        // 9 singers wrap into the two choir rows [4, 5].
+        let nine = layout(9, 0, 0);
+        assert_eq!(nine.len(), 9);
+        // Row 0 (4 seats) is the bottom row, row 1 (5 seats) the top row.
+        assert_eq!(nine.iter().filter(|(_, y)| *y < 0.0).count(), 4);
+        assert_eq!(nine.iter().filter(|(_, y)| *y > 0.0).count(), 5);
+        assert_eq!(nine.iter().filter(|(_, y)| *y == 0.0).count(), 0);
+        assert_eq!(layout(16, 0, 0).len(), 16);
+        // A cropped section of a 16-singer choir keeps its seats inside the
+        // three choir rows instead of collapsing into one row.
+        let section = layout(4, 16, 8);
+        assert_eq!(section.len(), 4);
+        assert!(section.iter().any(|(_, y)| *y < 0.0));
+        assert!(section.iter().any(|(_, y)| *y == 0.0));
+        assert!(section.iter().any(|(_, y)| *y > 0.0));
+    }
 
     #[test]
     fn cropped_split_unison_preserves_seating_offset_and_seed() {

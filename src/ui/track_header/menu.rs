@@ -82,9 +82,20 @@ fn contents(app: &mut App, ui: &mut Ui, track: &Track) {
         ui.close();
     }
     ui.separator();
-    if let Some(color) = ui::track_color::picker(ui, track.disp_color) {
+    if let Some(pick) = ui::track_color::picker(ui, track.disp_color) {
         app.commit_lyric();
-        app.editor.set_track_color(track.id, color);
-        ui.close();
+        match pick {
+            ui::track_color::Pick::Set { color, close } => {
+                app.editor.preview_track_color(track.id, color);
+                app.editor.finish_track_color();
+                if close {
+                    ui.close();
+                }
+            }
+            ui::track_color::Pick::Preview(color) => {
+                app.editor.preview_track_color(track.id, color);
+            }
+            ui::track_color::Pick::Commit => app.editor.finish_track_color(),
+        }
     }
 }
