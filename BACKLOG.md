@@ -395,11 +395,17 @@ Status: `[ ]` open, `[~]` in progress / awaiting verification, `[x]` done,
   values commit immediately. Palette clicks still apply and close the menu.
 
 ### B11. Make SV2 rendering better `[ ]`
-- Generic item: improve the quality of SV2 (Synthesizer V Studio 2) voicebank
-  rendering in RynthVX. No specific symptom has been named yet.
-- Needs clarification before work starts: what sounds worse than SV2 itself (timbre,
-  pitch, timing, pronunciation, vibrato, unison/choir, speed), with which voicebanks,
-  and a sample project plus an SV2 render to compare against.
+- Improve the quality of SV2 (Synthesizer V Studio 2) voicebank rendering in RynthVX.
+- Symptom (reported): the pitch sometimes sounds wrong, and worse than real SV2. It shows
+  up mainly on short notes, and on notes that sit a little distant from each other
+  (small gaps / larger pitch jumps between neighbouring notes). Real SV2 renders these
+  better.
+- Likely areas to look at: pitch curve generation and transitions between notes, handling
+  of short notes, and gaps between notes (compare against how SV2 builds its pitch
+  trajectory).
+- Still needed to start: which voicebanks show it, and a sample project plus the real SV2
+  render of the same notes to compare against. Other aspects (timbre, timing,
+  pronunciation, vibrato, unison/choir, speed) have not been reported as problems.
 
 ### B12. GPU rendering `[ ]`
 - Scope (clarified): GPU-accelerated voice synthesis, meaning model inference for
