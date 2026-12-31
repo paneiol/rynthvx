@@ -41,7 +41,7 @@ pub(in crate::ui::piano) fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         ui.ctx().data_mut(|data| data.remove::<ZoomDrag>(drag_id));
     }
     if response.double_clicked() {
-        selected = 1.0;
+        selected = super::level(super::DEFAULT_ROW_HEIGHT);
     }
     if enabled
         && response.contains_pointer()

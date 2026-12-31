@@ -9,7 +9,11 @@ use eframe::egui::*;
 
 pub(crate) const MIN_ROW_HEIGHT: f32 = 18.0;
 pub(crate) const MAX_ROW_HEIGHT: f32 = 116.0;
-pub(crate) const DEFAULT_ROW_HEIGHT: f32 = MIN_ROW_HEIGHT;
+/// SV2's default piano row is 36 px on a 1.5x display, i.e. 24 logical px
+/// (zoom level 4 in the `16 + 2 * level` mapping below). The old default sat
+/// at the minimum (18 logical px), so even a note filling 100% of its row
+/// looked thinner than SV2's. Users can still zoom out to `MIN_ROW_HEIGHT`.
+pub(crate) const DEFAULT_ROW_HEIGHT: f32 = 24.0;
 
 #[derive(Clone, Copy)]
 struct ZoomDrag {
@@ -68,4 +72,17 @@ pub(super) fn clamp_view(view: &mut ViewState, height: f32) {
     view.top_pitch = view
         .top_pitch
         .clamp(minimum_top(height, view.row_height), 127.0);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_row_height_matches_sv2_rows() {
+        // 24 logical px = 36 px on a 1.5x display, the row size in SV2's default view.
+        assert_eq!(DEFAULT_ROW_HEIGHT, 24.0);
+        assert!((MIN_ROW_HEIGHT..=MAX_ROW_HEIGHT).contains(&DEFAULT_ROW_HEIGHT));
+        assert_eq!(level(DEFAULT_ROW_HEIGHT), 4.0);
+    }
 }

@@ -347,6 +347,17 @@ Status: `[ ]` open, `[~]` in progress / awaiting verification, `[x]` done,
     physical each; RynthVX subdivisions were 0.75 pt and rendered as a blurrier
     3 px line next to 1.0 pt beats. `timeline::drawing::grid` now uses
     `Stroke::new(1.0, ...)` for both bar/beat and subdivision lines.
+- Follow-up from the user after trying the 100% default: "100% is still not
+  enough (or at least the 100% of the previous build)". At 100% the note already
+  fills its row, so the remaining difference was the row height itself:
+  RynthVX's default vertical zoom was the minimum, `DEFAULT_ROW_HEIGHT = 18`
+  logical px (27 physical px in the 1920x1080 screenshot at 1.5x), while SV2's
+  default rows/notes measure 36 physical px (24 logical px). `DEFAULT_ROW_HEIGHT`
+  is now 24 logical px (zoom level 4 on the vertical zoom control); the minimum
+  stays 18 px for zooming out, and double-clicking the zoom control resets to
+  the new default instead of level 1. Thickness stays capped at 100% (the full
+  row) because notes taller than a row would overlap neighbouring pitches,
+  unlike SV2.
 
 ## C. Features already in PLAN.md (not yet done)
 
