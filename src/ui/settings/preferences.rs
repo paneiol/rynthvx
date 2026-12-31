@@ -203,6 +203,15 @@ impl Preferences {
         } else {
             1.0
         };
+        // The first build with Note Thickness shipped 88% as its default; treat
+        // that saved value as the new full-row default (SV2 fills the row).
+        if (value.editor.note_thickness - 0.88).abs() < 1e-4 {
+            value.editor.note_thickness = crate::ui::group_geometry::DEFAULT_NOTE_THICKNESS;
+        }
+        if !value.editor.note_thickness.is_finite() {
+            value.editor.note_thickness = crate::ui::group_geometry::DEFAULT_NOTE_THICKNESS;
+        }
+        value.editor.note_thickness = value.editor.note_thickness.clamp(0.5, 1.0);
         value.render_cache_max_gb = value.render_cache_max_gb.min(crate::synthesis::disk_cache::MAX_CACHE_GB_SLIDER);
         value.live_preview_max_notes = value.live_preview_max_notes.clamp(1, 16);
         value.live_preview_max_quarters = value.live_preview_max_quarters.clamp(1, 16);

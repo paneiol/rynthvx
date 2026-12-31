@@ -23,11 +23,20 @@ pub fn set_note_thickness(thickness: f32) {
     NOTE_THICKNESS.store(thickness.to_bits(), std::sync::atomic::Ordering::Relaxed);
 }
 
+/// Default thickness when none was set yet: the full row, as in SV2.
+pub const DEFAULT_NOTE_THICKNESS: f32 = 1.0;
+
 /// Empty space above and below a note body, in points.
 pub fn note_inset(row_height: f32) -> f32 {
     let bits = NOTE_THICKNESS.load(std::sync::atomic::Ordering::Relaxed);
-    let thickness = if bits == 0 { 0.88 } else { f32::from_bits(bits) };
+    let thickness = if bits == 0 { DEFAULT_NOTE_THICKNESS } else { f32::from_bits(bits) };
     row_height * (1.0 - thickness.clamp(0.5, 1.0)) / 2.0
+}
+
+/// Corner radius for a note body: about a sixth of its height, matching SV2's
+/// 6 px corners on a 36 px row, never below the old 2 px.
+pub fn note_corner_radius(height: f32) -> u8 {
+    (height / 6.0).round().clamp(2.0, 8.0) as u8
 }
 
 pub fn visible_note_rect(
@@ -58,4 +67,18 @@ pub fn label_rect(group: Rect, canvas: Rect, width: f32) -> Option<Rect> {
     );
     (tag.width() > 0.0 && tag.right() > canvas.left() && tag.left() < canvas.right())
         .then_some(tag)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn note_corner_radius_scales_with_height() {
+        // SV2: about 6 px corners on a 36 px note, clamped to 2-8 px.
+        assert_eq!(note_corner_radius(36.0), 6);
+        assert_eq!(note_corner_radius(12.0), 2);
+        assert_eq!(note_corner_radius(80.0), 8);
+        assert_eq!(note_corner_radius(0.0), 2);
+    }
 }

@@ -202,6 +202,21 @@ Status: `[ ]` open, `[~]` in progress / awaiting verification, `[x]` done,
   message instead of repeating the error.
 - Log each failure once per backoff step, not on every attempt.
 
+### A14. iOS CI build failed after the v1.5.0 merge `[~]` (causes fixed, awaiting CI run)
+- The first iOS CI run on `merge/upstream-1.5.0` (run 52882730232) failed to
+  compile. All 48 errors came from four things:
+  - `anyhow`, `roxmltree` and `serde-saphyr` were moved into the
+    `not(target_os = "ios")` dependency table by the merge, but the new native
+    project converter (`project_import/*`) uses them on iOS too. Moved back to
+    the normal dependencies.
+  - `ui/extract_notes.rs` called `rfd::FileDialog` directly; `rfd` has no iOS
+    backend. It now uses the shared `native_dialogs::pick_async` picker.
+  - `update::plugin::in_use()` had no iOS implementation (only Windows, Linux,
+    macOS). Added an iOS fallback returning `Ok(false)` (no VST3/ARA host).
+  - `ui/theme/fonts.rs` applied `?` to `native::load(fonts)`, which returns the
+    installed face names. It now inserts those names at the front of the
+    Proportional/Monospace fallback chains (what the desktop helper did).
+
 ## B. Features
 
 ### B1. Visible undo/redo buttons `[x]` (buttons in the transport bar; confirmed working on device)
@@ -309,6 +324,25 @@ Status: `[ ]` open, `[~]` in progress / awaiting verification, `[x]` done,
   Equalizer, Compressor, Reverb) stored in `fxParams`, and there is no top-level
   FX menu. A VST3/CLAP-style host would be a large separate feature. The user
   chose to leave it out for now.
+
+### B8. Notes and grid lines matched to SV2 `[~]` (implemented on `merge/upstream-1.5.0`, not yet seen in the app)
+- User feedback after seeing the new UI: notes are still too thin; grey beat
+  lines and dark-grey subdivision lines should have the same thickness; note
+  corners should be rounder like SV2.
+- Measured on `Screenshot 2026-12-30 235918.png` (SV2) vs
+  `Screenshot 2026-12-31 115537.png` (RynthVX):
+  - SV2 notes fill the whole 36 px row (green 764-799); RynthVX notes were 88%
+    of the row. `DEFAULT_NOTE_THICKNESS` is now `1.0` (slider default 100%); a
+    saved `note_thickness` of 0.88 from the first build with the slider is
+    migrated to 1.0 on load. The slider range is unchanged (50-100%).
+  - SV2 corners are about 6 px on a 36 px note. `group_geometry::note_corner_radius`
+    returns `height / 6` clamped to 2-8 px, used by the normal note painter and
+    the instrument (slur/tie-aware) note painter. Rap notes keep their fully
+    rounded pill shape; slur/tie corners still override per corner.
+  - SV2 draws beat lines (`#3C3A3D`/`#555357`) and subdivision lines at 2 px
+    physical each; RynthVX subdivisions were 0.75 pt and rendered as a blurrier
+    3 px line next to 1.0 pt beats. `timeline::drawing::grid` now uses
+    `Stroke::new(1.0, ...)` for both bar/beat and subdivision lines.
 
 ## C. Features already in PLAN.md (not yet done)
 

@@ -314,7 +314,7 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
             &mut percent,
             50.0,
             100.0,
-            88.0,
+            100.0,
             10.0,
             "%",
         )

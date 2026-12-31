@@ -225,7 +225,7 @@ pub fn draw_notes(app: &App, ui: &Ui, canvas: Rect, groups: &[SceneGroup]) {
             } else {
                 let radius = if note.musical_type == NoteMode::Rap.id() {
                     CornerRadius::from(r.height() / 2.0)
-                } else { CornerRadius::same(2) };
+                } else { CornerRadius::same(crate::ui::group_geometry::note_corner_radius(r.height())) };
                 painter.rect_filled(r, radius, color);
                 if auditioned {
                     painter.rect_filled(r, radius, colors.highlight.gamma_multiply(0.5));

@@ -47,8 +47,10 @@ pub fn grid(ui: &Ui, rect: Rect, view: &Viewport, time: &TimeAxis, step: f64) {
             painter.vline(
                 snap_vline_x(&painter, x_at(rect, view, beat)),
                 rect.y_range(),
+                // SV2 draws dark subdivisions, grey beats and bright bars at the
+                // same thickness; only the colour separates them.
                 Stroke::new(
-                    if whole { 1.0 } else { 0.75 },
+                    1.0,
                     if whole { BEAT_LINE() } else { SUBDIVISION_LINE() },
                 ),
             );

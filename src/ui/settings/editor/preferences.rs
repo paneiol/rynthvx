@@ -131,7 +131,7 @@ impl Default for EditorPreferences {
             snap_points_to_zero: false,
             automatic_language_detection: false,
             toolbar_position: ToolbarPosition::Top,
-            note_thickness: 0.88,
+            note_thickness: crate::ui::group_geometry::DEFAULT_NOTE_THICKNESS,
             key_radius: 2.0,
         }
     }

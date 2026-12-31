@@ -60,27 +60,28 @@ pub(super) fn paint(painter: &Painter, marks: &Marks, rect: Rect, fill: Color32,
     use eframe::egui::epaint::{CornerRadius, StrokeKind};
     use std::cmp::Ordering::{Equal, Greater, Less};
     let round = (rect.height() * 0.5).floor();
+    let base = f32::from(crate::ui::group_geometry::note_corner_radius(rect.height()));
     let clamp = |radius: f32| radius.min(rect.width() * 0.5).min(rect.height() * 0.5).round() as u8;
     let radius = CornerRadius {
         nw: clamp(match marks.incoming_slur {
             Some(Greater) => round,
             Some(Less) => 0.0,
-            Some(Equal) | None => 2.0,
+            Some(Equal) | None => base,
         }),
         ne: clamp(match marks.outgoing_direction {
             Some(Less) => round,
             Some(Greater) => 0.0,
-            Some(Equal) | None => 2.0,
+            Some(Equal) | None => base,
         }),
         se: clamp(match marks.outgoing_direction {
             Some(Greater) => round,
             Some(Less) => 0.0,
-            Some(Equal) | None => 2.0,
+            Some(Equal) | None => base,
         }),
         sw: clamp(match marks.incoming_slur {
             Some(Less) => round,
             Some(Greater) => 0.0,
-            Some(Equal) | None => 2.0,
+            Some(Equal) | None => base,
         }),
     };
     painter.rect(rect, radius, fill, stroke, StrokeKind::Inside);
