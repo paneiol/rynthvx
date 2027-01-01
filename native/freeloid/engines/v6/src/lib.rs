@@ -202,6 +202,21 @@ impl VoiceBank {
         Some(package.config.language_id)
     }
 
+    /// Every language id (0 JP, 1 EN, 4 ZH) the package's `Languages` bitmask declares.
+    /// The `v6.yaml` default language comes first so it stays the voice's default.
+    pub fn language_ids(&self) -> Vec<i32> {
+        let Some(package) = voice_package::load_voice_package(&self.root.to_string_lossy()).ok() else {
+            return Vec::new();
+        };
+        let default = package.config.language_id;
+        let mut ids = package_language_ids(&package);
+        if let Some(position) = ids.iter().position(|id| *id == default) {
+            ids.remove(position);
+        }
+        ids.insert(0, default);
+        ids
+    }
+
     /// Reads a voice package from a directory (or any file inside it).
     pub fn from_voice_path(voice_path: PathBuf) -> Option<Self> {
         let root = if voice_path.is_file() {

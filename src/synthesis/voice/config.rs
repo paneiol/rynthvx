@@ -208,6 +208,14 @@ impl VoiceConfiguration {
         configuration
     }
 
+    /// Replaces the supported languages; the first entry stays the default language.
+    pub(super) fn set_supported_languages(&mut self,languages:Vec<String>) {
+        if let Some(first)=languages.first() {
+            self.default_language=first.clone();
+            self.supported_languages=languages;
+        }
+    }
+
     pub(super) fn vocaloid7(name:String,version:String,vendor:String,language:String,voice_types:Vec<String>)->Self {
         let mut configuration=Self::standard(VoiceFamily::Vocaloid7,name,version,vendor,language);
         configuration.parser_scope="VOCALOID7 voice bank manifest";

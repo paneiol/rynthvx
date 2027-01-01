@@ -43,6 +43,16 @@ pub(crate) fn is_bank(path: &Path) -> bool {
     path.is_dir() && path.join(CONFIG_FILE).is_file() && path.join(REGISTRATION_FILE).is_file()
 }
 
+/// RynthVX spells the V6 Chinese language "mandarin"; the package label is "chinese".
+fn language_name(language_id: i32, fallback: &str) -> &str {
+    match language_id {
+        0 => "japanese",
+        1 => "english",
+        4 => "mandarin",
+        _ => fallback,
+    }
+}
+
 fn describe(bank: VoiceBank) -> Option<V6Voice> {
     if !is_bank(&bank.root) {
         return None;
@@ -51,19 +61,24 @@ fn describe(bank: VoiceBank) -> Option<V6Voice> {
     let name = if bank.name.is_empty() {
         bank.root.file_name().map_or_else(|| "VOCALOID6".to_owned(), |name| name.to_string_lossy().into_owned())
     } else { bank.name.clone() };
-    // RynthVX spells the V6 Chinese language "mandarin"; the package label is "chinese".
-    let language = match language_id {
-        0 => "japanese",
-        1 => "english",
-        4 => "mandarin",
-        _ => bank.language.as_str(),
-    };
-    let configuration = VoiceConfiguration::vocaloid6(
+    let language = language_name(language_id, bank.language.as_str()).to_owned();
+    let mut configuration = VoiceConfiguration::vocaloid6(
         name.clone(),
         "6.0.0".into(),
         "VOCALOID6".into(),
-        language.into(),
+        language.clone(),
     );
+    // The package's `Languages` bitmask may declare more than the default language.
+    let mut languages = vec![language];
+    for id in bank.language_ids() {
+        if matches!(id, 0 | 1 | 4) {
+            let label = language_name(id, "");
+            if !languages.iter().any(|known| known == label) {
+                languages.push(label.to_owned());
+            }
+        }
+    }
+    configuration.set_supported_languages(languages);
     Some(V6Voice { directory: bank.root.clone(), database_id: format!("v6:{name}"), language_id, bank, configuration })
 }
 
@@ -585,7 +600,7 @@ mod tests {
         assert_eq!(entry.family, Some(VoiceFamily::Vocaloid6));
         assert_eq!(entry.revision, VoiceRevision::release(6));
         assert_eq!(entry.directory, bank.canonicalize().unwrap());
-        assert_eq!(entry.languages, ["japanese"]);
+        assert_eq!(entry.languages, ["japanese", "english", "mandarin"]);
         assert!(entry.availability.is_loadable());
         assert!(entry.configuration.as_ref().is_some_and(|config| config.family == VoiceFamily::Vocaloid6));
         let icon = entry.icon.clone().expect("icon.png becomes the catalog icon");
@@ -635,7 +650,7 @@ mod tests {
         assert_eq!(entry.family, Some(VoiceFamily::Vocaloid6));
         assert_eq!(entry.display_name, "Adachi Rei");
         assert_eq!(entry.database_id, "v6:Adachi Rei");
-        assert_eq!(entry.languages, ["japanese"]);
+        assert_eq!(entry.languages, ["japanese", "english", "mandarin"]);
         assert!(entry.availability.is_loadable());
         assert_ne!(entry.directory, bank.canonicalize().unwrap());
         assert!(is_bank(&entry.directory), "generated package lives at {}", entry.directory.display());

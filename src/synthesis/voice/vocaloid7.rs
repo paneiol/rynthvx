@@ -73,13 +73,16 @@ fn describe(bank:&Path,manifest:&Manifest,selected:Option<&str>)->V7Voice {
         .or_else(||manifest.voice_types.first().map(String::as_str))
         .unwrap_or_default()
         .to_owned();
-    let configuration=VoiceConfiguration::vocaloid7(
+    let mut configuration=VoiceConfiguration::vocaloid7(
         name.clone(),
         manifest.version.clone(),
         "VOCALOID7".into(),
         "japanese".into(),
         manifest.voice_types.clone(),
     );
+    // The native engine phonemizes JA, EN and ZH notes (per-note language ids); Japanese stays the default.
+    // English needs the optional user-supplied G2PAManager_ENG.dll.
+    configuration.set_supported_languages(vec!["japanese".into(),"english".into(),"mandarin".into()]);
     V7Voice {
         database_id:format!("v7:{name}"),
         directory:bank.to_owned(),
