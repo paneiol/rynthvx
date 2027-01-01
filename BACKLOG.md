@@ -113,8 +113,14 @@ Status: `[ ]` open, `[~]` in progress / awaiting verification, `[x]` done,
   the standalone `u` note still maps to `u`; confirm on device whether that
   split needs special handling.
 
-### A6. English unsupported in Vocaloid 6 and 7 voicebanks `[ ]`
-- Investigate the language/phoneme mapping for V6 and V7 banks.
+### A6. English unsupported in Vocaloid 6 and 7 voicebanks `[~]` (code fix done, awaiting device check)
+- Cause: V6/V7 voices declared a single language via `VoiceConfiguration::standard()` (`src/synthesis/voice/config.rs`), so English was never offered. The engines (`engine/standard/v6.rs`, `v7.rs`) already accept language ids 0 JA, 1 EN, 4 ZH.
+- Fix (done):
+  - V6: `VoiceBank::language_ids()` (`native/freeloid/engines/v6/src/lib.rs`) reads the package `Languages` bitmask; `set_supported_languages()` (`config.rs`) uses the first as default; `voice/vocaloid6.rs` `describe()` declares all package languages. English G2P is `freeloid-g2p`.
+  - V7: `voice/vocaloid7.rs` `describe()` declares `["japanese","english","mandarin"]`. This assumes every V7 voice supports JA/EN/ZH (no manifest languages field exists). V7 English also needs the user's own `G2PAManager_ENG.dll` (optional setting, from `C:\Program Files\VOCALOID7\Editor\`; never bundle or commit it).
+  - `cargo check --lib` passes; `cargo test`: 10 passed, 0 failed. No V7 tests assert languages.
+- UI: the voice language picker (`src/ui/voice_library/language.rs`) lists `singing_languages()`, so the new languages appear automatically.
+- Verify on device: pick English on a V6 bank and on a V7 bank (with the ENG dll) and sing an English lyric; confirm a V7 bank that lacks English fails cleanly.
 - See `docs/VOCALOID6_ENGINE.md` and `docs/VOCALOID7_SPIKE.md`.
 
 ### A7. V6: "la" does not render `[~]` ("la" and lone consonants implemented, awaiting device check)
@@ -135,7 +141,7 @@ Status: `[ ]` open, `[~]` in progress / awaiting verification, `[x]` done,
   (V7). Proper English pronunciation stays with A6.
 - Verify on device: "la" and "t" on a V6 bank and on a V7 bank.
 
-### A8. Cannot scroll in the tracks menu on iOS `[ ]` (ScrollArea fix did not work on device; still cannot scroll)
+### A8. Cannot scroll in the tracks menu on iOS `[~]` (second fix applied; awaiting device verification)
 - "Really annoying." Touch scrolling is blocked in the tracks menu.
 - Cause: egui popups have no built-in scrolling or clipping (egui 0.36.2), so
   the track header menu overflowed off short screens and could not be dragged.
@@ -146,6 +152,14 @@ Status: `[ ]` open, `[~]` in progress / awaiting verification, `[x]` done,
   on the iPad. Next: find out whether the touch drag is captured by the popup
   or the menu item widgets (drag sense on buttons), whether the `ScrollArea`
   is actually bounded, and consider scroll-by-drag settings or a native menu.
+- Second fix (hypothesis, unverified on device): egui's default drag-scroll is
+  `DragScroll::OnTouch`, which only works when egui reports a touch screen, and the
+  iOS touch shim may not set it. In `ui/track_header/menu.rs` the `ScrollArea` now
+  uses `scroll_source(ScrollSource { drag: DragScroll::Always, .. })`, so dragging
+  scrolls regardless of the touch-screen flag. `cargo check --lib` passes.
+- Verify on device: open the tracks menu on a short screen and drag to scroll. If
+  it still fails, next step is checking `has_touch_screen` in `ui/ios_input.rs` and
+  whether menu item widgets swallow the drag, or using a native menu.
 
 ### A9. Cached syllable partition changed the model clock `[x]` (fixed; confirmed working on device)
 - Root cause: in `synthesis/stages/f0/frontend/gap_parts.rs`, adding the gap
@@ -426,6 +440,21 @@ Status: `[ ]` open, `[~]` in progress / awaiting verification, `[x]` done,
   the goal is faster renders, real-time playback, or both.
 - Related: A1 (iOS memory limit) and A4 (render cache), since GPU inference changes
   where model weights live and how much memory is used.
+
+### B13. AUv3 support `[ ]`
+- Add an AUv3 (Audio Unit v3) version of RynthVX. `PLAN.md` (line 829) and
+  `docs/IOS_PORT_PLAN.md` (line 151) currently list it only as "a separate later
+  project", because VST3 / ARA do not exist on iOS.
+- Scope still to clarify: RynthVX as an AUv3 plugin hosted inside a DAW on iPad
+  (for example AUM, GarageBand, Logic for iPad, Cubasis), as an instrument, as an
+  effect, or both; and whether macOS AU should come too.
+- Things to look at: an app extension target in `ios/project.yml`, the audio-unit
+  render callback with a real-time-safe path (no allocation or locks, and the synthesis
+  engines render offline today), host tempo/transport sync and MIDI input, state save
+  and restore inside the host project, and the extension memory limit, which is much
+  lower than the app's (see A1).
+- Related: A1 (iOS memory), A4 (render cache), B7 (external effects; that is hosting
+  plugins, this is being a plugin).
 
 ## C. Features already in PLAN.md (not yet done)
 
