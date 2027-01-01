@@ -113,7 +113,7 @@ Status: `[ ]` open, `[~]` in progress / awaiting verification, `[x]` done,
   the standalone `u` note still maps to `u`; confirm on device whether that
   split needs special handling.
 
-### A6. English unsupported in Vocaloid 6 and 7 voicebanks `[~]` (code fix done, awaiting device check)
+### A6. English unsupported in Vocaloid 6 and 7 voicebanks `[x]` (verified on device)
 - Cause: V6/V7 voices declared a single language via `VoiceConfiguration::standard()` (`src/synthesis/voice/config.rs`), so English was never offered. The engines (`engine/standard/v6.rs`, `v7.rs`) already accept language ids 0 JA, 1 EN, 4 ZH.
 - Fix (done):
   - V6: `VoiceBank::language_ids()` (`native/freeloid/engines/v6/src/lib.rs`) reads the package `Languages` bitmask; `set_supported_languages()` (`config.rs`) uses the first as default; `voice/vocaloid6.rs` `describe()` declares all package languages. English G2P is `freeloid-g2p`.
@@ -128,7 +128,7 @@ Status: `[ ]` open, `[~]` in progress / awaiting verification, `[x]` done,
     `score_features.rs::frame_rows` was reverted: it is a V7 behaviour, was not audible
     to the user, and V6 should stay faithful to the real VOCALOID6 editor.
 - UI: the voice language picker (`src/ui/voice_library/language.rs`) lists `singing_languages()`, so the new languages appear automatically.
-- Verify on device: pick English on a V6 bank and on a V7 bank (with the ENG dll) and sing an English lyric; confirm a V7 bank that lacks English fails cleanly.
+- Verified on device: the user picked English on V6 and V7 and sang an English lyric. Adachi V6 "la" renders normally, V7 English renders normally (with the ENG dll), Miku V6 "la" sounds like "lao" in the real VOCALOID6 editor too (voicebank, not the engine). The language picker lists English automatically. Not separately exercised: a V7 voice without English failing cleanly (defensive path only).
 - See `docs/VOCALOID6_ENGINE.md` and `docs/VOCALOID7_SPIKE.md`.
 
 ### A7. V6: "la" does not render `[~]` ("la" and lone consonants implemented, awaiting device check)
@@ -485,9 +485,9 @@ Status: `[ ]` open, `[~]` in progress / awaiting verification, `[x]` done,
    crash blocks everything else on iOS.
 2. **Usability blockers on iOS:** A8 (track menu scroll, still open). A3, A12
    and B1 are done and confirmed on device.
-3. **Voicebank correctness:** A2, A6, A7 once the unclear items are
-   confirmed with the user. A5 is done and confirmed on device (recheck after
-   the upstream merge).
+3. **Voicebank correctness:** A2, A7 once the unclear items are
+   confirmed with the user. A5 and A6 are done and confirmed on device (recheck
+   A5 after the upstream merge).
 4. **Small features:** B3 (`.m4a`), B2 (pins).
 5. **Verification of what is already done:** A10, and the device checks in C.
    A9 is done and confirmed on device.
