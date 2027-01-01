@@ -299,21 +299,7 @@ pub fn frame_rows(
         let row = phoneme_of[f] as usize;
         let dst = f * *width;
         output[dst..dst + row_width].copy_from_slice(&rows[row * row_width..(row + 1) * row_width]);
-        let mut p = pos[f];
-        let mut d = dur[f];
-        // Long voiced phonemes are squeezed to 0.4 s of model time: onset and
-        // release keep their pace, the middle is held.
-        if (f as i32) < first && phoneme_class(&phonemes[row].name) >= 2 {
-            if d > 0.4 && p > 0.09230769 {
-                p = if p < d - 0.27692306 {
-                    0.030769259 / (d - 0.27692306 - 0.09230769) * (p - 0.09230769) + 0.09230769
-                } else {
-                    0.4 - (d - p)
-                };
-            }
-            d = d.min(0.4);
-        }
-        let ratio = p / d;
+        let ratio = pos[f] / dur[f];
         output[dst + row_width] = ratio;
         output[dst + row_width + 1] = 1.0 - ratio;
         output[dst + row_width + 2] = 1.0 - (pos[f] * 10.0).tanh();
