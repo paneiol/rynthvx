@@ -5,8 +5,15 @@ pub fn show(app: &mut App, ui: &mut Ui, track: &Track) {
     // Popups do not scroll on their own, so on short screens (iPad mini in
     // landscape or Stage Manager, iPhones) the bottom entries were unreachable.
     let max_height = (ui.ctx().content_rect().height() - 24.0).max(120.0);
+    // Drag-scroll is forced on: on iOS the menu is opened by a long press that
+    // arrives as a secondary click, and egui's default (`OnTouch`) only drags
+    // when it has already flagged the device as a touch screen.
     ScrollArea::vertical()
         .max_height(max_height)
+        .scroll_source(scroll_area::ScrollSource {
+            drag: scroll_area::DragScroll::Always,
+            ..Default::default()
+        })
         .show(ui, |ui| contents(app, ui, track));
 }
 
