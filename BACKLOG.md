@@ -119,6 +119,16 @@ Status: `[ ]` open, `[~]` in progress / awaiting verification, `[x]` done,
   - V6: `VoiceBank::language_ids()` (`native/freeloid/engines/v6/src/lib.rs`) reads the package `Languages` bitmask; `set_supported_languages()` (`config.rs`) uses the first as default; `voice/vocaloid6.rs` `describe()` declares all package languages. English G2P is `freeloid-g2p`.
   - V7: `voice/vocaloid7.rs` `describe()` declares `["japanese","english","mandarin"]`. This assumes every V7 voice supports JA/EN/ZH (no manifest languages field exists). V7 English also needs the user's own `G2PAManager_ENG.dll` (optional setting, from `C:\Program Files\VOCALOID7\Editor\`; never bundle or commit it).
   - `cargo check --lib` passes; `cargo test`: 10 passed, 0 failed. No V7 tests assert languages.
+  - Miku V6 English "la" sounded like "lao": the V6 score-feature builder sent the raw
+    phoneme position across the whole long vowel, so Miku's model kept morphing the vowel
+    (measured formant glide F1 920→711 Hz over the note) while Adachi's model stayed
+    steady. The VOCALOID7 reference (`native/openv7/src/score_features.cpp`) squeezes
+    long voiced phonemes (class >= 2, duration > 0.4 s) to 0.4 s of model time (onset and
+    release keep their pace, middle held); `score_features.rs::frame_rows` now does the
+    same (ratio features only; the `tanh` onset/release features still use real time).
+    After the fix Miku's vowel is steady (F1 ~835–890 Hz) and the release falls like
+    Adachi's. Ruled out: vtmg timing condition (all 5 sounded the same), phoneme tables,
+    consonant weights, and Miku's `miku_eng` timbre row 8 (near-silent in the model).
 - UI: the voice language picker (`src/ui/voice_library/language.rs`) lists `singing_languages()`, so the new languages appear automatically.
 - Verify on device: pick English on a V6 bank and on a V7 bank (with the ENG dll) and sing an English lyric; confirm a V7 bank that lacks English fails cleanly.
 - See `docs/VOCALOID6_ENGINE.md` and `docs/VOCALOID7_SPIKE.md`.
