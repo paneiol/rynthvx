@@ -157,6 +157,7 @@ jobs:
             ios-scene-manifest.log
             ios-ipa-package.log
             build/ios-device/*.ipa
+            target/aarch64-apple-ios/release/librynthvx_ios.a
           if-no-files-found: warn
 
   # Opt-in: only a manual run with publish_release=true touches the release,
